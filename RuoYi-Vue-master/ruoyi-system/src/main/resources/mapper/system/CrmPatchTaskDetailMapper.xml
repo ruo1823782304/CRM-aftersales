@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmPatchTaskDetailMapper">
+
+    <resultMap type="CrmPatchTaskDetail" id="CrmPatchTaskDetailResult">
+        <result property="id"              column="id"                />
+        <result property="taskId"          column="task_id"           />
+        <result property="serviceManager"  column="service_manager"   />
+        <result property="customerName"    column="customer_name"     />
+        <result property="productModule"   column="product_module"    />
+        <result property="version"         column="version"           />
+        <result property="patchVersion"    column="patch_version"     />
+        <result property="opsPatchVersion" column="ops_patch_version" />
+        <result property="status"          column="status"            />
+        <result property="confirmTime"     column="confirm_time"      />
+        <result property="createTime"      column="create_time"       />
+        <result property="updateTime"      column="update_time"       />
+    </resultMap>
+
+    <sql id="selectVo">
+        select id, task_id, service_manager, customer_name, product_module, version,
+               patch_version, ops_patch_version, status, confirm_time, create_time, update_time
+        from crm_patch_task_detail
+    </sql>
+
+    <select id="selectCrmPatchTaskDetailById" parameterType="Long" resultMap="CrmPatchTaskDetailResult">
+        <include refid="selectVo"/>
+        where id = #{id}
+    </select>
+
+    <select id="selectDetailsByTaskId" parameterType="Long" resultMap="CrmPatchTaskDetailResult">
+        <include refid="selectVo"/>
+        where task_id = #{taskId}
+        order by service_manager, customer_name
+    </select>
+
+    <select id="selectDetailsByServiceManager" parameterType="CrmPatchTaskDetail" resultMap="CrmPatchTaskDetailResult">
+        <include refid="selectVo"/>
+        <where>
+            <if test="serviceManager != null and serviceManager != ''"> and service_manager = #{serviceManager}</if>
+            <if test="status != null and status != ''"> and status = #{status}</if>
+            <if test="productModule != null and productModule != ''"> and product_module = #{productModule}</if>
+            <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+        </where>
+        order by create_time desc
+    </select>
+
+    <insert id="batchInsertDetails">
+        insert into crm_patch_task_detail
+        (task_id, service_manager, customer_name, product_module, version, patch_version, ops_patch_version, status, create_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.taskId}, #{item.serviceManager}, #{item.customerName}, #{item.productModule},
+             #{item.version}, #{item.patchVersion}, #{item.opsPatchVersion}, '待确认', NOW())
+        </foreach>
+    </insert>
+
+    <update id="updateCrmPatchTaskDetail" parameterType="CrmPatchTaskDetail">
+        update crm_patch_task_detail
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="status != null and status != ''">status = #{status},</if>
+            <if test="confirmTime != null">confirm_time = #{confirmTime},</if>
+            update_time = NOW(),
+        </trim>
+        where id = #{id}
+    </update>
+
+    <delete id="deleteByTaskId" parameterType="Long">
+        delete from crm_patch_task_detail where task_id = #{taskId}
+    </delete>
+
+    <delete id="deleteCrmPatchTaskDetailByIds" parameterType="String">
+        delete from crm_patch_task_detail where id in
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <select id="countByTaskIdAndStatus" resultType="int">
+        select count(*) from crm_patch_task_detail
+        where task_id = #{taskId} and status = #{status}
+    </select>
+
+    <select id="countByTaskId" parameterType="Long" resultType="int">
+        select count(*) from crm_patch_task_detail where task_id = #{taskId}
+    </select>
+</mapper>

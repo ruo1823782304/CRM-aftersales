@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmWeeklyUpdateLogMapper">
+
+    <resultMap type="CrmWeeklyUpdateLog" id="CrmWeeklyUpdateLogResult">
+        <result property="id"          column="id"           />
+        <result property="userId"      column="user_id"      />
+        <result property="userName"    column="user_name"    />
+        <result property="moduleType"  column="module_type"  />
+        <result property="weekKey"     column="week_key"     />
+        <result property="recordCount" column="record_count" />
+        <result property="hasChange"   column="has_change"   />
+        <result property="updateTime"  column="update_time"  />
+        <result property="createTime"  column="create_time"  />
+    </resultMap>
+
+    <select id="selectByWeekKey" resultMap="CrmWeeklyUpdateLogResult">
+        select * from crm_weekly_update_log where week_key = #{weekKey}
+    </select>
+
+    <select id="selectByUserModuleWeek" resultMap="CrmWeeklyUpdateLogResult">
+        select * from crm_weekly_update_log
+        where user_id = #{userId} and module_type = #{moduleType} and week_key = #{weekKey}
+        limit 1
+    </select>
+
+    <insert id="insertCrmWeeklyUpdateLog" parameterType="CrmWeeklyUpdateLog" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_weekly_update_log (user_id, user_name, module_type, week_key, record_count, has_change, create_time, update_time)
+        values (#{userId}, #{userName}, #{moduleType}, #{weekKey}, #{recordCount}, #{hasChange}, now(), now())
+    </insert>
+
+    <update id="updateCrmWeeklyUpdateLog" parameterType="CrmWeeklyUpdateLog">
+        update crm_weekly_update_log
+        set record_count = #{recordCount}, has_change = #{hasChange}, update_time = now()
+        where id = #{id}
+    </update>
+</mapper>

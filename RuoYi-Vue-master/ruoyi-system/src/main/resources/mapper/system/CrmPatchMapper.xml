@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmPatchMapper">
+
+    <resultMap type="CrmPatch" id="CrmPatchResult">
+        <result property="id"                 column="id"                   />
+        <result property="serviceManager"     column="service_manager"      />
+        <result property="serviceManagerUserId" column="service_manager_user_id" />
+        <result property="customerName"       column="customer_name"        />
+        <result property="productModule"      column="product_module"       />
+        <result property="version"            column="version"              />
+        <result property="patchVersion"       column="patch_version"        />
+        <result property="opsPatchVersion"    column="ops_patch_version"    />
+        <result property="patchPushTime"      column="patch_push_time"      />
+        <result property="receiver"           column="receiver"             />
+        <result property="receiverConfirmed"  column="receiver_confirmed"   />
+        <result property="suggestUpdateTime"  column="suggest_update_time"  />
+        <result property="customerUpdateTime" column="customer_update_time" />
+        <result property="updated"            column="updated"              />
+        <result property="createTime"         column="create_time"          />
+        <result property="updateTime"         column="update_time"          />
+    </resultMap>
+
+    <sql id="selectCrmPatchVo">
+        select id, service_manager, service_manager_user_id, customer_name, product_module, version, patch_version,
+               ops_patch_version, patch_push_time, receiver, receiver_confirmed,
+               suggest_update_time, customer_update_time, updated, create_time, update_time
+        from crm_patch
+    </sql>
+
+    <select id="selectCrmPatchList" parameterType="CrmPatch" resultMap="CrmPatchResult">
+        <include refid="selectCrmPatchVo"/>
+        <where>
+            <if test="serviceManager != null and serviceManager != ''"> and service_manager like concat('%', #{serviceManager}, '%')</if>
+            <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="productModule != null and productModule != ''"> and product_module = #{productModule}</if>
+            <if test="version != null and version != ''"> and version = #{version}</if>
+            <if test="patchVersion != null and patchVersion != ''"> and patch_version = #{patchVersion}</if>
+            <if test="receiver != null and receiver != ''"> and receiver like concat('%', #{receiver}, '%')</if>
+            <if test="receiverConfirmed != null and receiverConfirmed != ''"> and receiver_confirmed = #{receiverConfirmed}</if>
+            <if test="updated != null and updated != ''"> and updated = #{updated}</if>
+            <if test="beginPatchPushTime != null and beginPatchPushTime != ''"> and patch_push_time &gt;= #{beginPatchPushTime}</if>
+            <if test="endPatchPushTime != null and endPatchPushTime != ''"> and patch_push_time &lt;= #{endPatchPushTime}</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and service_manager_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+        </where>
+        order by create_time desc
+    </select>
+
+    <select id="selectCrmPatchById" parameterType="Long" resultMap="CrmPatchResult">
+        <include refid="selectCrmPatchVo"/>
+        where id = #{id}
+    </select>
+
+    <select id="selectCrmPatchByIds" resultMap="CrmPatchResult">
+        <include refid="selectCrmPatchVo"/>
+        where id in
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectByCustomerAndProduct" resultMap="CrmPatchResult">
+        <include refid="selectCrmPatchVo"/>
+        where customer_name = #{customerName}
+          and product_module = #{productModule}
+          and patch_version = #{patchVersion}
+        limit 1
+    </select>
+
+    <insert id="insertCrmPatch" parameterType="CrmPatch" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_patch
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="serviceManager != null">service_manager,</if>
+            <if test="serviceManagerUserId != null">service_manager_user_id,</if>
+            <if test="customerName != null and customerName != ''">customer_name,</if>
+            <if test="productModule != null">product_module,</if>
+            <if test="version != null">version,</if>
+            <if test="patchVersion != null">patch_version,</if>
+            <if test="opsPatchVersion != null">ops_patch_version,</if>
+            <if test="patchPushTime != null">patch_push_time,</if>
+            <if test="receiver != null">receiver,</if>
+            <if test="receiverConfirmed != null">receiver_confirmed,</if>
+            <if test="suggestUpdateTime != null">suggest_update_time,</if>
+            <if test="customerUpdateTime != null">customer_update_time,</if>
+            <if test="updated != null">updated,</if>
+            <if test="createTime != null">create_time,</if>
+            <if test="updateTime != null">update_time,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="serviceManager != null">#{serviceManager},</if>
+            <if test="serviceManagerUserId != null">#{serviceManagerUserId},</if>
+            <if test="customerName != null and customerName != ''">#{customerName},</if>
+            <if test="productModule != null">#{productModule},</if>
+            <if test="version != null">#{version},</if>
+            <if test="patchVersion != null">#{patchVersion},</if>
+            <if test="opsPatchVersion != null">#{opsPatchVersion},</if>
+            <if test="patchPushTime != null">#{patchPushTime},</if>
+            <if test="receiver != null">#{receiver},</if>
+            <if test="receiverConfirmed != null">#{receiverConfirmed},</if>
+            <if test="suggestUpdateTime != null">#{suggestUpdateTime},</if>
+            <if test="customerUpdateTime != null">#{customerUpdateTime},</if>
+            <if test="updated != null">#{updated},</if>
+            <if test="createTime != null">#{createTime},</if>
+            <if test="updateTime != null">#{updateTime},</if>
+        </trim>
+    </insert>
+
+    <update id="updateCrmPatch" parameterType="CrmPatch">
+        update crm_patch
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="serviceManager != null">service_manager = #{serviceManager},</if>
+            <if test="serviceManagerUserId != null">service_manager_user_id = #{serviceManagerUserId},</if>
+            <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
+            <if test="productModule != null">product_module = #{productModule},</if>
+            <if test="version != null">version = #{version},</if>
+            <if test="patchVersion != null">patch_version = #{patchVersion},</if>
+            <if test="opsPatchVersion != null">ops_patch_version = #{opsPatchVersion},</if>
+            <if test="patchPushTime != null">patch_push_time = #{patchPushTime},</if>
+            <if test="receiver != null">receiver = #{receiver},</if>
+            <if test="receiverConfirmed != null">receiver_confirmed = #{receiverConfirmed},</if>
+            <if test="suggestUpdateTime != null">suggest_update_time = #{suggestUpdateTime},</if>
+            <if test="customerUpdateTime != null">customer_update_time = #{customerUpdateTime},</if>
+            <if test="updated != null">updated = #{updated},</if>
+            <if test="updateTime != null">update_time = #{updateTime},</if>
+        </trim>
+        where id = #{id}
+    </update>
+
+    <delete id="deleteCrmPatchById" parameterType="Long">
+        delete from crm_patch where id = #{id}
+    </delete>
+
+    <delete id="deleteCrmPatchByIds" parameterType="String">
+        delete from crm_patch where id in
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+</mapper>

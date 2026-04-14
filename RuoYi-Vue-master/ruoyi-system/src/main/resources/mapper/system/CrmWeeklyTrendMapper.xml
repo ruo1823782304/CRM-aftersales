@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmWeeklyTrendMapper">
+
+    <resultMap type="CrmWeeklyTrend" id="CrmWeeklyTrendResult">
+        <result property="id"           column="id"            />
+        <result property="weekKey"      column="week_key"      />
+        <result property="moduleType"   column="module_type"   />
+        <result property="totalCount"   column="total_count"   />
+        <result property="newCount"     column="new_count"     />
+        <result property="changedCount" column="changed_count" />
+        <result property="createTime"   column="create_time"   />
+    </resultMap>
+
+    <select id="selectTrendList" resultMap="CrmWeeklyTrendResult">
+        select * from crm_weekly_trend
+        where week_key &gt;= #{startWeek} and week_key &lt;= #{endWeek}
+        order by week_key, module_type
+    </select>
+
+    <select id="selectByWeekAndModule" resultMap="CrmWeeklyTrendResult">
+        select * from crm_weekly_trend
+        where week_key = #{weekKey} and module_type = #{moduleType}
+        limit 1
+    </select>
+
+    <!-- 各模块总数统计 -->
+    <select id="countContractTotal" resultType="int">
+        select count(*) from crm_contract
+    </select>
+    <select id="countInvoiceTotal" resultType="int">
+        select count(*) from crm_invoice
+    </select>
+    <select id="countPaymentTotal" resultType="int">
+        select count(*) from crm_payment
+    </select>
+    <select id="countIssueTotal" resultType="int">
+        select count(*) from crm_issue
+    </select>
+    <select id="countPatchTotal" resultType="int">
+        select count(*) from crm_patch
+    </select>
+    <select id="countCustomerServiceTotal" resultType="int">
+        select count(*) from crm_customer_service
+    </select>
+
+    <!-- 各模块本周新增（按 create_time） -->
+    <select id="countContractNewByWeek" resultType="int">
+        select count(*) from crm_contract where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
+    <select id="countInvoiceNewByWeek" resultType="int">
+        select count(*) from crm_invoice where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
+    <select id="countPaymentNewByWeek" resultType="int">
+        select count(*) from crm_payment where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
+    <select id="countIssueNewByWeek" resultType="int">
+        select count(*) from crm_issue where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
+    <select id="countPatchNewByWeek" resultType="int">
+        select count(*) from crm_patch where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
+    <select id="countCustomerServiceNewByWeek" resultType="int">
+        select count(*) from crm_customer_service where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
+
+    <!-- 各模块本周变更（按 update_time，且 update_time != create_time） -->
+    <select id="countContractChangedByWeek" resultType="int">
+        select count(*) from crm_contract where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+    </select>
+    <select id="countInvoiceChangedByWeek" resultType="int">
+        select count(*) from crm_invoice where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+    </select>
+    <select id="countPaymentChangedByWeek" resultType="int">
+        select count(*) from crm_payment where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+    </select>
+    <select id="countIssueChangedByWeek" resultType="int">
+        select count(*) from crm_issue where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+    </select>
+    <select id="countPatchChangedByWeek" resultType="int">
+        select count(*) from crm_patch where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+    </select>
+    <select id="countCustomerServiceChangedByWeek" resultType="int">
+        select count(*) from crm_customer_service where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+    </select>
+
+    <insert id="insertCrmWeeklyTrend" parameterType="CrmWeeklyTrend" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_weekly_trend (week_key, module_type, total_count, new_count, changed_count, create_time)
+        values (#{weekKey}, #{moduleType}, #{totalCount}, #{newCount}, #{changedCount}, now())
+    </insert>
+
+    <update id="updateCrmWeeklyTrend" parameterType="CrmWeeklyTrend">
+        update crm_weekly_trend
+        set total_count = #{totalCount}, new_count = #{newCount}, changed_count = #{changedCount}
+        where id = #{id}
+    </update>
+</mapper>

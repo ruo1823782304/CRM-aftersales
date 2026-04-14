@@ -1,0 +1,219 @@
+package com.ruoyi.system.controller;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URLEncoder;
+import java.util.*;
+import jakarta.servlet.http.HttpServletResponse;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.ss.usermodel.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import com.ruoyi.common.core.controller.BaseController;
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.domain.model.LoginUser;
+import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.system.domain.CrmCompletedData;
+import com.ruoyi.system.domain.CrmCompletedUpload;
+import com.ruoyi.system.service.ICrmCompletedService;
+
+/**
+ * 已完成数据Controller
+ */
+@RestController
+@RequestMapping("/crm/completed")
+public class CrmCompletedController extends BaseController
+{
+    @Autowired
+    private ICrmCompletedService completedService;
+
+    /** 下载导入模板 */
+    @GetMapping("/importTemplate")
+    public void importTemplate(HttpServletResponse response)
+    {
+        try
+        {
+            // 读取模板文件
+            InputStream is = getClass().getClassLoader().getResourceAsStream("templates/completed_template.xlsx");
+            if (is == null)
+            {
+                // 如果资源中没有，动态生成模板
+                generateTemplate(response);
+                return;
+            }
+            response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            response.setHeader("Content-Disposition", "attachment; filename=" +
+                URLEncoder.encode("已完成数据导入模板.xlsx", "UTF-8"));
+            try (OutputStream os = response.getOutputStream())
+            {
+                byte[] buf = new byte[4096];
+                int len;
+                while ((len = is.read(buf)) > 0) os.write(buf, 0, len);
+                os.flush();
+            }
+            is.close();
+        }
+        catch (Exception e)
+        {
+            logger.error("下载模板失败", e);
+        }
+    }
+
+    /** 上传已完成数据 */
+    @PreAuthorize("@ss.hasPermi('system:completed:import')")
+    @PostMapping("/importData")
+    public AjaxResult importData(@RequestParam("file") MultipartFile file)
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        Long userId = loginUser.getUserId();
+        String userName = loginUser.getUser().getNickName();
+        Long deptId = loginUser.getDeptId();
+        Map<String, Object> result = completedService.importData(file, userId, userName, deptId);
+        return success(result);
+    }
+
+    /** 获取上传记录列表 */
+    @PreAuthorize("@ss.hasPermi('system:completed:list')")
+    @GetMapping("/uploads")
+    public AjaxResult getUploads(@RequestParam(required = false) Long deptId)
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        Long userId = loginUser.getUserId();
+        List<CrmCompletedUpload> list = completedService.getUploadList(userId, deptId);
+        return success(list);
+    }
+
+    /** 获取当前用户最新上传记录 */
+    @PreAuthorize("@ss.hasPermi('system:completed:list')")
+    @GetMapping("/latest")
+    public AjaxResult getLatest()
+    {
+        Long userId = SecurityUtils.getUserId();
+        CrmCompletedUpload upload = completedService.getLatestUpload(userId);
+        return success(upload);
+    }
+
+    /** 获取某sheet数据 */
+    @PreAuthorize("@ss.hasPermi('system:completed:list')")
+    @GetMapping("/sheetData")
+    public AjaxResult getSheetData(@RequestParam Long uploadId, @RequestParam String sheetType)
+    {
+        List<CrmCompletedData> list = completedService.getSheetData(uploadId, sheetType);
+        return success(list);
+    }
+
+    /** 获取sheet列定义 */
+    @GetMapping("/sheetColumns/{sheetType}")
+    public AjaxResult getSheetColumns(@PathVariable String sheetType)
+    {
+        List<Map<String, String>> cols = completedService.getSheetColumns(sheetType);
+        return success(cols);
+    }
+
+    /** 汇总下级数据 */
+    @PreAuthorize("@ss.hasPermi('system:completed:consolidate')")
+    @PostMapping("/consolidate")
+    public AjaxResult consolidate()
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        Long userId = loginUser.getUserId();
+        String userName = loginUser.getUser().getNickName();
+        Long deptId = loginUser.getDeptId();
+        CrmCompletedUpload result = completedService.consolidate(userId, userName, deptId);
+        return success(result);
+    }
+
+    /** 导出为Excel */
+    @PreAuthorize("@ss.hasPermi('system:completed:export')")
+    @GetMapping("/export")
+    public void export(@RequestParam Long uploadId, HttpServletResponse response)
+    {
+        try
+        {
+            response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            response.setHeader("Content-Disposition", "attachment; filename=" +
+                URLEncoder.encode("已完成数据导出.xlsx", "UTF-8"));
+
+            String[] sheetTypes = {"xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce", "kaipiao", "huikuan"};
+            String[] sheetNames = {"新签-标准维护", "新签制度包-产品维度", "新签-工单", "新签-商务", "开票", "回款"};
+
+            try (XSSFWorkbook wb = new XSSFWorkbook();
+                 OutputStream os = response.getOutputStream())
+            {
+                for (int s = 0; s < sheetTypes.length; s++)
+                {
+                    Sheet sheet = wb.createSheet(sheetNames[s]);
+                    List<Map<String, String>> cols = completedService.getSheetColumns(sheetTypes[s]);
+                    List<CrmCompletedData> data = completedService.getSheetData(uploadId, sheetTypes[s]);
+
+                    // 写表头
+                    Row headerRow = sheet.createRow(0);
+                    for (int c = 0; c < cols.size(); c++)
+                    {
+                        headerRow.createCell(c).setCellValue(cols.get(c).get("title"));
+                    }
+
+                    // 写数据
+                    com.fasterxml.jackson.databind.ObjectMapper jsonMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                    int rowIdx = 1;
+                    for (CrmCompletedData d : data)
+                    {
+                        Row row = sheet.createRow(rowIdx++);
+                        try
+                        {
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> rowData = jsonMapper.readValue(d.getDataJson(), Map.class);
+                            for (int c = 0; c < cols.size(); c++)
+                            {
+                                Object val = rowData.get(cols.get(c).get("title"));
+                                row.createCell(c).setCellValue(val != null ? val.toString() : "");
+                            }
+                        }
+                        catch (Exception ignored) {}
+                    }
+                }
+                wb.write(os);
+                os.flush();
+            }
+        }
+        catch (Exception e)
+        {
+            logger.error("导出已完成数据失败", e);
+        }
+    }
+
+    /** 动态生成模板 */
+    private void generateTemplate(HttpServletResponse response) throws Exception
+    {
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition", "attachment; filename=" +
+            URLEncoder.encode("已完成数据导入模板.xlsx", "UTF-8"));
+
+        String[] sheetTypes = {"xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce", "kaipiao", "huikuan"};
+        String[] sheetNames = {"新签-标准维护", "新签制度包-产品维度", "新签-工单", "新签-商务", "开票", "回款"};
+
+        try (XSSFWorkbook wb = new XSSFWorkbook();
+             OutputStream os = response.getOutputStream())
+        {
+            for (int s = 0; s < sheetTypes.length; s++)
+            {
+                Sheet sheet = wb.createSheet(sheetNames[s]);
+                List<Map<String, String>> cols = completedService.getSheetColumns(sheetTypes[s]);
+
+                // 表头
+                Row headerRow = sheet.createRow(0);
+                for (int c = 0; c < cols.size(); c++)
+                {
+                    headerRow.createCell(c).setCellValue(cols.get(c).get("title"));
+                }
+                // 提示行
+                sheet.createRow(1);
+            }
+            wb.write(os);
+            os.flush();
+        }
+    }
+}

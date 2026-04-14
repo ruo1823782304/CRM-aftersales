@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmTodoMapper">
+
+    <select id="selectTodoList" parameterType="com.ruoyi.system.domain.vo.CrmTodoQuery"
+            resultType="com.ruoyi.system.domain.vo.CrmTodoVo">
+        SELECT * FROM (
+            <!-- 1. 新签异常 -->
+            SELECT a.id, '新签' AS category, '异常' AS subType, 'contract_anomaly' AS sourceType,
+                   CASE WHEN a.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
+                   c.customer_name AS customerName, c.responsible, c.responsible_user_id AS responsibleUserId, a.create_time AS createTime
+            FROM crm_contract_anomaly a
+            LEFT JOIN crm_contract c ON a.contract_id = c.id
+            WHERE a.status != '已办结'
+
+            UNION ALL
+            <!-- 2. 开票异常 -->
+            SELECT a.id, '开票' AS category, '异常' AS subType, 'invoice_anomaly' AS sourceType,
+                   CASE WHEN a.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
+                   i.customer_name AS customerName, i.responsible, i.responsible_user_id AS responsibleUserId, a.create_time AS createTime
+            FROM crm_invoice_anomaly a
+            LEFT JOIN crm_invoice i ON a.invoice_id = i.id
+            WHERE a.status != '已办结'
+
+            UNION ALL
+            <!-- 3. 开票变更 -->
+            SELECT ch.id, '开票' AS category, '变更' AS subType, 'invoice_change' AS sourceType,
+                   CASE WHEN ch.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
+                   i.customer_name AS customerName, i.responsible, i.responsible_user_id AS responsibleUserId, ch.create_time AS createTime
+            FROM crm_invoice_change ch
+            LEFT JOIN crm_invoice i ON ch.invoice_id = i.id
+            WHERE ch.status != '已办结'
+
+            UNION ALL
+            <!-- 4. 回款异常 -->
+            SELECT a.id, '回款' AS category, '异常' AS subType, 'payment_anomaly' AS sourceType,
+                   CASE WHEN a.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
+                   p.customer_name AS customerName, p.responsible, p.responsible_user_id AS responsibleUserId, a.create_time AS createTime
+            FROM crm_payment_anomaly a
+            LEFT JOIN crm_payment p ON a.payment_id = p.id
+            WHERE a.status != '已办结'
+
+            UNION ALL
+            <!-- 5. 回款变更 -->
+            SELECT ch.id, '回款' AS category, '变更' AS subType, 'payment_change' AS sourceType,
+                   CASE WHEN ch.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
+                   p.customer_name AS customerName, p.responsible, p.responsible_user_id AS responsibleUserId, ch.create_time AS createTime
+            FROM crm_payment_change ch
+            LEFT JOIN crm_payment p ON ch.payment_id = p.id
+            WHERE ch.status != '已办结'
+
+            UNION ALL
+            <!-- 6. 问题异常 -->
+            SELECT iss.id, '问题' AS category, '异常' AS subType, 'issue_anomaly' AS sourceType,
+                   CASE WHEN (iss.submit_status IS NULL OR iss.submit_status = '待提交') THEN '待处理' ELSE '处理中' END AS todoStatus,
+                   iss.customer_name AS customerName, iss.primary_responsible AS responsible, iss.primary_responsible_user_id AS responsibleUserId, iss.create_time AS createTime
+            FROM crm_issue iss
+            WHERE iss.anomaly_situation IS NOT NULL AND iss.anomaly_situation != '' AND iss.anomaly_situation != '无'
+              AND (iss.submit_status IS NULL OR iss.submit_status != '已办结')
+
+            UNION ALL
+            <!-- 7. 补丁异常 -->
+            SELECT a.id, '补丁' AS category, '异常' AS subType, 'patch_anomaly' AS sourceType,
+                   CASE WHEN a.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
+                   pt.customer_name AS customerName, pt.service_manager AS responsible, pt.service_manager_user_id AS responsibleUserId, a.create_time AS createTime
+            FROM crm_patch_anomaly a
+            LEFT JOIN crm_patch pt ON a.patch_id = pt.id
+            WHERE a.status != '已办结'
+
+            UNION ALL
+            <!-- 8. 客户服务异常 -->
+            SELECT a.id, '客户服务' AS category, '异常' AS subType, 'customer_service_anomaly' AS sourceType,
+                   CASE WHEN a.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
+                   s.customer_name AS customerName, s.responsible, s.responsible_user_id AS responsibleUserId, a.create_time AS createTime
+            FROM crm_customer_service_anomaly a
+            LEFT JOIN crm_customer_service s ON a.service_id = s.id
+            WHERE a.status != '已办结'
+        ) t
+        <where>
+            <if test="customerName != null and customerName != ''">
+                AND t.customerName LIKE concat('%', #{customerName}, '%')
+            </if>
+            <if test="category != null and category != ''">
+                AND t.category = #{category}
+            </if>
+            <if test="responsible != null and responsible != ''">
+                AND t.responsible LIKE concat('%', #{responsible}, '%')
+            </if>
+            <if test="todoStatus != null and todoStatus != ''">
+                AND t.todoStatus = #{todoStatus}
+            </if>
+            <if test="startTime != null">
+                AND t.createTime &gt;= #{startTime}
+            </if>
+            <if test="endTime != null">
+                AND t.createTime &lt;= #{endTime}
+            </if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and t.responsibleUserId in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+        </where>
+        ORDER BY t.createTime DESC
+    </select>
+
+</mapper>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmPivotConfigMapper">
+
+    <resultMap type="CrmPivotConfig" id="CrmPivotConfigResult">
+        <result property="id"         column="id"          />
+        <result property="userId"     column="user_id"     />
+        <result property="pageType"   column="page_type"   />
+        <result property="moduleType" column="module_type" />
+        <result property="configJson" column="config_json" />
+        <result property="createTime" column="create_time" />
+        <result property="updateTime" column="update_time" />
+    </resultMap>
+
+    <select id="selectByUserPageModule" resultMap="CrmPivotConfigResult">
+        select * from crm_pivot_config
+        where user_id = #{userId} and page_type = #{pageType} and module_type = #{moduleType}
+        limit 1
+    </select>
+
+    <insert id="insertCrmPivotConfig" parameterType="CrmPivotConfig" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_pivot_config (user_id, page_type, module_type, config_json, create_time, update_time)
+        values (#{userId}, #{pageType}, #{moduleType}, #{configJson}, now(), now())
+    </insert>
+
+    <update id="updateCrmPivotConfig" parameterType="CrmPivotConfig">
+        update crm_pivot_config
+        set config_json = #{configJson}, update_time = now()
+        where id = #{id}
+    </update>
+</mapper>

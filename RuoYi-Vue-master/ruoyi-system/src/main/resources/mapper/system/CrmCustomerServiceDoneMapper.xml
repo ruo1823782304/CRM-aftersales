@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper">
+
+    <resultMap type="com.ruoyi.system.domain.CrmCustomerServiceDone" id="DoneResult">
+        <result property="id"               column="id"                />
+        <result property="responsible"       column="responsible"       />
+        <result property="responsibleUserId" column="responsible_user_id" />
+        <result property="customerName"      column="customer_name"     />
+        <result property="serviceType"       column="service_type"      />
+        <result property="completionMethod"  column="completion_method" />
+        <result property="completionTime"    column="completion_time"   />
+        <result property="contact"           column="contact"           />
+        <result property="createTime"        column="create_time"       />
+        <result property="updateTime"        column="update_time"       />
+    </resultMap>
+
+    <sql id="selectDoneVo">
+        select id, responsible, responsible_user_id, customer_name, service_type, completion_method,
+               completion_time, contact, create_time, update_time
+        from crm_customer_service_done
+    </sql>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmCustomerServiceDone" resultMap="DoneResult">
+        <include refid="selectDoneVo"/>
+        <where>
+            <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
+            <if test="serviceType != null and serviceType != ''"> and service_type = #{serviceType}</if>
+            <if test="params.beginCompletionTime != null and params.beginCompletionTime != ''">
+                and completion_time &gt;= #{params.beginCompletionTime}
+            </if>
+            <if test="params.endCompletionTime != null and params.endCompletionTime != ''">
+                and completion_time &lt;= #{params.endCompletionTime}
+            </if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and responsible_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+        </where>
+        order by completion_time desc, create_time desc
+    </select>
+
+    <select id="selectById" parameterType="Long" resultMap="DoneResult">
+        <include refid="selectDoneVo"/>
+        where id = #{id}
+    </select>
+
+    <select id="selectByIds" parameterType="Long" resultMap="DoneResult">
+        <include refid="selectDoneVo"/>
+        where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <insert id="insertDone" parameterType="com.ruoyi.system.domain.CrmCustomerServiceDone" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_customer_service_done
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="responsible != null and responsible != ''">responsible,</if>
+            <if test="responsibleUserId != null">responsible_user_id,</if>
+            <if test="customerName != null and customerName != ''">customer_name,</if>
+            <if test="serviceType != null and serviceType != ''">service_type,</if>
+            <if test="completionMethod != null and completionMethod != ''">completion_method,</if>
+            <if test="completionTime != null">completion_time,</if>
+            <if test="contact != null and contact != ''">contact,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="responsible != null and responsible != ''">#{responsible},</if>
+            <if test="responsibleUserId != null">#{responsibleUserId},</if>
+            <if test="customerName != null and customerName != ''">#{customerName},</if>
+            <if test="serviceType != null and serviceType != ''">#{serviceType},</if>
+            <if test="completionMethod != null and completionMethod != ''">#{completionMethod},</if>
+            <if test="completionTime != null">#{completionTime},</if>
+            <if test="contact != null and contact != ''">#{contact},</if>
+        </trim>
+    </insert>
+
+    <delete id="deleteByIds" parameterType="Long">
+        delete from crm_customer_service_done where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <select id="countByCustomerAndTypeAndYear" resultType="int">
+        select count(*) from crm_customer_service_done
+        where customer_name = #{customerName} and service_type = #{serviceType}
+          and YEAR(completion_time) = #{year}
+    </select>
+
+</mapper>

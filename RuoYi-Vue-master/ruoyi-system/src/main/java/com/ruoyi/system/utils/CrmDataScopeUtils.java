@@ -1,0 +1,231 @@
+package com.ruoyi.system.utils;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import com.ruoyi.common.core.domain.BaseEntity;
+import com.ruoyi.common.core.domain.entity.SysDept;
+import com.ruoyi.common.core.domain.entity.SysRole;
+import com.ruoyi.common.core.domain.entity.SysUser;
+import com.ruoyi.common.core.domain.model.LoginUser;
+import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.utils.spring.SpringUtils;
+import com.ruoyi.system.mapper.SysDeptMapper;
+import com.ruoyi.system.mapper.SysUserMapper;
+
+/**
+ * CRM 数据权限工具类（V2 — 基于 user_id）
+ * <p>
+ * 根据当前登录用户的角色和部门层级，结合前端传入的 dataScope 参数，
+ * 计算出可见的 user_id 列表，写入 BaseEntity.params["responsibleUserIdScope"]。
+ * 同时保留 params["responsibleScope"]（昵称列表）作为兼容回退。
+ * </p>
+ */
+public class CrmDataScopeUtils
+{
+    /** 全部数据权限 */
+    private static final String DATA_SCOPE_ALL = "1";
+    /** 自定数据权限 */
+    private static final String DATA_SCOPE_CUSTOM = "2";
+    /** 本部门数据权限 */
+    private static final String DATA_SCOPE_DEPT = "3";
+    /** 本部门及以下数据权限 */
+    private static final String DATA_SCOPE_DEPT_AND_CHILD = "4";
+    /** 仅本人数据权限 */
+    private static final String DATA_SCOPE_SELF = "5";
+
+    /**
+     * 为查询实体注入数据权限过滤参数。
+     * <p>
+     * 从 entity.getParams().get("dataScope") 读取前端传入的筛选范围：
+     * <ul>
+     *   <li>"all" — 查看所有可见数据（不超过角色允许范围）</li>
+     *   <li>"self" — 仅本人</li>
+     *   <li>"dept:123" — 指定部门ID及其下属</li>
+     *   <li>"user:456" — 指定用户</li>
+     *   <li>null/空 — 使用角色默认范围</li>
+     * </ul>
+     * </p>
+     */
+    public static void setResponsibleScope(BaseEntity entity)
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        if (loginUser == null)
+        {
+            entity.getParams().put("responsibleUserIdScope", Collections.singletonList(-1L));
+            entity.getParams().put("responsibleScope", Collections.singletonList("__IMPOSSIBLE__"));
+            return;
+        }
+
+        SysUser currentUser = loginUser.getUser();
+
+        // 超级管理员（userId=1）不过滤
+        if (currentUser.isAdmin())
+        {
+            return;
+        }
+
+        // 取角色中最宽的 data_scope（数字越小范围越大）
+        String broadestScope = DATA_SCOPE_SELF;
+        if (currentUser.getRoles() != null)
+        {
+            for (SysRole role : currentUser.getRoles())
+            {
+                if ("0".equals(role.getStatus()) && role.getDataScope() != null)
+                {
+                    if (DATA_SCOPE_ALL.equals(role.getDataScope()))
+                    {
+                        // 全部权限（系统管理员 sysadmin），不过滤
+                        return;
+                    }
+                    if (role.getDataScope().compareTo(broadestScope) < 0)
+                    {
+                        broadestScope = role.getDataScope();
+                    }
+                }
+            }
+        }
+
+        // 无角色 → 看不到任何数据
+        if (currentUser.getRoles() == null || currentUser.getRoles().isEmpty())
+        {
+            entity.getParams().put("responsibleUserIdScope", Collections.singletonList(-1L));
+            entity.getParams().put("responsibleScope", Collections.singletonList("__IMPOSSIBLE__"));
+            return;
+        }
+
+        SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
+        Long deptId = currentUser.getDeptId();
+
+        // dept_id 为空时退化为仅本人
+        if (deptId == null)
+        {
+            broadestScope = DATA_SCOPE_SELF;
+        }
+
+        // 读取前端传入的 dataScope 参数
+        Object dataScopeObj = entity.getParams().get("dataScope");
+        String requestedScope = (dataScopeObj != null) ? dataScopeObj.toString().trim() : "";
+
+        List<Long> userIds;
+
+        if ("self".equals(requestedScope))
+        {
+            // 前端请求仅本人，任何角色都允许
+            userIds = Collections.singletonList(currentUser.getUserId());
+        }
+        else if (requestedScope.startsWith("dept:"))
+        {
+            // 前端请求指定部门
+            Long requestedDeptId = Long.parseLong(requestedScope.substring(5));
+            // 权限钳制：请求的部门必须在当前用户可见范围内
+            if (isDeptWithinScope(deptId, requestedDeptId, broadestScope))
+            {
+                userIds = userMapper.selectUserIdsByDeptIdAndChildren(requestedDeptId);
+            }
+            else
+            {
+                // 无权限，返回空
+                userIds = Collections.singletonList(-1L);
+            }
+        }
+        else if (requestedScope.startsWith("user:"))
+        {
+            // 前端请求指定用户
+            Long requestedUserId = Long.parseLong(requestedScope.substring(5));
+            // 权限钳制：指定的用户必须在可见范围内
+            List<Long> allowedIds = getAllowedUserIds(userMapper, currentUser, deptId, broadestScope);
+            if (allowedIds == null || allowedIds.contains(requestedUserId))
+            {
+                userIds = Collections.singletonList(requestedUserId);
+            }
+            else
+            {
+                userIds = Collections.singletonList(-1L);
+            }
+        }
+        else
+        {
+            // "all" 或空值 → 使用角色默认最大范围
+            userIds = getAllowedUserIds(userMapper, currentUser, deptId, broadestScope);
+        }
+
+        if (userIds != null && !userIds.isEmpty())
+        {
+            entity.getParams().put("responsibleUserIdScope", userIds);
+            // 兼容旧 Mapper：同时生成昵称列表
+            List<String> names = new ArrayList<>();
+            names.add(currentUser.getNickName());
+            if (userIds.size() > 1 || !userIds.get(0).equals(currentUser.getUserId()))
+            {
+                names = userMapper.selectNickNamesByDeptIdAndChildren(deptId != null ? deptId : 0L);
+                if (names == null || names.isEmpty())
+                {
+                    names = Collections.singletonList(currentUser.getNickName());
+                }
+            }
+            entity.getParams().put("responsibleScope", names);
+        }
+        else
+        {
+            entity.getParams().put("responsibleUserIdScope", Collections.singletonList(-1L));
+            entity.getParams().put("responsibleScope", Collections.singletonList("__IMPOSSIBLE__"));
+        }
+    }
+
+    /**
+     * 根据角色的最宽 data_scope 获取允许查看的全部 user_id 列表。
+     * 返回 null 表示不限制（全部可见）。
+     */
+    private static List<Long> getAllowedUserIds(SysUserMapper userMapper, SysUser currentUser,
+                                                 Long deptId, String broadestScope)
+    {
+        switch (broadestScope)
+        {
+            case DATA_SCOPE_CUSTOM:
+                // 自定义权限暂按"本部门及以下"处理
+            case DATA_SCOPE_DEPT_AND_CHILD:
+                if (deptId != null)
+                {
+                    return userMapper.selectUserIdsByDeptIdAndChildren(deptId);
+                }
+                return Collections.singletonList(currentUser.getUserId());
+            case DATA_SCOPE_DEPT:
+                if (deptId != null)
+                {
+                    return userMapper.selectUserIdsByDeptId(deptId);
+                }
+                return Collections.singletonList(currentUser.getUserId());
+            case DATA_SCOPE_SELF:
+            default:
+                return Collections.singletonList(currentUser.getUserId());
+        }
+    }
+
+    /**
+     * 检查请求的部门是否在当前用户的可见范围内
+     */
+    private static boolean isDeptWithinScope(Long userDeptId, Long requestedDeptId, String broadestScope)
+    {
+        if (userDeptId == null)
+        {
+            return false;
+        }
+        if (DATA_SCOPE_SELF.equals(broadestScope))
+        {
+            return false; // 仅本人不能按部门筛选
+        }
+        if (userDeptId.equals(requestedDeptId))
+        {
+            return true; // 本部门
+        }
+        // 检查 requestedDeptId 是否是 userDeptId 的子部门
+        SysDeptMapper deptMapper = SpringUtils.getBean(SysDeptMapper.class);
+        SysDept requestedDept = deptMapper.selectDeptById(requestedDeptId);
+        if (requestedDept != null && requestedDept.getAncestors() != null)
+        {
+            return requestedDept.getAncestors().contains(String.valueOf(userDeptId));
+        }
+        return false;
+    }
+}

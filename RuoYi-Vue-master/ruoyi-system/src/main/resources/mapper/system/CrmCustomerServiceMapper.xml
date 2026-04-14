@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmCustomerServiceMapper">
+
+    <resultMap type="com.ruoyi.system.domain.CrmCustomerService" id="ServiceResult">
+        <result property="id"                    column="id"                     />
+        <result property="responsible"           column="responsible"            />
+        <result property="responsibleUserId" column="responsible_user_id" />
+        <result property="customerName"          column="customer_name"          />
+        <result property="customerGrade"         column="customer_grade"         />
+        <result property="visitFreq"             column="visit_freq"             />
+        <result property="inspectionFreq"        column="inspection_freq"        />
+        <result property="issueTrackingFreq"     column="issue_tracking_freq"    />
+        <result property="serviceReportFreq"     column="service_report_freq"    />
+        <result property="remark"                column="remark"                 />
+        <result property="serviceYear"           column="service_year"           />
+        <result property="createTime"            column="create_time"            />
+        <result property="updateTime"            column="update_time"            />
+        <result property="visitDoneCount"        column="visit_done_count"       />
+        <result property="inspectionDoneCount"   column="inspection_done_count"  />
+        <result property="issueTrackingDoneCount" column="issue_tracking_done_count" />
+        <result property="serviceReportDoneCount" column="service_report_done_count" />
+    </resultMap>
+
+    <sql id="selectServiceVo">
+        select s.id, s.responsible, s.responsible_user_id, s.customer_name, s.customer_grade,
+               s.visit_freq, s.inspection_freq,
+               s.issue_tracking_freq, s.service_report_freq,
+               s.remark, s.service_year, s.create_time, s.update_time,
+               (SELECT COUNT(*) FROM crm_customer_service_done d
+                WHERE d.customer_name = s.customer_name AND d.service_type = '回访'
+                AND YEAR(d.completion_time) = s.service_year) AS visit_done_count,
+               (SELECT COUNT(*) FROM crm_customer_service_done d
+                WHERE d.customer_name = s.customer_name AND d.service_type = '巡检'
+                AND YEAR(d.completion_time) = s.service_year) AS inspection_done_count,
+               (SELECT COUNT(*) FROM crm_customer_service_done d
+                WHERE d.customer_name = s.customer_name AND d.service_type = '问题追踪记录表'
+                AND YEAR(d.completion_time) = s.service_year) AS issue_tracking_done_count,
+               (SELECT COUNT(*) FROM crm_customer_service_done d
+                WHERE d.customer_name = s.customer_name AND d.service_type = '服务报告'
+                AND YEAR(d.completion_time) = s.service_year) AS service_report_done_count
+        from crm_customer_service s
+    </sql>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmCustomerService" resultMap="ServiceResult">
+        <include refid="selectServiceVo"/>
+        <where>
+            <if test="customerName != null and customerName != ''"> and s.customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="responsible != null and responsible != ''"> and s.responsible like concat('%', #{responsible}, '%')</if>
+            <if test="customerGrade != null and customerGrade != ''"> and s.customer_grade = #{customerGrade}</if>
+            <if test="serviceYear != null"> and s.service_year = #{serviceYear}</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and s.responsible_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+        </where>
+        order by s.create_time desc
+    </select>
+
+    <select id="selectById" parameterType="Long" resultMap="ServiceResult">
+        <include refid="selectServiceVo"/>
+        where s.id = #{id}
+    </select>
+
+    <select id="selectByIds" parameterType="Long" resultMap="ServiceResult">
+        <include refid="selectServiceVo"/>
+        where s.id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectByCustomerAndYear" resultMap="ServiceResult">
+        select id, customer_name, service_year from crm_customer_service
+        where customer_name = #{customerName} and service_year = #{serviceYear}
+        limit 1
+    </select>
+
+    <select id="selectAllForYear" resultMap="ServiceResult">
+        <include refid="selectServiceVo"/>
+        where s.service_year = #{serviceYear}
+    </select>
+
+    <insert id="insertService" parameterType="com.ruoyi.system.domain.CrmCustomerService" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_customer_service
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="responsible != null and responsible != ''">responsible,</if>
+            <if test="responsibleUserId != null">responsible_user_id,</if>
+            <if test="customerName != null and customerName != ''">customer_name,</if>
+            <if test="customerGrade != null and customerGrade != ''">customer_grade,</if>
+            <if test="visitFreq != null">visit_freq,</if>
+            <if test="inspectionFreq != null">inspection_freq,</if>
+            <if test="issueTrackingFreq != null">issue_tracking_freq,</if>
+            <if test="serviceReportFreq != null">service_report_freq,</if>
+            <if test="remark != null and remark != ''">remark,</if>
+            <if test="serviceYear != null">service_year,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="responsible != null and responsible != ''">#{responsible},</if>
+            <if test="responsibleUserId != null">#{responsibleUserId},</if>
+            <if test="customerName != null and customerName != ''">#{customerName},</if>
+            <if test="customerGrade != null and customerGrade != ''">#{customerGrade},</if>
+            <if test="visitFreq != null">#{visitFreq},</if>
+            <if test="inspectionFreq != null">#{inspectionFreq},</if>
+            <if test="issueTrackingFreq != null">#{issueTrackingFreq},</if>
+            <if test="serviceReportFreq != null">#{serviceReportFreq},</if>
+            <if test="remark != null and remark != ''">#{remark},</if>
+            <if test="serviceYear != null">#{serviceYear},</if>
+        </trim>
+    </insert>
+
+    <update id="updateService" parameterType="com.ruoyi.system.domain.CrmCustomerService">
+        update crm_customer_service
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
+            <if test="customerName != null">customer_name = #{customerName},</if>
+            <if test="customerGrade != null">customer_grade = #{customerGrade},</if>
+            <if test="visitFreq != null">visit_freq = #{visitFreq},</if>
+            <if test="inspectionFreq != null">inspection_freq = #{inspectionFreq},</if>
+            <if test="issueTrackingFreq != null">issue_tracking_freq = #{issueTrackingFreq},</if>
+            <if test="serviceReportFreq != null">service_report_freq = #{serviceReportFreq},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = NOW(),
+        </trim>
+        where id = #{id}
+    </update>
+
+    <delete id="deleteByIds" parameterType="Long">
+        delete from crm_customer_service where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+</mapper>

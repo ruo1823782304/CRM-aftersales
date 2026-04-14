@@ -1,0 +1,37 @@
+import request from '../utils/request';
+
+/** 获取提交进度矩阵 */
+export const getMatrix = (weekKey?: string) =>
+  request.get<any, { data: any[] }>('/crm/weekly/matrix', { params: { weekKey } });
+
+/** 获取各模块汇总统计 */
+export const getModuleSummary = (weekKey?: string) =>
+  request.get<any, { data: any[] }>('/crm/weekly/moduleSummary', { params: { weekKey } });
+
+/** 获取趋势数据 */
+export const getTrend = (weeks = 12) =>
+  request.get<any, { data: any[] }>('/crm/weekly/trend', { params: { weeks } });
+
+/** 执行汇总 */
+export const consolidate = (weekKey?: string) =>
+  request.post<any, { data: any }>('/crm/weekly/consolidate', null, { params: { weekKey } });
+
+/** 获取快照详情 */
+export const getSnapshot = (id: number) =>
+  request.get<any, { data: any }>(`/crm/weekly/snapshot/${id}`);
+
+/** 下载汇总Excel */
+export const downloadSnapshot = (id: number) =>
+  request.get(`/crm/weekly/snapshot/${id}/download`, { responseType: 'blob' });
+
+/** 提交给上级 */
+export const submitToSuperior = (id: number) =>
+  request.put(`/crm/weekly/snapshot/${id}/submit`);
+
+/** 获取下属列表 */
+export const getSubordinates = () =>
+  request.get<any, { data: any[] }>('/crm/weekly/subordinates');
+
+/** 获取当前周标识 */
+export const getCurrentWeek = () =>
+  request.get<any, { data: string }>('/crm/weekly/currentWeek');

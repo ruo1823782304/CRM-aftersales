@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmOtherServiceMapper">
+    
+    <resultMap type="CrmOtherService" id="CrmOtherServiceResult">
+        <result property="id"    column="id"    />
+        <result property="customerName"    column="customer_name"    />
+        <result property="city"    column="city"    />
+        <result property="serviceType"    column="service_type"    />
+        <result property="method"    column="method"    />
+        <result property="contractDate"    column="contract_date"    />
+        <result property="contact"    column="contact"    />
+        <result property="responsible"    column="responsible"    />
+        <result property="responsibleUserId" column="responsible_user_id" />
+        <result property="weeklyStatus"    column="weekly_status"    />
+        <result property="createTime"    column="create_time"    />
+        <result property="updateTime"    column="update_time"    />
+    </resultMap>
+
+    <sql id="selectCrmOtherServiceVo">
+        select id, customer_name, city, service_type, method, contract_date, contact, responsible, responsible_user_id, weekly_status, create_time, update_time from crm_other_service
+    </sql>
+
+    <select id="selectCrmOtherServiceList" parameterType="CrmOtherService" resultMap="CrmOtherServiceResult">
+        <include refid="selectCrmOtherServiceVo"/>
+        <where>  
+            <if test="customerName != null  and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="city != null  and city != ''"> and city = #{city}</if>
+            <if test="serviceType != null  and serviceType != ''"> and service_type = #{serviceType}</if>
+            <if test="method != null  and method != ''"> and method = #{method}</if>
+            <if test="contractDate != null "> and contract_date = #{contractDate}</if>
+            <if test="contact != null  and contact != ''"> and contact = #{contact}</if>
+            <if test="responsible != null  and responsible != ''"> and responsible = #{responsible}</if>
+            <if test="weeklyStatus != null  and weeklyStatus != ''"> and weekly_status = #{weeklyStatus}</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and responsible_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="selectCrmOtherServiceById" parameterType="Long" resultMap="CrmOtherServiceResult">
+        <include refid="selectCrmOtherServiceVo"/>
+        where id = #{id}
+    </select>
+
+    <insert id="insertCrmOtherService" parameterType="CrmOtherService" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_other_service
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">customer_name,</if>
+            <if test="city != null">city,</if>
+            <if test="serviceType != null">service_type,</if>
+            <if test="method != null">method,</if>
+            <if test="contractDate != null">contract_date,</if>
+            <if test="contact != null">contact,</if>
+            <if test="responsible != null">responsible,</if>
+            <if test="responsibleUserId != null">responsible_user_id,</if>
+            <if test="weeklyStatus != null">weekly_status,</if>
+            <if test="createTime != null">create_time,</if>
+            <if test="updateTime != null">update_time,</if>
+         </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">#{customerName},</if>
+            <if test="city != null">#{city},</if>
+            <if test="serviceType != null">#{serviceType},</if>
+            <if test="method != null">#{method},</if>
+            <if test="contractDate != null">#{contractDate},</if>
+            <if test="contact != null">#{contact},</if>
+            <if test="responsible != null">#{responsible},</if>
+            <if test="responsibleUserId != null">#{responsibleUserId},</if>
+            <if test="weeklyStatus != null">#{weeklyStatus},</if>
+            <if test="createTime != null">#{createTime},</if>
+            <if test="updateTime != null">#{updateTime},</if>
+         </trim>
+    </insert>
+
+    <update id="updateCrmOtherService" parameterType="CrmOtherService">
+        update crm_other_service
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
+            <if test="city != null">city = #{city},</if>
+            <if test="serviceType != null">service_type = #{serviceType},</if>
+            <if test="method != null">method = #{method},</if>
+            <if test="contractDate != null">contract_date = #{contractDate},</if>
+            <if test="contact != null">contact = #{contact},</if>
+            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
+            <if test="weeklyStatus != null">weekly_status = #{weeklyStatus},</if>
+            <if test="createTime != null">create_time = #{createTime},</if>
+            <if test="updateTime != null">update_time = #{updateTime},</if>
+        </trim>
+        where id = #{id}
+    </update>
+
+    <delete id="deleteCrmOtherServiceById" parameterType="Long">
+        delete from crm_other_service where id = #{id}
+    </delete>
+
+    <delete id="deleteCrmOtherServiceByIds" parameterType="String">
+        delete from crm_other_service where id in 
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+</mapper>

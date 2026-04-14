@@ -1,0 +1,493 @@
+/* ============================================================
+   全局 UI 优化 — 清透 / 圆润 / 现代感
+   ============================================================ */
+
+/* ---------- 自定义滚动条（Webkit 系浏览器）— 清透呼吸感 ---------- */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.08);
+  border-radius: 4px;
+  transition: background 0.3s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Firefox 滚动条 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.08) transparent;
+}
+
+/* ---------- 全局基础 ---------- */
+body {
+  background: #f5f7fa;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---------- Ant Design 卡片 ---------- */
+.ant-card {
+  border-radius: 10px !important;
+  border: none !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+}
+
+.ant-card:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06) !important;
+}
+
+/* 搜索区域卡片（粘性定位）— 去掉下圆角和阴影，与下方卡片无缝衔接 */
+div[style*="sticky"] > .ant-card {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 紧邻 sticky 搜索栏下方的表格卡片 — 去掉上圆角、顶部内边距，抑制悬浮阴影膨胀 */
+div[style*="sticky"] + .ant-card {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+div[style*="sticky"] + .ant-card > .ant-card-body {
+  padding-top: 0 !important;
+}
+div[style*="sticky"] + .ant-card:hover {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+}
+
+/* ---------- Ant Design 表格 ---------- */
+.ant-table {
+  border-radius: 10px !important;
+  overflow: clip;
+}
+
+.ant-table-thead > tr > th,
+.ant-table-thead > tr > td {
+  background: #fafbfc !important;
+  font-weight: 600 !important;
+  color: #4a5568 !important;
+  border-bottom: 1px solid #edf2f7 !important;
+  padding: 10px 12px !important;
+  font-size: 13px !important;
+}
+
+.ant-table-tbody > tr > td {
+  border-bottom: 1px solid #f0f3f8 !important;
+  padding: 8px 12px !important;
+  font-size: 13px !important;
+  color: #2d3748;
+}
+
+.ant-table-tbody > tr:hover > td {
+  background: #f0f7ff !important;
+}
+
+/* 表格内部滚动区域滚动条 — 纤细清透 */
+.ant-table-body::-webkit-scrollbar,
+.ant-table-content::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.ant-table-body::-webkit-scrollbar-thumb,
+.ant-table-content::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.06);
+  border-radius: 4px;
+}
+
+.ant-table-body::-webkit-scrollbar-thumb:hover,
+.ant-table-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.15);
+}
+
+/* ---------- 顶部横向同步滚动条 — 清透呼吸感 ---------- */
+div[style*="overflowX: scroll"] {
+  height: 6px !important;
+}
+
+div[style*="overflowX: scroll"]::-webkit-scrollbar {
+  height: 4px;
+}
+
+div[style*="overflowX: scroll"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.06);
+  border-radius: 4px;
+}
+
+div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.15);
+}
+
+.freezable-table-sticky .ant-table-sticky-holder {
+  z-index: 31 !important;
+  background: #fff;
+}
+
+.contract-list-sticky-search,
+.contract-list-sticky-search .ant-card,
+.contract-list-sticky-search .ant-card-body {
+  background: #fff !important;
+}
+
+/* ---------- 列冻结配置 ---------- */
+.column-freeze-control {
+  display: inline-flex !important;
+  max-width: min(420px, calc(100vw - 48px));
+}
+
+.column-freeze-control .ant-select {
+  max-width: min(300px, calc(100vw - 132px));
+}
+
+@media (max-width: 768px) {
+  .column-freeze-control {
+    width: 100%;
+  }
+
+  .column-freeze-control .ant-select {
+    flex: 1;
+    min-width: 0 !important;
+  }
+}
+
+/* ---------- 非连续 / 中间列冻结表格 ---------- */
+.split-freeze-table {
+  width: 100%;
+  overflow: hidden;
+}
+
+.split-freeze-layout {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+
+.split-freeze-pane {
+  min-width: 0;
+  background: #fff;
+}
+
+.split-freeze-left {
+  flex: 0 1 auto;
+  max-width: 34%;
+}
+
+.split-freeze-frozen {
+  flex: 0 0 auto;
+  max-width: 46%;
+  z-index: 4;
+  overflow: hidden;
+  box-shadow: 6px 0 10px -10px rgba(0, 0, 0, 0.28), -6px 0 10px -10px rgba(0, 0, 0, 0.28);
+}
+
+.split-freeze-right {
+  flex: 1 1 0;
+  min-width: 180px;
+}
+
+.split-freeze-left-scroll,
+.split-freeze-scroll-placeholder {
+  position: relative;
+  height: 6px;
+  background: transparent;
+}
+
+.split-freeze-left-scroll {
+  overflow-x: scroll;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.08) transparent;
+}
+
+.split-freeze-scroll-placeholder {
+  overflow: hidden;
+}
+
+.split-freeze-body-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.split-freeze-right-body-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.08) transparent;
+}
+
+.split-freeze-left-body-scroll {
+  scrollbar-width: none;
+}
+
+.split-freeze-left-body-scroll::-webkit-scrollbar {
+  height: 0;
+}
+
+.split-freeze-left-scroll::-webkit-scrollbar,
+.split-freeze-right-body-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+
+.split-freeze-left-scroll::-webkit-scrollbar-track,
+.split-freeze-right-body-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.split-freeze-left-scroll::-webkit-scrollbar-thumb,
+.split-freeze-right-body-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.08);
+  border-radius: 4px;
+}
+
+.split-freeze-left-scroll::-webkit-scrollbar-thumb:hover,
+.split-freeze-right-body-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.15);
+}
+
+.split-freeze-left-scroll::-webkit-scrollbar-corner,
+.split-freeze-right-body-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.split-freeze-pane-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: #fff;
+}
+
+.split-freeze-th,
+.split-freeze-td {
+  box-sizing: border-box;
+  border-bottom: 1px solid #f0f3f8;
+  border-right: 1px solid #f0f3f8;
+  font-size: 13px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.split-freeze-th {
+  background: #fafbfc;
+  color: #4a5568;
+  font-weight: 600;
+  padding: 10px 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.split-freeze-td {
+  color: #2d3748;
+  padding: 8px 12px;
+  vertical-align: middle;
+}
+
+.split-freeze-data-row:hover .split-freeze-td {
+  background: #f0f7ff;
+}
+
+.split-freeze-selection-cell {
+  text-align: center;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.split-freeze-ellipsis {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.split-freeze-sortable {
+  cursor: pointer;
+}
+
+.split-freeze-sorter {
+  color: #a0aec0;
+  font-size: 10px;
+  margin-left: 6px;
+}
+
+.split-freeze-empty {
+  background: #fff;
+  border-bottom: 1px solid #f0f3f8;
+  padding: 24px 0;
+}
+
+.split-freeze-pagination {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 16px;
+  background: #fff;
+}
+
+@media (max-width: 768px) {
+  .split-freeze-left {
+    max-width: 30%;
+  }
+
+  .split-freeze-frozen {
+    max-width: 48%;
+  }
+
+  .split-freeze-right {
+    min-width: 120px;
+  }
+}
+
+/* ---------- Ant Design 按钮 ---------- */
+.ant-btn {
+  border-radius: 6px !important;
+  font-weight: 500;
+  transition: all 0.2s ease;
+}
+
+.ant-btn-primary {
+  box-shadow: 0 2px 4px rgba(24, 144, 255, 0.2) !important;
+}
+
+.ant-btn-primary:hover {
+  box-shadow: 0 4px 10px rgba(24, 144, 255, 0.3) !important;
+}
+
+/* ---------- Ant Design 输入框 / 选择器 ---------- */
+.ant-input,
+.ant-input-affix-wrapper,
+.ant-select-selector,
+.ant-picker {
+  border-radius: 6px !important;
+  border-color: #e2e8f0 !important;
+}
+
+.ant-input:hover,
+.ant-input-affix-wrapper:hover,
+.ant-select-selector:hover,
+.ant-picker:hover {
+  border-color: #90cdf4 !important;
+}
+
+.ant-input:focus,
+.ant-input-affix-wrapper-focused,
+.ant-select-focused .ant-select-selector,
+.ant-picker-focused {
+  border-color: #1890ff !important;
+  box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.1) !important;
+}
+
+/* ---------- Ant Design Tag ---------- */
+.ant-tag {
+  border-radius: 4px !important;
+  font-size: 12px !important;
+  line-height: 20px !important;
+  padding: 0 6px !important;
+}
+
+/* ---------- Ant Design Modal ---------- */
+.ant-modal-content {
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12), 0 4px 10px rgba(0, 0, 0, 0.08) !important;
+}
+
+.ant-modal-header {
+  border-bottom: 1px solid #f0f3f8 !important;
+}
+
+.ant-modal-footer {
+  border-top: 1px solid #f0f3f8 !important;
+}
+
+/* ---------- Ant Design 分页 ---------- */
+.ant-pagination-item {
+  border-radius: 6px !important;
+}
+
+.ant-pagination-item-active {
+  box-shadow: 0 2px 4px rgba(24, 144, 255, 0.15);
+}
+
+/* ---------- Ant Design 下拉菜单 ---------- */
+.ant-dropdown .ant-dropdown-menu,
+.ant-select-dropdown {
+  border-radius: 8px !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08), 0 3px 6px rgba(0, 0, 0, 0.06) !important;
+  padding: 4px !important;
+}
+
+.ant-select-dropdown .ant-select-item {
+  border-radius: 4px !important;
+}
+
+/* ---------- Ant Design Badge ---------- */
+.ant-badge .ant-badge-count {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+/* ---------- Ant Design Tabs ---------- */
+.ant-tabs-tab {
+  border-radius: 6px 6px 0 0 !important;
+  transition: all 0.2s;
+}
+
+/* ---------- 侧边栏滚动条 — 清透 ---------- */
+.ant-layout-sider::-webkit-scrollbar {
+  width: 3px;
+}
+
+.ant-layout-sider::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+}
+
+.ant-layout-sider::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* ---------- 侧边栏菜单项 ---------- */
+.ant-menu-dark .ant-menu-item,
+.ant-menu-dark .ant-menu-submenu-title {
+  border-radius: 6px !important;
+  margin: 2px 8px !important;
+}
+
+/* ---------- 顶部导航栏 ---------- */
+.ant-layout-header {
+  backdrop-filter: blur(8px);
+}
+
+/* ---------- 通用过渡动画 ---------- */
+.ant-card,
+.ant-btn,
+.ant-input,
+.ant-select-selector,
+.ant-table-tbody > tr > td {
+  transition: all 0.2s ease !important;
+}
+
+/* ---------- Tooltip ---------- */
+.ant-tooltip-inner {
+  border-radius: 6px !important;
+}
+
+/* ---------- Form 标签 ---------- */
+.ant-form-item-label > label {
+  color: #4a5568 !important;
+  font-weight: 500;
+}

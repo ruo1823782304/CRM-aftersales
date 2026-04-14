@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmInspectionMapper">
+    
+    <resultMap type="CrmInspection" id="CrmInspectionResult">
+        <result property="id"    column="id"    />
+        <result property="customerName"    column="customer_name"    />
+        <result property="city"    column="city"    />
+        <result property="frequency"    column="frequency"    />
+        <result property="visitMethod"    column="visit_method"    />
+        <result property="visitDate"    column="visit_date"    />
+        <result property="contact"    column="contact"    />
+        <result property="customerSatisfied"    column="customer_satisfied"    />
+        <result property="responsible"    column="responsible"    />
+        <result property="responsibleUserId" column="responsible_user_id" />
+        <result property="weeklyStatus"    column="weekly_status"    />
+        <result property="createTime"    column="create_time"    />
+        <result property="updateTime"    column="update_time"    />
+    </resultMap>
+
+    <sql id="selectCrmInspectionVo">
+        select id, customer_name, city, frequency, visit_method, visit_date, contact, customer_satisfied, responsible, responsible_user_id, weekly_status, create_time, update_time from crm_inspection
+    </sql>
+
+    <select id="selectCrmInspectionList" parameterType="CrmInspection" resultMap="CrmInspectionResult">
+        <include refid="selectCrmInspectionVo"/>
+        <where>  
+            <if test="customerName != null  and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="city != null  and city != ''"> and city = #{city}</if>
+            <if test="frequency != null  and frequency != ''"> and frequency = #{frequency}</if>
+            <if test="visitMethod != null  and visitMethod != ''"> and visit_method = #{visitMethod}</if>
+            <if test="visitDate != null "> and visit_date = #{visitDate}</if>
+            <if test="contact != null  and contact != ''"> and contact = #{contact}</if>
+            <if test="customerSatisfied != null  and customerSatisfied != ''"> and customer_satisfied = #{customerSatisfied}</if>
+            <if test="responsible != null  and responsible != ''"> and responsible = #{responsible}</if>
+            <if test="weeklyStatus != null  and weeklyStatus != ''"> and weekly_status = #{weeklyStatus}</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and responsible_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="selectCrmInspectionById" parameterType="Long" resultMap="CrmInspectionResult">
+        <include refid="selectCrmInspectionVo"/>
+        where id = #{id}
+    </select>
+
+    <insert id="insertCrmInspection" parameterType="CrmInspection" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_inspection
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">customer_name,</if>
+            <if test="city != null">city,</if>
+            <if test="frequency != null">frequency,</if>
+            <if test="visitMethod != null">visit_method,</if>
+            <if test="visitDate != null">visit_date,</if>
+            <if test="contact != null">contact,</if>
+            <if test="customerSatisfied != null">customer_satisfied,</if>
+            <if test="responsible != null">responsible,</if>
+            <if test="responsibleUserId != null">responsible_user_id,</if>
+            <if test="weeklyStatus != null">weekly_status,</if>
+            <if test="createTime != null">create_time,</if>
+            <if test="updateTime != null">update_time,</if>
+         </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">#{customerName},</if>
+            <if test="city != null">#{city},</if>
+            <if test="frequency != null">#{frequency},</if>
+            <if test="visitMethod != null">#{visitMethod},</if>
+            <if test="visitDate != null">#{visitDate},</if>
+            <if test="contact != null">#{contact},</if>
+            <if test="customerSatisfied != null">#{customerSatisfied},</if>
+            <if test="responsible != null">#{responsible},</if>
+            <if test="responsibleUserId != null">#{responsibleUserId},</if>
+            <if test="weeklyStatus != null">#{weeklyStatus},</if>
+            <if test="createTime != null">#{createTime},</if>
+            <if test="updateTime != null">#{updateTime},</if>
+         </trim>
+    </insert>
+
+    <update id="updateCrmInspection" parameterType="CrmInspection">
+        update crm_inspection
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
+            <if test="city != null">city = #{city},</if>
+            <if test="frequency != null">frequency = #{frequency},</if>
+            <if test="visitMethod != null">visit_method = #{visitMethod},</if>
+            <if test="visitDate != null">visit_date = #{visitDate},</if>
+            <if test="contact != null">contact = #{contact},</if>
+            <if test="customerSatisfied != null">customer_satisfied = #{customerSatisfied},</if>
+            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
+            <if test="weeklyStatus != null">weekly_status = #{weeklyStatus},</if>
+            <if test="createTime != null">create_time = #{createTime},</if>
+            <if test="updateTime != null">update_time = #{updateTime},</if>
+        </trim>
+        where id = #{id}
+    </update>
+
+    <delete id="deleteCrmInspectionById" parameterType="Long">
+        delete from crm_inspection where id = #{id}
+    </delete>
+
+    <delete id="deleteCrmInspectionByIds" parameterType="String">
+        delete from crm_inspection where id in 
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+</mapper>

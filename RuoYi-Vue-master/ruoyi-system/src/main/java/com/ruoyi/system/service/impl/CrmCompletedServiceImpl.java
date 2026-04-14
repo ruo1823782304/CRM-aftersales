@@ -1,0 +1,387 @@
+package com.ruoyi.system.service.impl;
+
+import java.io.InputStream;
+import java.util.*;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+import com.ruoyi.common.core.domain.entity.SysDept;
+import com.ruoyi.common.core.domain.entity.SysUser;
+import com.ruoyi.system.domain.CrmCompletedData;
+import com.ruoyi.system.domain.CrmCompletedUpload;
+import com.ruoyi.system.mapper.CrmCompletedDataMapper;
+import com.ruoyi.system.mapper.CrmCompletedUploadMapper;
+import com.ruoyi.system.service.ICrmCompletedService;
+import com.ruoyi.system.service.ISysDeptService;
+import com.ruoyi.system.service.ISysUserService;
+
+/**
+ * 已完成数据Service实现
+ */
+@Service
+public class CrmCompletedServiceImpl implements ICrmCompletedService
+{
+    @Autowired
+    private CrmCompletedUploadMapper uploadMapper;
+
+    @Autowired
+    private CrmCompletedDataMapper dataMapper;
+
+    @Autowired
+    private ISysDeptService deptService;
+
+    @Autowired
+    private ISysUserService userService;
+
+    /** sheet名称 → sheetType映射 */
+    private static final LinkedHashMap<String, String> SHEET_MAP = new LinkedHashMap<>();
+    static {
+        SHEET_MAP.put("新签-标准维护", "xinqian_standard");
+        SHEET_MAP.put("新签制度包-产品维度", "xinqian_product");
+        SHEET_MAP.put("新签-工单", "xinqian_work_order");
+        SHEET_MAP.put("新签-商务", "xinqian_commerce");
+        SHEET_MAP.put("开票", "kaipiao");
+        SHEET_MAP.put("回款", "huikuan");
+    }
+
+    /** 各sheet表头定义 */
+    private static final Map<String, String[]> SHEET_HEADERS = new LinkedHashMap<>();
+    static {
+        SHEET_HEADERS.put("xinqian_standard", new String[]{"新签性质","客户省份","客户名称","客服专员","产品名称","大类","合同编号","维护金额","签署时间","全年可开票金额","维护开始日期","维护结束日期","匹配列","24年签署金额","差异","说明"});
+        SHEET_HEADERS.put("xinqian_product", new String[]{"客服专员","合同编号","合同名称","实际客户名称","产品编码","产品名称","前后期状态","售卖金额","客户性质","合同签署时间","新签性质","全年可开票金额"});
+        SHEET_HEADERS.put("xinqian_work_order", new String[]{"新签性质","客户省份","客户名称","客服专员","产品名称","大类","合同编号","售卖金额","签署时间","全年可开票金额"});
+        SHEET_HEADERS.put("xinqian_commerce", new String[]{"客服专员","合同编号","合同名称","实际客户名称","产品编码","产品名称","前后期状态","售卖金额","客户性质","合同签署时间","新签性质","全年可开票金额"});
+        SHEET_HEADERS.put("kaipiao", new String[]{"开票性质","开票大类","开票类型","客户名称","ERP登记日期","签署日期（原件提交）","合同编号","合同名称","合同类型","合同金额","合同毛利","A价","业务部门","交付部","业务条线","售前经理","客户部","客户经理","项目编号","项目名称","立项时间","项目状态","项目经理","项目总监","免费维护期","免费维护到期日","免费维护开始标志","回款笔次","支付条件","应付比例","应付金额","配置项预期达成日期","配置项实际达成日期","配置项是否达成","支付时间差","达成标志","原始应开票时间","应开票时间","开票金额","实开票时间","送达日期","应回款时间","预计回款时间","回款金额","实回款时间","责任分类","开票责任人","回款责任人","沟通备注","开票REVIEW沟通记录","回款Reivew沟通记录","回款类型","配置项名称","配置项项目","签署时间","合同执行状态","笔次是否坏账","开票调整原因","回款调整原因","配置调整原因"});
+        SHEET_HEADERS.put("huikuan", new String[]{"回款性质","回款大类","回款类型","客户名称","ERP登记日期","签署日期（原件提交）","合同编号","合同名称","合同类型","合同金额","合同毛利","A价","业务部门","交付部","业务条线","售前经理","客户部","客户经理","项目编号","项目名称","立项时间","项目状态","项目经理","项目总监","免费维护期","免费维护到期日","免费维护开始标志","回款笔次","支付条件","应付比例","应付金额","配置项预期达成日期","配置项实际达成日期","配置项是否达成","支付时间差","达成标志","原始应开票时间","应开票时间","开票金额","实开票时间","送达日期","应回款时间","预计回款时间","回款金额","实回款时间","责任分类","开票责任人","回款责任人","沟通备注","开票REVIEW沟通记录","回款Reivew沟通记录","回款类型","配置项名称","配置项项目","签署时间","合同执行状态","笔次是否坏账","开票调整原因","回款调整原因","配置调整原因"});
+    }
+
+    /** 各sheet中"负责人/客服专员"字段名 */
+    private static final Map<String, String> RESPONSIBLE_FIELD = new HashMap<>();
+    static {
+        RESPONSIBLE_FIELD.put("xinqian_standard", "客服专员");
+        RESPONSIBLE_FIELD.put("xinqian_product", "客服专员");
+        RESPONSIBLE_FIELD.put("xinqian_work_order", "客服专员");
+        RESPONSIBLE_FIELD.put("xinqian_commerce", "客服专员");
+        RESPONSIBLE_FIELD.put("kaipiao", "开票责任人");
+        RESPONSIBLE_FIELD.put("huikuan", "回款责任人");
+    }
+
+    @Override
+    public Map<String, Object> importData(MultipartFile file, Long userId, String userName, Long deptId)
+    {
+        String batchNo = UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> result = new LinkedHashMap<>();
+        ObjectMapper jsonMapper = new ObjectMapper();
+
+        try (InputStream is = file.getInputStream();
+             Workbook wb = new XSSFWorkbook(is))
+        {
+            // 验证sheet名
+            Set<String> actualSheetNames = new HashSet<>();
+            for (int i = 0; i < wb.getNumberOfSheets(); i++)
+            {
+                actualSheetNames.add(wb.getSheetName(i));
+            }
+            for (String requiredName : SHEET_MAP.keySet())
+            {
+                if (!actualSheetNames.contains(requiredName))
+                {
+                    throw new RuntimeException("表样不一致 导入失败");
+                }
+            }
+
+            // 删除该用户旧数据
+            List<CrmCompletedUpload> oldUploads = uploadMapper.selectByUploaderId(userId);
+            for (CrmCompletedUpload old : oldUploads)
+            {
+                dataMapper.deleteByUploadId(old.getId());
+            }
+            if (!oldUploads.isEmpty())
+            {
+                uploadMapper.deleteByUploaderId(userId);
+            }
+
+            // 创建上传记录
+            CrmCompletedUpload upload = new CrmCompletedUpload();
+            upload.setUploaderId(userId);
+            upload.setUploaderName(userName);
+            upload.setDeptId(deptId);
+            upload.setBatchNo(batchNo);
+            upload.setFileName(file.getOriginalFilename());
+            upload.setStatus("已上传");
+            uploadMapper.insertCrmCompletedUpload(upload);
+
+            // 逐sheet解析
+            for (Map.Entry<String, String> entry : SHEET_MAP.entrySet())
+            {
+                String sheetName = entry.getKey();
+                String sheetType = entry.getValue();
+                Sheet sheet = wb.getSheet(sheetName);
+                if (sheet == null) continue;
+
+                // 读取表头（第1行）
+                Row headerRow = sheet.getRow(0);
+                if (headerRow == null)
+                {
+                    throw new RuntimeException("表样不一致 导入失败");
+                }
+
+                List<String> headers = new ArrayList<>();
+                for (int c = 0; c < headerRow.getLastCellNum(); c++)
+                {
+                    Cell cell = headerRow.getCell(c);
+                    headers.add(getCellStringValue(cell));
+                }
+
+                String responsibleField = RESPONSIBLE_FIELD.getOrDefault(sheetType, "客服专员");
+                String[] systemHeaders = SHEET_HEADERS.get(sheetType);
+                if (systemHeaders == null || headers.size() < systemHeaders.length)
+                {
+                    throw new RuntimeException("表样不一致 导入失败");
+                }
+                for (int c = 0; c < systemHeaders.length; c++)
+                {
+                    if (!Objects.equals(systemHeaders[c], headers.get(c)))
+                    {
+                        throw new RuntimeException("表样不一致 导入失败");
+                    }
+                }
+
+                // 从第2行开始读数据（第1行为表头）
+                List<CrmCompletedData> batch = new ArrayList<>();
+                int dataRowCount = 0;
+                for (int r = 1; r <= sheet.getLastRowNum(); r++)
+                {
+                    Row row = sheet.getRow(r);
+                    if (row == null) continue;
+
+                    // 检查是否空行
+                    boolean allEmpty = true;
+                    Map<String, Object> rowData = new LinkedHashMap<>();
+                    for (int c = 0; c < headers.size(); c++)
+                    {
+                        Cell cell = row.getCell(c);
+                        String value = getCellStringValue(cell);
+                        if (value != null && !value.isEmpty()) allEmpty = false;
+                        rowData.put(headers.get(c), value);
+                    }
+                    if (allEmpty) continue;
+
+                    CrmCompletedData data = new CrmCompletedData();
+                    data.setUploadId(upload.getId());
+                    data.setBatchNo(batchNo);
+                    data.setSheetType(sheetType);
+                    data.setRowIndex(++dataRowCount);
+                    data.setDataJson(jsonMapper.writeValueAsString(rowData));
+                    data.setResponsible(rowData.getOrDefault(responsibleField, "").toString());
+                    batch.add(data);
+
+                    // 批量插入（每500条）
+                    if (batch.size() >= 500)
+                    {
+                        dataMapper.batchInsert(batch);
+                        batch.clear();
+                    }
+                }
+                if (!batch.isEmpty())
+                {
+                    dataMapper.batchInsert(batch);
+                }
+                result.put(sheetType, dataRowCount);
+            }
+            result.put("id", upload.getId());
+            result.put("fileName", upload.getFileName());
+        }
+        catch (RuntimeException e)
+        {
+            throw e;
+        }
+        catch (Exception e)
+        {
+            throw new RuntimeException("解析Excel失败: " + e.getMessage(), e);
+        }
+        return result;
+    }
+
+    @Override
+    public List<CrmCompletedUpload> getUploadList(Long userId, Long deptId)
+    {
+        CrmCompletedUpload query = new CrmCompletedUpload();
+        if (deptId != null)
+        {
+            query.setDeptId(deptId);
+        }
+        else if (userId != null)
+        {
+            query.setUploaderId(userId);
+        }
+        return uploadMapper.selectList(query);
+    }
+
+    @Override
+    public List<CrmCompletedData> getSheetData(Long uploadId, String sheetType)
+    {
+        return dataMapper.selectByUploadIdAndSheet(uploadId, sheetType);
+    }
+
+    @Override
+    public List<Map<String, String>> getSheetColumns(String sheetType)
+    {
+        String[] headers = SHEET_HEADERS.get(sheetType);
+        if (headers == null) return Collections.emptyList();
+
+        List<Map<String, String>> cols = new ArrayList<>();
+        for (String h : headers)
+        {
+            Map<String, String> col = new LinkedHashMap<>();
+            col.put("title", h);
+            col.put("dataIndex", h);
+            col.put("key", h);
+            cols.add(col);
+        }
+        return cols;
+    }
+
+    @Override
+    public CrmCompletedUpload consolidate(Long userId, String userName, Long deptId)
+    {
+        // 获取下属用户ID
+        Set<Long> subordinateIds = getSubordinateUserIds(deptId);
+
+        // 查询所有下属的上传记录
+        List<CrmCompletedUpload> allUploads = new ArrayList<>();
+        for (Long subId : subordinateIds)
+        {
+            List<CrmCompletedUpload> uploads = uploadMapper.selectByUploaderId(subId);
+            allUploads.addAll(uploads);
+        }
+
+        if (allUploads.isEmpty())
+        {
+            throw new RuntimeException("下级尚未上传已完成数据");
+        }
+
+        String batchNo = UUID.randomUUID().toString().replace("-", "");
+
+        // 删除当前用户旧的汇总数据
+        List<CrmCompletedUpload> oldUploads = uploadMapper.selectByUploaderId(userId);
+        for (CrmCompletedUpload old : oldUploads)
+        {
+            if ("已汇总".equals(old.getStatus()))
+            {
+                dataMapper.deleteByUploadId(old.getId());
+            }
+        }
+
+        // 创建汇总上传记录
+        CrmCompletedUpload consolidatedUpload = new CrmCompletedUpload();
+        consolidatedUpload.setUploaderId(userId);
+        consolidatedUpload.setUploaderName(userName);
+        consolidatedUpload.setDeptId(deptId);
+        consolidatedUpload.setBatchNo(batchNo);
+        consolidatedUpload.setFileName("汇总-" + userName);
+        consolidatedUpload.setStatus("已汇总");
+        uploadMapper.insertCrmCompletedUpload(consolidatedUpload);
+
+        // 合并所有下属数据
+        for (String sheetType : SHEET_MAP.values())
+        {
+            List<CrmCompletedData> allData = new ArrayList<>();
+            int rowIndex = 0;
+            for (CrmCompletedUpload subUpload : allUploads)
+            {
+                List<CrmCompletedData> subData = dataMapper.selectByUploadIdAndSheet(subUpload.getId(), sheetType);
+                for (CrmCompletedData d : subData)
+                {
+                    CrmCompletedData newData = new CrmCompletedData();
+                    newData.setUploadId(consolidatedUpload.getId());
+                    newData.setBatchNo(batchNo);
+                    newData.setSheetType(sheetType);
+                    newData.setRowIndex(++rowIndex);
+                    newData.setDataJson(d.getDataJson());
+                    newData.setResponsible(d.getResponsible());
+                    allData.add(newData);
+
+                    if (allData.size() >= 500)
+                    {
+                        dataMapper.batchInsert(allData);
+                        allData.clear();
+                    }
+                }
+            }
+            if (!allData.isEmpty())
+            {
+                dataMapper.batchInsert(allData);
+            }
+        }
+
+        return consolidatedUpload;
+    }
+
+    @Override
+    public CrmCompletedUpload getLatestUpload(Long userId)
+    {
+        List<CrmCompletedUpload> list = uploadMapper.selectByUploaderId(userId);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    private String getCellStringValue(Cell cell)
+    {
+        if (cell == null) return "";
+        switch (cell.getCellType())
+        {
+            case STRING: return cell.getStringCellValue().trim();
+            case NUMERIC:
+                if (DateUtil.isCellDateFormatted(cell))
+                {
+                    java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+                    return sdf.format(cell.getDateCellValue());
+                }
+                double d = cell.getNumericCellValue();
+                if (d == Math.floor(d) && !Double.isInfinite(d))
+                {
+                    return String.valueOf((long) d);
+                }
+                return String.valueOf(d);
+            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
+            case FORMULA:
+                try { return String.valueOf(cell.getNumericCellValue()); }
+                catch (Exception e) { return cell.getStringCellValue(); }
+            default: return "";
+        }
+    }
+
+    private Set<Long> getSubordinateUserIds(Long deptId)
+    {
+        Set<Long> userIds = new HashSet<>();
+        if (deptId == null) return userIds;
+
+        SysDept deptQuery = new SysDept();
+        List<SysDept> allDepts = deptService.selectDeptList(deptQuery);
+        Set<Long> deptIds = new HashSet<>();
+        deptIds.add(deptId);
+        for (SysDept dept : allDepts)
+        {
+            if (dept.getAncestors() != null && dept.getAncestors().contains(String.valueOf(deptId)))
+            {
+                deptIds.add(dept.getDeptId());
+            }
+        }
+
+        SysUser userQuery = new SysUser();
+        List<SysUser> allUsers = userService.selectUserList(userQuery);
+        for (SysUser user : allUsers)
+        {
+            if (user.getDeptId() != null && deptIds.contains(user.getDeptId()))
+            {
+                userIds.add(user.getUserId());
+            }
+        }
+        return userIds;
+    }
+}

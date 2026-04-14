@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmCompletedDataMapper">
+
+    <resultMap type="CrmCompletedData" id="CrmCompletedDataResult">
+        <result property="id"          column="id"          />
+        <result property="uploadId"    column="upload_id"   />
+        <result property="batchNo"     column="batch_no"    />
+        <result property="sheetType"   column="sheet_type"  />
+        <result property="rowIndex"    column="row_index"   />
+        <result property="dataJson"    column="data_json"   />
+        <result property="responsible" column="responsible"  />
+        <result property="responsibleUserId" column="responsible_user_id" />
+        <result property="createTime"  column="create_time"  />
+    </resultMap>
+
+    <select id="selectByUploadIdAndSheet" resultMap="CrmCompletedDataResult">
+        select * from crm_completed_data
+        where upload_id = #{uploadId} and sheet_type = #{sheetType}
+        order by row_index
+    </select>
+
+    <select id="selectByBatchNoAndSheet" resultMap="CrmCompletedDataResult">
+        select * from crm_completed_data
+        where batch_no = #{batchNo} and sheet_type = #{sheetType}
+        order by row_index
+    </select>
+
+    <select id="selectByUploadId" resultMap="CrmCompletedDataResult">
+        select * from crm_completed_data where upload_id = #{uploadId} order by sheet_type, row_index
+    </select>
+
+    <insert id="insertCrmCompletedData" parameterType="CrmCompletedData" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_completed_data (upload_id, batch_no, sheet_type, row_index, data_json, responsible, create_time)
+        values (#{uploadId}, #{batchNo}, #{sheetType}, #{rowIndex}, #{dataJson}, #{responsible}, now())
+    </insert>
+
+    <insert id="batchInsert">
+        insert into crm_completed_data (upload_id, batch_no, sheet_type, row_index, data_json, responsible, create_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.uploadId}, #{item.batchNo}, #{item.sheetType}, #{item.rowIndex}, #{item.dataJson}, #{item.responsible}, now())
+        </foreach>
+    </insert>
+
+    <delete id="deleteByUploadId">
+        delete from crm_completed_data where upload_id = #{uploadId}
+    </delete>
+
+    <delete id="deleteByBatchNo">
+        delete from crm_completed_data where batch_no = #{batchNo}
+    </delete>
+</mapper>

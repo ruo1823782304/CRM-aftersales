@@ -1,0 +1,420 @@
+package com.ruoyi.system.controller;
+
+import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import jakarta.servlet.http.HttpServletResponse;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.ss.util.CellRangeAddressList;
+import org.apache.poi.xssf.usermodel.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import com.ruoyi.common.annotation.Log;
+import com.ruoyi.common.core.controller.BaseController;
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.system.utils.CrmRoleLevelUtils;
+import com.ruoyi.common.enums.BusinessType;
+import com.ruoyi.system.domain.CrmIssue;
+import com.ruoyi.system.service.ICrmIssueService;
+import com.ruoyi.common.utils.poi.ExcelUtil;
+import com.ruoyi.common.core.page.TableDataInfo;
+import com.ruoyi.system.utils.CrmDataScopeUtils;
+
+/**
+ * 售后问题Controller
+ */
+@RestController
+@RequestMapping("/crm/issue")
+public class CrmIssueController extends BaseController
+{
+    @Autowired
+    private ICrmIssueService issueService;
+
+    /** 查询问题清单列表 */
+    @PreAuthorize("@ss.hasPermi('system:issue:list')")
+    @GetMapping("/list")
+    public TableDataInfo list(CrmIssue query)
+    {
+        CrmDataScopeUtils.setResponsibleScope(query);
+        startPage();
+        List<CrmIssue> list = issueService.selectIssueList(query);
+        return getDataTable(list);
+    }
+
+    /** 获取问题详情 */
+    @PreAuthorize("@ss.hasPermi('system:issue:query')")
+    @GetMapping("/{id}")
+    public AjaxResult getInfo(@PathVariable Long id)
+    {
+        return success(issueService.selectIssueById(id));
+    }
+
+    /** 修改问题 */
+    @PreAuthorize("@ss.hasPermi('system:issue:edit')")
+    @Log(title = "售后问题", businessType = BusinessType.UPDATE)
+    @PutMapping
+    public AjaxResult edit(@RequestBody CrmIssue issue)
+    {
+        return toAjax(issueService.updateIssue(issue));
+    }
+
+    /** 删除问题 */
+    @PreAuthorize("@ss.hasPermi('system:issue:remove')")
+    @Log(title = "售后问题", businessType = BusinessType.DELETE)
+    @DeleteMapping("/{ids}")
+    public AjaxResult remove(@PathVariable Long[] ids)
+    {
+        if (!CrmRoleLevelUtils.canDelete()) { return AjaxResult.error("无操作权限"); }
+        return toAjax(issueService.deleteByIds(ids));
+    }
+
+    /** 导出 */
+    @PreAuthorize("@ss.hasPermi('system:issue:export')")
+    @Log(title = "售后问题", businessType = BusinessType.EXPORT)
+    @GetMapping("/export")
+    public void export(HttpServletResponse response, CrmIssue query,
+                       @RequestParam(required = false) String ids)
+    {
+        CrmDataScopeUtils.setResponsibleScope(query);
+        List<CrmIssue> list;
+        if (ids != null && !ids.isEmpty()) {
+            Long[] idArr = Arrays.stream(ids.split(","))
+                    .map(s -> Long.parseLong(s.trim()))
+                    .toArray(Long[]::new);
+            list = issueService.selectIssueByIds(idArr);
+        } else {
+            list = issueService.selectIssueList(query);
+        }
+        ExcelUtil<CrmIssue> util = new ExcelUtil<>(CrmIssue.class);
+        util.exportExcel(response, list, "售后问题数据");
+    }
+
+    /** 下载导入模板（含下拉验证） */
+    @PreAuthorize("@ss.hasPermi('system:issue:list')")
+    @GetMapping("/importTemplate")
+    public void importTemplate(HttpServletResponse response) throws Exception
+    {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        XSSFSheet sheet = wb.createSheet("售后问题导入");
+
+        CellStyle headerStyle = wb.createCellStyle();
+        headerStyle.setFillForegroundColor(IndexedColors.CORNFLOWER_BLUE.getIndex());
+        headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        Font headerFont = wb.createFont();
+        headerFont.setBold(true);
+        headerFont.setColor(IndexedColors.WHITE.getIndex());
+        headerStyle.setFont(headerFont);
+        headerStyle.setAlignment(HorizontalAlignment.CENTER);
+
+        String[] headers = {
+            "异常情况", "情况说明", "问题类型", "跟进责任", "问题留存时间",
+            "问题留存性质", "问题状态", "目前进度", "首要责任人", "问题编号",
+            "标题", "提出时间", "问题描述", "分配人", "客户名称",
+            "产品解决方案", "合同名称", "问题类别", "当前状态", "提出人",
+            "分配人解决方案", "登记时间", "关闭时间", "解决时间", "预估工时"
+        };
+        int[] colWidths = {
+            3500, 4000, 3000, 3000, 3500,
+            3500, 4000, 4000, 3000, 3500,
+            5000, 4000, 8000, 3000, 5000,
+            5000, 6000, 3500, 3000, 3000,
+            5000, 4000, 4000, 4000, 3000
+        };
+
+        Row headerRow = sheet.createRow(0);
+        for (int i = 0; i < headers.length; i++) {
+            Cell cell = headerRow.createCell(i);
+            cell.setCellValue(headers[i]);
+            cell.setCellStyle(headerStyle);
+            sheet.setColumnWidth(i, colWidths[i]);
+        }
+
+        XSSFDataValidationHelper dvHelper = new XSSFDataValidationHelper(sheet);
+        int maxRows = 1000;
+
+        // 异常情况
+        addDropdown(sheet, dvHelper, new String[]{"大批量问题", "补丁引发问题", "售后解决的需求", "承诺补丁未提供", "客诉问题", "迟报漏报错报", "无", "其他"}, 1, maxRows, 0, 0);
+        // 问题类型
+        addDropdown(sheet, dvHelper, new String[]{"问题", "产品优化", "需求工单"}, 1, maxRows, 2, 2);
+        // 跟进责任
+        addDropdown(sheet, dvHelper, new String[]{"技术支持", "客服", "产品"}, 1, maxRows, 3, 3);
+        // 问题留存性质
+        addDropdown(sheet, dvHelper, new String[]{"新增问题", "历史问题"}, 1, maxRows, 5, 5);
+        // 问题状态
+        addDropdown(sheet, dvHelper, new String[]{"已解决", "技术支持处理中", "研发处理中", "客户验证中", "客服沟通中", "挂起"}, 1, maxRows, 6, 6);
+
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition",
+            "attachment;filename=" + URLEncoder.encode("售后问题导入模板.xlsx", "UTF-8"));
+        wb.write(response.getOutputStream());
+        wb.close();
+    }
+
+    /**
+     * 导入问题数据
+     * 特殊逻辑：先删除所有非异常问题，再全量导入 Excel 数据
+     * 按表头名称匹配列，忽略不认识的列
+     */
+    @PreAuthorize("@ss.hasPermi('system:issue:add')")
+    @Log(title = "售后问题", businessType = BusinessType.IMPORT)
+    @PostMapping("/importData")
+    public AjaxResult importData(MultipartFile file) throws Exception
+    {
+        Workbook wb = WorkbookFactory.create(file.getInputStream());
+        Sheet sheet = wb.getSheetAt(0);
+
+        Row headerRow = sheet.getRow(0);
+        if (headerRow == null) {
+            wb.close();
+            return AjaxResult.error("Excel 格式错误：未找到表头行");
+        }
+
+        Map<String, Integer> hMap = new HashMap<>();
+        for (int i = 0; i < headerRow.getLastCellNum(); i++) {
+            String h = getCellStr(headerRow, i);
+            if (h != null && !h.isEmpty()) hMap.put(h.trim(), i);
+        }
+
+        List<CrmIssue> list = new ArrayList<>();
+        List<Map<String, Object>> failDetails = new ArrayList<>();
+
+        for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+            Row row = sheet.getRow(i);
+            if (row == null) continue;
+
+            // 至少有问题编号或客户名称才算有效行
+            String issueNo = getByHeaders(row, hMap, "问题编号");
+            String customerName = getByHeaders(row, hMap, "客户名称");
+            if ((issueNo == null || issueNo.isEmpty()) && (customerName == null || customerName.isEmpty())) continue;
+
+            try {
+                CrmIssue c = new CrmIssue();
+                c.setAnomalySituation(getByHeaders(row, hMap, "异常情况"));
+                c.setSituationDesc(getByHeaders(row, hMap, "情况说明"));
+                c.setIssueCategory(getByHeaders(row, hMap, "问题类型"));
+                c.setFollowResponsibility(getByHeaders(row, hMap, "跟进责任"));
+                c.setRetainNature(getByHeaders(row, hMap, "问题留存性质"));
+                c.setIssueStatus(getByHeaders(row, hMap, "问题状态"));
+                c.setCurrentProgress(getByHeaders(row, hMap, "目前进度"));
+                c.setPrimaryResponsible(getByHeaders(row, hMap, "首要责任人"));
+                c.setIssueNo(issueNo);
+                c.setTitle(getByHeaders(row, hMap, "标题"));
+                c.setSubmitTime(getDateByHeaders(row, hMap, "提出时间"));
+                c.setDescription(getByHeaders(row, hMap, "问题描述"));
+                c.setAssigner(getByHeaders(row, hMap, "分配人"));
+                c.setCustomerName(customerName);
+                c.setProductSolution(getByHeaders(row, hMap, "产品解决方案"));
+                c.setContractName(getByHeaders(row, hMap, "合同名称"));
+                c.setIssueType(getByHeaders(row, hMap, "问题类别"));
+                c.setCurrentStatus(getByHeaders(row, hMap, "当前状态"));
+                c.setSubmitter(getByHeaders(row, hMap, "提出人"));
+                c.setAssignerSolution(getByHeaders(row, hMap, "分配人解决方案"));
+                c.setRegisterTime(getDateByHeaders(row, hMap, "登记时间"));
+                c.setCloseTime(getDateByHeaders(row, hMap, "关闭时间"));
+                c.setResolveTime(getDateByHeaders(row, hMap, "解决时间", "解决时间 "));
+                c.setEstimatedHours(getDecimalByHeaders(row, hMap, "预估工时"));
+
+                // 如果异常情况为空，默认设为"无"
+                if (c.getAnomalySituation() == null || c.getAnomalySituation().isEmpty()) {
+                    c.setAnomalySituation("无");
+                }
+
+                list.add(c);
+            } catch (Exception e) {
+                Map<String, Object> fail = new HashMap<>();
+                fail.put("row", i + 1);
+                fail.put("msg", e.getMessage());
+                failDetails.add(fail);
+            }
+        }
+        wb.close();
+
+        int count = issueService.importIssues(list);
+
+        Map<String, Object> resultData = new HashMap<>();
+        resultData.put("successCount", count);
+        resultData.put("failCount", failDetails.size());
+        resultData.put("failDetails", failDetails);
+        return AjaxResult.success("导入完成", resultData);
+    }
+
+    /** 查询所有不重复的产品解决方案（供下拉选择） */
+    @GetMapping("/productSolutions")
+    public AjaxResult productSolutions()
+    {
+        return success(issueService.selectDistinctProductSolutions());
+    }
+
+    // ========== 异常相关接口 ==========
+
+    /** 查询异常列表 */
+    @PreAuthorize("@ss.hasPermi('system:issue:list')")
+    @GetMapping("/anomaly/list")
+    public TableDataInfo anomalyList(CrmIssue query)
+    {
+        CrmDataScopeUtils.setResponsibleScope(query);
+        startPage();
+        List<CrmIssue> list = issueService.selectAnomalyList(query);
+        return getDataTable(list);
+    }
+
+    /** 标记异常 */
+    @PreAuthorize("@ss.hasPermi('system:issue:edit')")
+    @PutMapping("/anomaly/markAnomaly")
+    public AjaxResult markAnomaly(@RequestBody CrmIssue issue)
+    {
+        return toAjax(issueService.markAnomaly(issue.getId(), issue.getAnomalySituation()));
+    }
+
+    /** 下属提交进度 */
+    @PreAuthorize("@ss.hasPermi('system:issue:edit')")
+    @PutMapping("/anomaly/progress")
+    public AjaxResult submitProgress(@RequestBody CrmIssue issue)
+    {
+        return toAjax(issueService.submitProgress(issue));
+    }
+
+    /** 领导提交批注 */
+    @PreAuthorize("@ss.hasPermi('system:issue:edit')")
+    @PutMapping("/anomaly/note")
+    public AjaxResult submitNote(@RequestBody CrmIssue issue)
+    {
+        return toAjax(issueService.submitNote(issue));
+    }
+
+    /** 办结 */
+    @PreAuthorize("@ss.hasPermi('system:issue:edit')")
+    @PutMapping("/anomaly/conclude/{id}")
+    public AjaxResult conclude(@PathVariable Long id)
+    {
+        return toAjax(issueService.conclude(id));
+    }
+
+    /** 下发 */
+    @PreAuthorize("@ss.hasPermi('system:issue:edit')")
+    @PutMapping("/anomaly/dispatch/{id}")
+    public AjaxResult dispatch(@PathVariable Long id, @RequestBody CrmIssue issue)
+    {
+        return toAjax(issueService.dispatch(id, issue.getLeaderNote()));
+    }
+
+    // ===================== Excel 辅助方法 =====================
+
+    private void addDropdown(XSSFSheet sheet, XSSFDataValidationHelper dvHelper,
+            String[] options, int firstRow, int lastRow, int firstCol, int lastCol)
+    {
+        XSSFDataValidationConstraint constraint = (XSSFDataValidationConstraint)
+                dvHelper.createExplicitListConstraint(options);
+        CellRangeAddressList range = new CellRangeAddressList(firstRow, lastRow, firstCol, lastCol);
+        XSSFDataValidation validation = (XSSFDataValidation) dvHelper.createValidation(constraint, range);
+        validation.setShowErrorBox(true);
+        validation.setErrorStyle(DataValidation.ErrorStyle.STOP);
+        validation.createErrorBox("输入错误", "请从下拉列表中选择");
+        sheet.addValidationData(validation);
+    }
+
+    private String getByHeaders(Row row, Map<String, Integer> hMap, String... headers)
+    {
+        for (String h : headers) {
+            Integer col = hMap.get(h);
+            if (col != null) {
+                String val = getCellStr(row, col);
+                if (val != null) return val;
+            }
+        }
+        return null;
+    }
+
+    private java.util.Date getDateByHeaders(Row row, Map<String, Integer> hMap, String... headers)
+    {
+        for (String h : headers) {
+            Integer col = hMap.get(h);
+            if (col != null) {
+                java.util.Date d = getCellDate(row, col);
+                if (d != null) return d;
+            }
+        }
+        return null;
+    }
+
+    private BigDecimal getDecimalByHeaders(Row row, Map<String, Integer> hMap, String... headers)
+    {
+        for (String h : headers) {
+            Integer col = hMap.get(h);
+            if (col != null) {
+                BigDecimal d = getCellDecimal(row, col);
+                if (d != null) return d;
+            }
+        }
+        return null;
+    }
+
+    private String getCellStr(Row row, int col)
+    {
+        Cell cell = row.getCell(col);
+        if (cell == null) return null;
+        switch (cell.getCellType()) {
+            case STRING:  return cell.getStringCellValue().trim();
+            case NUMERIC:
+                if (DateUtil.isCellDateFormatted(cell)) {
+                    return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(cell.getDateCellValue());
+                }
+                double d = cell.getNumericCellValue();
+                if (d == Math.floor(d) && !Double.isInfinite(d)) {
+                    return String.valueOf((long) d);
+                }
+                return String.valueOf(d);
+            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
+            default:      return null;
+        }
+    }
+
+    private java.util.Date getCellDate(Row row, int col)
+    {
+        Cell cell = row.getCell(col);
+        if (cell == null) return null;
+        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
+            return cell.getDateCellValue();
+        }
+        if (cell.getCellType() == CellType.STRING) {
+            String s = cell.getStringCellValue().trim().replace("\u00a0", " ");
+            try { return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse(s); } catch (Exception ignored) {}
+            try { return new SimpleDateFormat("yyyy-MM-dd HH:mm").parse(s); } catch (Exception ignored) {}
+            try { return new SimpleDateFormat("yyyy-MM-dd").parse(s); } catch (Exception ignored) {}
+            try { return new SimpleDateFormat("yyyy/MM/dd HH:mm:ss").parse(s); } catch (Exception ignored) {}
+            try { return new SimpleDateFormat("yyyy/MM/dd").parse(s); } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private BigDecimal getCellDecimal(Row row, int col)
+    {
+        Cell cell = row.getCell(col);
+        if (cell == null) return null;
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return BigDecimal.valueOf(cell.getNumericCellValue());
+        }
+        if (cell.getCellType() == CellType.STRING) {
+            String s = cell.getStringCellValue().trim().replace(",", "");
+            if (!s.isEmpty()) {
+                try { return new BigDecimal(s); } catch (Exception ignored) {}
+            }
+        }
+        return null;
+    }
+}

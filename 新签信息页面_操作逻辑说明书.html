@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  body { font-family: "微软雅黑", Arial, sans-serif; font-size: 11pt; margin: 2.54cm; color: #222; line-height: 1.6; }
+  h1 { font-size: 18pt; font-weight: bold; text-align: center; color: #1a3a5c; border-bottom: 2px solid #1a3a5c; padding-bottom: 8px; margin-bottom: 24px; }
+  h2 { font-size: 14pt; font-weight: bold; color: #1a3a5c; border-left: 4px solid #1a3a5c; padding-left: 10px; margin-top: 32px; }
+  h3 { font-size: 12pt; font-weight: bold; color: #2c5f8a; margin-top: 20px; }
+  h4 { font-size: 11pt; font-weight: bold; color: #444; margin-top: 14px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 10.5pt; }
+  th { background-color: #2c5f8a; color: #fff; padding: 7px 10px; text-align: left; }
+  td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; }
+  tr:nth-child(even) td { background-color: #f4f8fc; }
+  .meta { text-align: center; color: #666; font-size: 10pt; margin-bottom: 32px; }
+  .note { background: #fff8e1; border-left: 4px solid #f0ad00; padding: 8px 14px; margin: 10px 0; font-size: 10.5pt; }
+  .rule { background: #e8f4fd; border-left: 4px solid #2c5f8a; padding: 8px 14px; margin: 10px 0; font-size: 10.5pt; }
+  .danger { background: #fff0f0; border-left: 4px solid #cc0000; padding: 8px 14px; margin: 10px 0; font-size: 10.5pt; }
+  .step { counter-increment: step; }
+  ol.steps { counter-reset: step; list-style: none; padding-left: 0; }
+  ol.steps li { padding: 6px 0 6px 32px; position: relative; }
+  ol.steps li::before { content: counter(step); background: #2c5f8a; color: #fff; border-radius: 50%; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: 10pt; position: absolute; left: 0; top: 6px; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10pt; }
+  .tag-red { background:#fff0f0; color:#cc0000; border:1px solid #cc0000; }
+  .tag-orange { background:#fff7e6; color:#d46b08; border:1px solid #d46b08; }
+  .tag-blue { background:#e6f4ff; color:#096dd9; border:1px solid #096dd9; }
+  .tag-green { background:#f0fff0; color:#389e0d; border:1px solid #389e0d; }
+  .tag-gray { background:#f5f5f5; color:#888; border:1px solid #ccc; }
+  .toc { background: #f0f4f8; border: 1px solid #c0d0e0; padding: 16px 24px; margin-bottom: 28px; }
+  .toc li { line-height: 2; }
+  hr { border: none; border-top: 1px solid #ddd; margin: 28px 0; }
+  code { font-family: Consolas, monospace; background: #f5f5f5; padding: 1px 5px; border-radius: 3px; font-size: 10pt; }
+</style>
+</head>
+<body>
+
+<h1>新签信息页面 — 用户操作逻辑说明书</h1>
+<div class="meta">
+  企业售后服务管理系统 · 合同新签模块<br>
+  文档版本：V3.0 &nbsp;|&nbsp; 更新日期：2026-03-28 &nbsp;|&nbsp; 状态：已实现
+</div>
+
+<div class="toc">
+  <b>目录</b>
+  <ol>
+    <li>模块概述</li>
+    <li>页面布局说明</li>
+    <li>查询与筛选操作</li>
+    <li>表格交互操作</li>
+    <li>修改记录（弹窗操作）</li>
+    <li>办结操作</li>
+    <li>删除操作</li>
+    <li>导出操作</li>
+    <li>导入操作</li>
+    <li>关注标识自动计算规则</li>
+    <li>复合主键与导入去重规则</li>
+    <li>字段说明一览</li>
+  </ol>
+</div>
+
+<hr>
+
+<h2>1. 模块概述</h2>
+<p>「新签信息」页面位于系统左侧菜单 <b>合同新签 → 新签信息</b>，用于管理企业与客户签订的维护合同记录，涵盖：</p>
+<ul>
+  <li>合同的查询、筛选与分页展示</li>
+  <li>单条合同的信息修改（弹窗）</li>
+  <li>合同的办结、批量删除</li>
+  <li>数据的导入（Excel）和导出</li>
+  <li>关注标识的自动计算与展示</li>
+</ul>
+
+<div class="note">
+  <b>默认视图说明：</b>页面首次加载时，「是否办结」筛选默认为「未办结」，即只显示尚未办结的合同记录。已办结的记录可通过切换筛选查看。
+</div>
+
+<hr>
+
+<h2>2. 页面布局说明</h2>
+
+<h3>2.1 整体布局</h3>
+<table>
+  <tr><th>区域</th><th>内容</th><th>交互行为</th></tr>
+  <tr><td>顶部搜索栏（固定）</td><td>筛选条件 + 操作按钮</td><td>页面向下滚动时搜索栏始终固定在浏览器顶部可见</td></tr>
+  <tr><td>顶部横向滚动条（固定）</td><td>水平滑动条</td><td>固定在搜索栏正下方，与表格横向滚动联动，无需滚到页面底部即可左右拖动</td></tr>
+  <tr><td>表头行（固定）</td><td>列名称 + 排序/筛选控件</td><td>列标题固定在搜索栏下方，可拖拽列宽调整</td></tr>
+  <tr><td>数据区（可滚动）</td><td>合同记录列表</td><td>支持上下/左右滚动，多行数据分页展示</td></tr>
+  <tr><td>底部分页栏</td><td>页码 + 每页条数</td><td>默认每页 20 条，可切换至 50 / 100 条</td></tr>
+</table>
+
+<h3>2.2 列宽调整</h3>
+<p>鼠标悬停到列标题右边缘，出现双向箭头后可拖拽调整列宽，宽度自动保存至浏览器本地存储，下次访问时保持。</p>
+
+<hr>
+
+<h2>3. 查询与筛选操作</h2>
+
+<h3>3.1 筛选条件说明</h3>
+<table>
+  <tr><th>字段名</th><th>控件</th><th>匹配方式</th><th>说明</th></tr>
+  <tr><td>客户名称</td><td>文本输入框</td><td>模糊匹配</td><td>输入任意关键字，可匹配名称中含该关键字的记录</td></tr>
+  <tr><td>产品模块</td><td>文本输入框</td><td>模糊匹配</td><td>输入产品名称关键字进行搜索</td></tr>
+  <tr><td>关注标识</td><td>下拉选择</td><td>精确匹配</td><td>可选：全部 / 已超期 / 2周 / 4周 / 6周 / 60天内 / 90天内 / 大于90天 / 无需关注</td></tr>
+  <tr><td>是否办结</td><td>下拉选择</td><td>精确匹配</td><td>未办结（默认）/ 已办结 / 全部</td></tr>
+</table>
+
+<h3>3.2 操作步骤</h3>
+<ol class="steps">
+  <li>在对应筛选框输入条件（可同时使用多个筛选条件）</li>
+  <li>点击 <b>查询</b> 按钮，表格刷新显示匹配结果，页码重置为第 1 页</li>
+  <li>清空条件后点击查询，可恢复显示默认视图（未办结全部记录）</li>
+</ol>
+
+<div class="rule">
+  <b>提示：</b>切换「是否办结」下拉后需点击「查询」才会生效。分页时自动沿用上次查询条件。
+</div>
+
+<hr>
+
+<h2>4. 表格交互操作</h2>
+
+<h3>4.1 行选择</h3>
+<p>表格每行左侧有复选框，用于选择记录（删除/选择性导出时使用）：</p>
+<ul>
+  <li>点击某行复选框 → 选中该行（勾选状态）</li>
+  <li>点击表头复选框 → 全选/取消全选当前页所有行</li>
+  <li>选中行高亮显示蓝色背景</li>
+</ul>
+
+<h3>4.2 横向滚动</h3>
+<p>由于列数较多，表格需要横向滚动查看全部字段：</p>
+<ul>
+  <li>使用<b>顶部横向滚动条</b>（固定在搜索栏下方）左右拖动，无需滚到页面底部</li>
+  <li>「操作」列固定在右侧，始终可见</li>
+</ul>
+
+<h3>4.3 分页</h3>
+<table>
+  <tr><th>操作</th><th>说明</th></tr>
+  <tr><td>点击页码</td><td>跳转到对应页，保留当前筛选条件</td></tr>
+  <tr><td>修改「每页条数」</td><td>可选 20 / 50 / 100 条，修改后自动刷新</td></tr>
+  <tr><td>显示「共 N 条」</td><td>展示当前筛选条件下的总记录数</td></tr>
+</table>
+
+<hr>
+
+<h2>5. 修改记录（弹窗操作）</h2>
+
+<h3>5.1 触发方式</h3>
+<p>点击任意数据行右侧「操作」列的 <b>修改</b> 按钮，弹出修改弹窗。</p>
+
+<h3>5.2 弹窗字段与规则</h3>
+<table>
+  <tr><th>字段</th><th>控件</th><th>是否可编辑</th><th>说明</th></tr>
+  <tr><td>客户名称</td><td>文本输入</td><td>是</td><td>可修改</td></tr>
+  <tr><td>客户经理</td><td>文本输入</td><td>是</td><td>可修改</td></tr>
+  <tr><td>产品模块</td><td>文本输入</td><td>是</td><td>可修改，为文本格式</td></tr>
+  <tr><td>是否已签署</td><td>下拉：是/否</td><td>是</td><td>可修改</td></tr>
+  <tr><td>关注标识（自动计算）</td><td>只读彩色标签</td><td>否</td><td>由系统根据维护结束时间自动计算，不可手动修改</td></tr>
+  <tr><td>预计签署时间</td><td>日期选择</td><td>是</td><td>可修改</td></tr>
+  <tr><td>预计维护金额</td><td>数字输入</td><td>是</td><td>修改后差异金额实时联动</td></tr>
+  <tr><td>实际签署金额</td><td>数字输入</td><td>是</td><td>修改后差异金额实时联动</td></tr>
+  <tr><td>差异金额</td><td>数字（只读）</td><td>否</td><td>= 实际签署金额 - 预计维护金额，实时自动计算</td></tr>
+  <tr><td>维护开始时间</td><td>日期选择</td><td>是</td><td>可修改</td></tr>
+  <tr><td>维护结束时间</td><td>日期选择</td><td>是</td><td>修改后保存时重新计算关注标识</td></tr>
+  <tr><td>维护90D/60D/30D/0D是否已完成</td><td>下拉：是/否</td><td>是</td><td>四个节点分别填写</td></tr>
+  <tr><td>目前进度</td><td>下拉选择</td><td>是</td><td>方案沟通中 / 报价已提交 / 合同审批中 / 已通过标签 / 待签约</td></tr>
+  <tr><td>合同编号</td><td>文本输入</td><td>是</td><td>可修改</td></tr>
+</table>
+
+<h3>5.3 操作步骤</h3>
+<ol class="steps">
+  <li>点击目标行的「修改」按钮，弹窗打开并自动填入当前记录数据</li>
+  <li>修改需要更新的字段（差异金额自动随金额字段变化实时刷新）</li>
+  <li>确认无误后点击「<b>保存</b>」按钮提交修改</li>
+  <li>系统自动重新计算关注标识，弹窗关闭，列表刷新显示最新数据</li>
+  <li>如不需保存，点击「<b>取消</b>」或关闭按钮退出，所有修改丢失</li>
+</ol>
+
+<hr>
+
+<h2>6. 办结操作</h2>
+
+<h3>6.1 适用场景</h3>
+<p>合同已完成签约且维护周期结束，需将该记录标记为"已办结"，使其从默认视图中隐藏。</p>
+
+<h3>6.2 触发条件</h3>
+<div class="rule">
+  <b>前置条件：</b>该记录的「合同编号」字段<b>不为空</b>时，「办结」按钮才激活可点击；合同编号为空时按钮置灰不可用。
+</div>
+
+<h3>6.3 操作步骤</h3>
+<ol class="steps">
+  <li>点击目标行右侧的「<b>办结</b>」按钮</li>
+  <li>弹出确认对话框，提示：「确认将"XXX客户"的合同标记为已办结？办结后该记录将从默认视图隐藏，可通过筛选"已办结"查看。」</li>
+  <li>点击「<b>确认办结</b>」确认操作</li>
+  <li>该记录的「关注标识」自动更新为「无需关注」，并从当前列表（未办结视图）中消失</li>
+  <li>点击「<b>取消</b>」则放弃操作，记录保持原状</li>
+</ol>
+
+<h3>6.4 查看已办结记录</h3>
+<p>将查询栏「是否办结」切换为「已办结」或「全部」，点击查询，即可看到已办结的记录。</p>
+
+<hr>
+
+<h2>7. 删除操作</h2>
+
+<div class="danger">
+  <b>注意：</b>删除操作为<b>物理删除</b>，数据直接从数据库中删除，<b>不可恢复</b>，请谨慎操作。
+</div>
+
+<h3>7.1 操作步骤</h3>
+<ol class="steps">
+  <li>勾选一行或多行（点击行左侧复选框），「删除」按钮从置灰变为可点击（红色激活状态）</li>
+  <li>点击查询栏右侧的「<b>删除</b>」按钮</li>
+  <li>弹出确认对话框，提示：「确认删除选中的 N 条记录？此操作不可恢复。」</li>
+  <li>点击「<b>删除</b>」（红色按钮）执行删除</li>
+  <li>删除成功后显示「已删除 N 条记录」提示，列表自动刷新，选中状态清空</li>
+  <li>点击「<b>取消</b>」放弃删除，记录保持原状</li>
+</ol>
+
+<h3>7.2 注意事项</h3>
+<ul>
+  <li>当前页全选只选中当前页的记录，不会跨页选中</li>
+  <li>删除按钮在<b>未选中任何行时置灰</b>，无法点击</li>
+  <li>建议使用「办结」代替删除——办结记录仍可查看历史，删除则彻底消失</li>
+</ul>
+
+<hr>
+
+<h2>8. 导出操作</h2>
+
+<h3>8.1 导出逻辑</h3>
+<table>
+  <tr><th>场景</th><th>导出内容</th><th>文件名</th></tr>
+  <tr><td>未勾选任何行</td><td>当前筛选条件下的<b>全部匹配记录</b>（跨页）</td><td>合同管理数据.xlsx</td></tr>
+  <tr><td>已勾选部分行</td><td><b>仅导出勾选的记录</b></td><td>合同管理数据_选中N条.xlsx</td></tr>
+</table>
+
+<h3>8.2 操作步骤</h3>
+<ol class="steps">
+  <li>（可选）勾选需要导出的记录行</li>
+  <li>点击查询栏中的「<b>导出</b>」按钮</li>
+  <li>浏览器自动下载 Excel 文件（.xlsx）</li>
+</ol>
+
+<h3>8.3 导出模板</h3>
+<p>点击「<b>模板导出</b>」，下载空白导入模板文件（含表头和下拉验证）：</p>
+<ul>
+  <li>文件名：合同新签导入模板.xlsx</li>
+  <li>包含所有字段的列标题</li>
+  <li>关注标识列、是否已签署列、各节点完成状态列、目前进度列均设有<b>下拉验证</b>，防止输入错误值</li>
+</ul>
+
+<hr>
+
+<h2>9. 导入操作</h2>
+
+<h3>9.1 操作步骤</h3>
+<ol class="steps">
+  <li>点击「<b>模板导出</b>」下载模板文件</li>
+  <li>在 Excel 中填写数据（参考第 12 节字段说明），客户名称为必填项</li>
+  <li>保存文件（.xlsx 或 .xls 格式）</li>
+  <li>点击「<b>数据导入</b>」，在弹出的文件选择窗口中选择已填好的 Excel 文件</li>
+  <li>系统自动解析并导入，完成后显示「成功导入 N 条数据」提示</li>
+  <li>列表自动刷新显示最新数据</li>
+</ol>
+
+<h3>9.2 导入规则（去重逻辑）</h3>
+<div class="rule">
+  <b>复合主键：客户名称 + 产品模块 + 合同编号</b><br>
+  导入时系统按此三字段组合判断记录是否已存在：
+  <ul>
+    <li>三字段完全一致 → <b>覆盖更新</b>原记录（不新增）</li>
+    <li>任意字段不同 → <b>新增</b>一条记录</li>
+    <li>合同编号为空 → 按「客户名称 + 产品模块 + 合同编号为空」匹配</li>
+  </ul>
+</div>
+
+<h3>9.3 关注标识的处理</h3>
+<p>导入时即使填写了关注标识列，系统在保存时会根据维护结束时间<b>自动重新计算</b>并覆盖。维护结束时间为空时，关注标识保留为空。</p>
+
+<h3>9.4 注意事项</h3>
+<ul>
+  <li>导入文件按<b>列标题名称匹配</b>，与列顺序无关，兼容历史 Excel 文件中的旧字段名</li>
+  <li>「客户名称」为必填字段，空值行自动跳过</li>
+  <li>部分行导入失败时，成功的行仍会导入，错误行在提示中列出行号</li>
+  <li>日期格式支持 <code>yyyy-MM-dd</code> 和 <code>yyyy/MM/dd</code></li>
+  <li>金额字段支持带逗号的数字格式（如 <code>1,234,567</code>）</li>
+</ul>
+
+<hr>
+
+<h2>10. 关注标识自动计算规则</h2>
+
+<h3>10.1 计算触发时机</h3>
+<table>
+  <tr><th>触发时机</th><th>说明</th></tr>
+  <tr><td>新增记录时</td><td>系统在写入数据库前自动计算</td></tr>
+  <tr><td>修改记录时</td><td>保存弹窗时，系统用最新的维护结束时间重新计算</td></tr>
+  <tr><td>导入数据时</td><td>每条导入记录在写入前自动计算（覆盖导入文件中填写的值）</td></tr>
+  <tr><td>每天凌晨 1:00</td><td>系统自动批量刷新所有未办结记录的关注标识</td></tr>
+</table>
+
+<h3>10.2 计算逻辑</h3>
+<p>计算公式：<code>N = 维护结束时间 - 今天（天数）</code></p>
+<table>
+  <tr><th>条件</th><th>关注标识</th><th>颜色</th></tr>
+  <tr><td>已办结（is_concluded = 已办结）</td><td><span class="tag tag-gray">无需关注</span></td><td>灰色</td></tr>
+  <tr><td>N &lt; 0（已过维护截止日）</td><td><span class="tag tag-red">已超期</span></td><td>红色</td></tr>
+  <tr><td>0 ≤ N &lt; 14</td><td><span class="tag tag-red">2周</span></td><td>橙红色</td></tr>
+  <tr><td>14 ≤ N &lt; 28</td><td><span class="tag tag-orange">4周</span></td><td>橙色</td></tr>
+  <tr><td>28 ≤ N &lt; 42</td><td><span class="tag tag-orange">6周</span></td><td>金色</td></tr>
+  <tr><td>42 ≤ N &lt; 60</td><td><span class="tag tag-blue">60天内</span></td><td>蓝色</td></tr>
+  <tr><td>60 ≤ N &lt; 90</td><td><span class="tag tag-blue">90天内</span></td><td>青色</td></tr>
+  <tr><td>N ≥ 90</td><td><span class="tag tag-green">大于90天</span></td><td>绿色</td></tr>
+  <tr><td>维护结束时间为空</td><td>（空）</td><td>—</td></tr>
+</table>
+
+<div class="note">
+  <b>说明：</b>「已办结」优先级最高。即使维护结束时间已超期，只要标记为已办结，关注标识即为「无需关注」。
+</div>
+
+<hr>
+
+<h2>11. 复合主键与导入去重规则</h2>
+
+<h3>11.1 业务主键定义</h3>
+<p>系统以 <b>客户名称 + 产品模块 + 合同编号</b> 三字段组合作为业务唯一标识（逻辑主键），数据库主键为自增 ID。</p>
+
+<h3>11.2 导入去重示例</h3>
+<table>
+  <tr><th>Excel 中的记录</th><th>系统中是否已存在</th><th>处理结果</th></tr>
+  <tr><td>大华银行 / UPRR / HT2024001</td><td>存在（完全一致）</td><td>覆盖更新，不新增</td></tr>
+  <tr><td>大华银行 / UPRR / HT2024002</td><td>不存在（合同编号不同）</td><td>新增一条记录</td></tr>
+  <tr><td>大华银行 / UPRR / （空）</td><td>存在（合同编号均为空）</td><td>覆盖更新</td></tr>
+  <tr><td>工商银行 / UPRR / HT2024001</td><td>不存在（客户名称不同）</td><td>新增一条记录</td></tr>
+</table>
+
+<h3>11.3 多次导入的行为</h3>
+<ul>
+  <li>同一客户同一合同多次导入 → 永远只保留一条，每次导入覆盖更新内容</li>
+  <li>修改合同编号后再导入 → 会新增一条记录（原记录保留）</li>
+</ul>
+
+<hr>
+
+<h2>12. 字段说明一览</h2>
+
+<table>
+  <tr><th>字段名</th><th>类型</th><th>必填</th><th>说明</th></tr>
+  <tr><td>客户名称</td><td>文本</td><td>是</td><td>签约客户全称，导入时必填，空行跳过</td></tr>
+  <tr><td>客户经理</td><td>文本</td><td>否</td><td>负责该合同的客户经理姓名</td></tr>
+  <tr><td>产品模块</td><td>文本</td><td>否</td><td>合同对应的产品名称，模糊搜索</td></tr>
+  <tr><td>是否已签署</td><td>枚举</td><td>否</td><td>是 / 否</td></tr>
+  <tr><td>关注标识</td><td>枚举（自动）</td><td>否</td><td>系统自动计算，不可手动修改（见第 10 节）</td></tr>
+  <tr><td>预计签署时间</td><td>日期</td><td>否</td><td>计划签约日期，格式 yyyy-MM-dd</td></tr>
+  <tr><td>预计维护金额</td><td>数值</td><td>否</td><td>预估维护合同金额（元）</td></tr>
+  <tr><td>实际签署金额</td><td>数值</td><td>否</td><td>实际签约金额（元）</td></tr>
+  <tr><td>差异金额</td><td>数值（自动）</td><td>否</td><td>= 实际签署金额 - 预计维护金额，系统自动计算</td></tr>
+  <tr><td>维护开始时间</td><td>日期</td><td>否</td><td>维护服务起始日，格式 yyyy-MM-dd</td></tr>
+  <tr><td>维护结束时间</td><td>日期</td><td>否</td><td>维护服务终止日，用于计算关注标识</td></tr>
+  <tr><td>维护90D是否已完成</td><td>枚举</td><td>否</td><td>是 / 否，维护到期前 90 天节点</td></tr>
+  <tr><td>维护60D是否已完成</td><td>枚举</td><td>否</td><td>是 / 否，维护到期前 60 天节点</td></tr>
+  <tr><td>维护30D是否已完成</td><td>枚举</td><td>否</td><td>是 / 否，维护到期前 30 天节点</td></tr>
+  <tr><td>维护0D是否已完成</td><td>枚举</td><td>否</td><td>是 / 否，维护到期日节点</td></tr>
+  <tr><td>目前进度</td><td>枚举</td><td>否</td><td>方案沟通中 / 报价已提交 / 合同审批中 / 已通过标签 / 待签约</td></tr>
+  <tr><td>合同编号</td><td>文本</td><td>否</td><td>合同唯一编号，办结操作需有合同编号；复合主键的一部分</td></tr>
+</table>
+
+<hr>
+
+<div class="meta" style="margin-top: 48px;">
+  本文档基于实际前后端实现代码生成，与代码实现保持一致。<br>
+  如有疑问请联系系统管理员或开发人员。
+</div>
+
+</body>
+</html>

@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmPaymentMapper">
+
+    <resultMap type="CrmPayment" id="CrmPaymentResult">
+        <result property="id"                    column="id"    />
+        <result property="customerName"          column="customer_name"    />
+        <result property="paymentType"           column="payment_type"    />
+        <result property="paymentRound"          column="payment_round"    />
+        <result property="amount"                column="amount"    />
+        <result property="paidAmount"            column="paid_amount"    />
+        <result property="paid"                  column="paid"    />
+        <result property="paymentDate"           column="payment_date"    />
+        <result property="responsible"           column="responsible"    />
+        <result property="responsibleUserId" column="responsible_user_id" />
+        <result property="weeklyStatus"          column="weekly_status"    />
+        <result property="needChange"            column="need_change"    />
+        <result property="expectedChangeTime"    column="expected_change_time"    />
+        <result property="changeReason"          column="change_reason"    />
+        <result property="changeCount"           column="change_count"    />
+        <result property="cumulativeChangeTime"  column="cumulative_change_time"    />
+        <result property="focus"                 column="focus"    />
+        <result property="paymentDueDate"        column="payment_due_date"    />
+        <result property="contractNo"            column="contract_no"    />
+        <result property="contractName"          column="contract_name"    />
+        <result property="contractAmount"        column="contract_amount"    />
+        <result property="paymentCondition"      column="payment_condition"    />
+        <result property="invoiceTime"           column="invoice_time"    />
+        <result property="firstPaymentTime"      column="first_payment_time"    />
+        <result property="remark"                column="remark"    />
+        <result property="createTime"            column="create_time"    />
+        <result property="updateTime"            column="update_time"    />
+    </resultMap>
+
+    <sql id="selectCrmPaymentVo">
+        select id, customer_name, payment_type, payment_round, amount, paid_amount,
+               paid, payment_date, responsible, responsible_user_id, weekly_status,
+               need_change, expected_change_time, change_reason, change_count,
+               cumulative_change_time, focus, payment_due_date,
+               contract_no, contract_name, contract_amount, payment_condition,
+               invoice_time, first_payment_time, remark, create_time, update_time
+        from crm_payment
+    </sql>
+
+    <select id="selectCrmPaymentList" parameterType="CrmPayment" resultMap="CrmPaymentResult">
+        <include refid="selectCrmPaymentVo"/>
+        <where>
+            <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="paymentType != null and paymentType != ''"> and payment_type = #{paymentType}</if>
+            <if test="paymentRound != null and paymentRound != ''"> and payment_round = #{paymentRound}</if>
+            <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
+            <if test="needChange != null and needChange != ''"> and need_change = #{needChange}</if>
+            <if test="focus != null and focus != ''"> and focus = #{focus}</if>
+            <if test="contractNo != null and contractNo != ''"> and contract_no like concat('%', #{contractNo}, '%')</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and responsible_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+        </where>
+        order by create_time desc
+    </select>
+
+    <select id="selectCrmPaymentById" parameterType="Long" resultMap="CrmPaymentResult">
+        <include refid="selectCrmPaymentVo"/>
+        where id = #{id}
+    </select>
+
+    <select id="selectCrmPaymentByIds" resultMap="CrmPaymentResult">
+        <include refid="selectCrmPaymentVo"/>
+        where id in
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectByPaymentRound" resultMap="CrmPaymentResult">
+        <include refid="selectCrmPaymentVo"/>
+        where payment_round = #{paymentRound}
+        limit 1
+    </select>
+
+    <insert id="insertCrmPayment" parameterType="CrmPayment" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_payment
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">customer_name,</if>
+            <if test="paymentType != null">payment_type,</if>
+            <if test="paymentRound != null">payment_round,</if>
+            <if test="amount != null">amount,</if>
+            <if test="paidAmount != null">paid_amount,</if>
+            <if test="paid != null">paid,</if>
+            <if test="paymentDate != null">payment_date,</if>
+            <if test="responsible != null">responsible,</if>
+            <if test="responsibleUserId != null">responsible_user_id,</if>
+            <if test="weeklyStatus != null">weekly_status,</if>
+            <if test="needChange != null">need_change,</if>
+            <if test="expectedChangeTime != null">expected_change_time,</if>
+            <if test="changeReason != null">change_reason,</if>
+            <if test="changeCount != null">change_count,</if>
+            <if test="cumulativeChangeTime != null">cumulative_change_time,</if>
+            <if test="focus != null">focus,</if>
+            <if test="paymentDueDate != null">payment_due_date,</if>
+            <if test="contractNo != null">contract_no,</if>
+            <if test="contractName != null">contract_name,</if>
+            <if test="contractAmount != null">contract_amount,</if>
+            <if test="paymentCondition != null">payment_condition,</if>
+            <if test="invoiceTime != null">invoice_time,</if>
+            <if test="firstPaymentTime != null">first_payment_time,</if>
+            <if test="remark != null">remark,</if>
+            <if test="createTime != null">create_time,</if>
+            <if test="updateTime != null">update_time,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">#{customerName},</if>
+            <if test="paymentType != null">#{paymentType},</if>
+            <if test="paymentRound != null">#{paymentRound},</if>
+            <if test="amount != null">#{amount},</if>
+            <if test="paidAmount != null">#{paidAmount},</if>
+            <if test="paid != null">#{paid},</if>
+            <if test="paymentDate != null">#{paymentDate},</if>
+            <if test="responsible != null">#{responsible},</if>
+            <if test="responsibleUserId != null">#{responsibleUserId},</if>
+            <if test="weeklyStatus != null">#{weeklyStatus},</if>
+            <if test="needChange != null">#{needChange},</if>
+            <if test="expectedChangeTime != null">#{expectedChangeTime},</if>
+            <if test="changeReason != null">#{changeReason},</if>
+            <if test="changeCount != null">#{changeCount},</if>
+            <if test="cumulativeChangeTime != null">#{cumulativeChangeTime},</if>
+            <if test="focus != null">#{focus},</if>
+            <if test="paymentDueDate != null">#{paymentDueDate},</if>
+            <if test="contractNo != null">#{contractNo},</if>
+            <if test="contractName != null">#{contractName},</if>
+            <if test="contractAmount != null">#{contractAmount},</if>
+            <if test="paymentCondition != null">#{paymentCondition},</if>
+            <if test="invoiceTime != null">#{invoiceTime},</if>
+            <if test="firstPaymentTime != null">#{firstPaymentTime},</if>
+            <if test="remark != null">#{remark},</if>
+            <if test="createTime != null">#{createTime},</if>
+            <if test="updateTime != null">#{updateTime},</if>
+        </trim>
+    </insert>
+
+    <update id="updateCrmPayment" parameterType="CrmPayment">
+        update crm_payment
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
+            <if test="paymentType != null">payment_type = #{paymentType},</if>
+            <if test="paymentRound != null">payment_round = #{paymentRound},</if>
+            <if test="amount != null">amount = #{amount},</if>
+            <if test="paidAmount != null">paid_amount = #{paidAmount},</if>
+            <if test="paid != null">paid = #{paid},</if>
+            <if test="paymentDate != null">payment_date = #{paymentDate},</if>
+            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
+            <if test="weeklyStatus != null">weekly_status = #{weeklyStatus},</if>
+            <if test="needChange != null">need_change = #{needChange},</if>
+            <if test="expectedChangeTime != null">expected_change_time = #{expectedChangeTime},</if>
+            <if test="changeReason != null">change_reason = #{changeReason},</if>
+            <if test="changeCount != null">change_count = #{changeCount},</if>
+            <if test="cumulativeChangeTime != null">cumulative_change_time = #{cumulativeChangeTime},</if>
+            <if test="focus != null">focus = #{focus},</if>
+            <if test="paymentDueDate != null">payment_due_date = #{paymentDueDate},</if>
+            <if test="contractNo != null">contract_no = #{contractNo},</if>
+            <if test="contractName != null">contract_name = #{contractName},</if>
+            <if test="contractAmount != null">contract_amount = #{contractAmount},</if>
+            <if test="paymentCondition != null">payment_condition = #{paymentCondition},</if>
+            <if test="invoiceTime != null">invoice_time = #{invoiceTime},</if>
+            <if test="firstPaymentTime != null">first_payment_time = #{firstPaymentTime},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            <if test="updateTime != null">update_time = #{updateTime},</if>
+        </trim>
+        where id = #{id}
+    </update>
+
+    <select id="selectAnomalyPayments" resultMap="CrmPaymentResult">
+        <include refid="selectCrmPaymentVo"/>
+        where payment_due_date IS NOT NULL
+        AND (focus = '已超期' OR DATEDIFF(payment_due_date, CURDATE()) &lt; 7 OR change_count >= 3)
+    </select>
+
+    <!-- 查询需要变更的回款 -->
+    <select id="selectChangePayments" resultMap="CrmPaymentResult">
+        <include refid="selectCrmPaymentVo"/>
+        where need_change = '是'
+    </select>
+
+    <delete id="deleteCrmPaymentById" parameterType="Long">
+        delete from crm_payment where id = #{id}
+    </delete>
+
+    <delete id="deleteCrmPaymentByIds" parameterType="String">
+        delete from crm_payment where id in
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+</mapper>

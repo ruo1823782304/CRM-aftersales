@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmWeeklySnapshotMapper">
+
+    <resultMap type="CrmWeeklySnapshot" id="CrmWeeklySnapshotResult">
+        <result property="id"          column="id"           />
+        <result property="weekKey"     column="week_key"     />
+        <result property="creatorId"   column="creator_id"   />
+        <result property="creatorName" column="creator_name" />
+        <result property="deptId"      column="dept_id"      />
+        <result property="status"      column="status"       />
+        <result property="submitToId"  column="submit_to_id" />
+        <result property="submitTime"  column="submit_time"  />
+        <result property="filePath"    column="file_path"    />
+        <result property="summaryJson" column="summary_json" />
+        <result property="createTime"  column="create_time"  />
+        <result property="updateTime"  column="update_time"  />
+    </resultMap>
+
+    <select id="selectById" parameterType="Long" resultMap="CrmWeeklySnapshotResult">
+        select * from crm_weekly_snapshot where id = #{id}
+    </select>
+
+    <select id="selectByCreatorAndWeek" resultMap="CrmWeeklySnapshotResult">
+        select * from crm_weekly_snapshot
+        where creator_id = #{creatorId} and week_key = #{weekKey}
+        order by create_time desc
+    </select>
+
+    <select id="selectList" parameterType="CrmWeeklySnapshot" resultMap="CrmWeeklySnapshotResult">
+        select * from crm_weekly_snapshot
+        <where>
+            <if test="weekKey != null and weekKey != ''"> and week_key = #{weekKey}</if>
+            <if test="creatorId != null"> and creator_id = #{creatorId}</if>
+            <if test="status != null and status != ''"> and status = #{status}</if>
+            <if test="submitToId != null"> and submit_to_id = #{submitToId}</if>
+        </where>
+        order by create_time desc
+    </select>
+
+    <insert id="insertCrmWeeklySnapshot" parameterType="CrmWeeklySnapshot" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_weekly_snapshot (week_key, creator_id, creator_name, dept_id, status, file_path, summary_json, create_time, update_time)
+        values (#{weekKey}, #{creatorId}, #{creatorName}, #{deptId}, #{status}, #{filePath}, #{summaryJson}, now(), now())
+    </insert>
+
+    <update id="updateCrmWeeklySnapshot" parameterType="CrmWeeklySnapshot">
+        update crm_weekly_snapshot
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="status != null">status = #{status},</if>
+            <if test="submitToId != null">submit_to_id = #{submitToId},</if>
+            <if test="submitTime != null">submit_time = #{submitTime},</if>
+            <if test="filePath != null">file_path = #{filePath},</if>
+            <if test="summaryJson != null">summary_json = #{summaryJson},</if>
+            update_time = now(),
+        </trim>
+        where id = #{id}
+    </update>
+</mapper>

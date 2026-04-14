@@ -1,0 +1,304 @@
+import { useState, useEffect, useCallback } from 'react';
+import { App, Table, Button, Space, Upload, Spin, Tabs, Tag, Typography, Empty } from 'antd';
+import {
+  UploadOutlined, DownloadOutlined, ExportOutlined,
+  MergeCellsOutlined, ReloadOutlined,
+} from '@ant-design/icons';
+import {
+  downloadCompletedTemplate, importCompletedData, getLatestUpload,
+  getSheetData, getSheetColumns, consolidateCompleted, exportCompleted,
+} from '../../api/completed';
+import { getImportErrorMessage } from '../../utils/importError';
+
+const { Title } = Typography;
+
+const SHEETS = [
+  { key: 'xinqian_standard', label: '新签-标准维护' },
+  { key: 'xinqian_product', label: '新签制度包-产品维度' },
+  { key: 'xinqian_work_order', label: '新签-工单' },
+  { key: 'xinqian_commerce', label: '新签-商务' },
+  { key: 'kaipiao', label: '开票' },
+  { key: 'huikuan', label: '回款' },
+];
+
+interface SheetState {
+  data: Record<string, any>[];
+  columns: any[];
+  loading: boolean;
+  loaded: boolean;
+}
+
+export default function CompletedSummary() {
+  const { modal, message } = App.useApp();
+  const [uploadId, setUploadId] = useState<number | null>(null);
+  const [uploadInfo, setUploadInfo] = useState<any>(null);
+  const [activeSheet, setActiveSheet] = useState(SHEETS[0].key);
+  const [uploading, setUploading] = useState(false);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [sheetStates, setSheetStates] = useState<Record<string, SheetState>>(() => {
+    const init: Record<string, SheetState> = {};
+    SHEETS.forEach(s => {
+      init[s.key] = { data: [], columns: [], loading: false, loaded: false };
+    });
+    return init;
+  });
+
+  const loadLatestUpload = useCallback(async () => {
+    setPageLoading(true);
+    try {
+      const res = await getLatestUpload();
+      if (res.data) {
+        setUploadId(res.data.id);
+        setUploadInfo(res.data);
+      }
+    } catch {}
+    setPageLoading(false);
+  }, []);
+
+  useEffect(() => {
+    loadLatestUpload();
+  }, [loadLatestUpload]);
+
+  const loadSheetData = useCallback(async (sheetKey: string) => {
+    if (!uploadId) return;
+    const state = sheetStates[sheetKey];
+    if (state?.loaded) return;
+
+    setSheetStates(prev => ({
+      ...prev,
+      [sheetKey]: { ...prev[sheetKey], loading: true },
+    }));
+
+    try {
+      const [dataRes, colRes] = await Promise.all([
+        getSheetData(uploadId, sheetKey),
+        getSheetColumns(sheetKey),
+      ]);
+
+      const columns = (colRes.data || []).map((c: any) => ({
+        title: c.title,
+        dataIndex: c.dataIndex || c.title,
+        key: c.key || c.dataIndex || c.title,
+        width: 140,
+        ellipsis: true,
+      }));
+
+      const data = (dataRes.data || []).map((row: any, idx: number) => {
+        let parsed: Record<string, any> = {};
+        try {
+          if (row.dataJson) parsed = JSON.parse(row.dataJson);
+        } catch {}
+        return { ...parsed, _rowKey: idx };
+      });
+
+      setSheetStates(prev => ({
+        ...prev,
+        [sheetKey]: { data, columns, loading: false, loaded: true },
+      }));
+    } catch {
+      setSheetStates(prev => ({
+        ...prev,
+        [sheetKey]: { ...prev[sheetKey], loading: false },
+      }));
+    }
+  }, [uploadId, sheetStates]);
+
+  // 加载第一个sheet
+  useEffect(() => {
+    if (uploadId) {
+      loadSheetData(activeSheet);
+    }
+  }, [uploadId]);
+
+  const handleTabChange = (key: string) => {
+    setActiveSheet(key);
+    loadSheetData(key);
+  };
+
+  const handleUpload = async (file: File) => {
+    setUploading(true);
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const res = await importCompletedData(formData);
+      message.success('上传成功');
+      if (res.data?.id) {
+        setUploadId(res.data.id);
+        setUploadInfo(res.data);
+        // 重置所有sheet缓存
+        const init: Record<string, SheetState> = {};
+        SHEETS.forEach(s => {
+          init[s.key] = { data: [], columns: [], loading: false, loaded: false };
+        });
+        setSheetStates(init);
+        // 加载当前tab
+        setTimeout(() => loadSheetData(activeSheet), 100);
+      }
+    } catch (err: any) {
+      message.error(getImportErrorMessage(err));
+    }
+    setUploading(false);
+    return false;
+  };
+
+  const handleDownloadTemplate = async () => {
+    try {
+      const res: any = await downloadCompletedTemplate();
+      const blob = new Blob([res], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '已完成-模板.xlsx';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {}
+  };
+
+  const handleConsolidate = () => {
+    modal.confirm({
+      title: '汇总确认',
+      content: '确认将下级上传的已完成数据汇总到当前账号下？',
+      okText: '确认汇总',
+      cancelText: '取消',
+      onOk: () => {
+        return consolidateCompleted().then(res => {
+          message.success('汇总完成');
+          if (res.data?.id) {
+            setUploadId(res.data.id);
+            setUploadInfo(res.data);
+            const init: Record<string, SheetState> = {};
+            SHEETS.forEach(s => {
+              init[s.key] = { data: [], columns: [], loading: false, loaded: false };
+            });
+            setSheetStates(init);
+          }
+        });
+      },
+    });
+  };
+
+  const handleExport = async () => {
+    if (!uploadId) {
+      message.warning('暂无数据可导出');
+      return;
+    }
+    try {
+      const res: any = await exportCompleted(uploadId);
+      const blob = new Blob([res], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '已完成数据.xlsx';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {}
+  };
+
+  const currentSheet = sheetStates[activeSheet];
+
+  return (
+    <Spin spinning={pageLoading}>
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <Space>
+            <Title level={4} style={{ margin: 0 }}>已完成汇总</Title>
+            {uploadInfo && (
+              <Tag color="blue">
+                最近上传: {uploadInfo.fileName} ({uploadInfo.createTime?.substring(0, 10)})
+              </Tag>
+            )}
+          </Space>
+          <Space>
+            <Upload
+              showUploadList={false}
+              accept=".xlsx,.xls"
+              beforeUpload={(file) => { handleUpload(file); return false; }}
+            >
+              <Button icon={<UploadOutlined />} type="primary" loading={uploading}>
+                上传已完成数据
+              </Button>
+            </Upload>
+            <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate}>
+              下载模板
+            </Button>
+            <Button icon={<MergeCellsOutlined />} onClick={handleConsolidate}>
+              汇总下级
+            </Button>
+            <Button icon={<ExportOutlined />} onClick={handleExport} disabled={!uploadId}>
+              导出
+            </Button>
+            <Button icon={<ReloadOutlined />} onClick={() => {
+              const init: Record<string, SheetState> = {};
+              SHEETS.forEach(s => {
+                init[s.key] = { data: [], columns: [], loading: false, loaded: false };
+              });
+              setSheetStates(init);
+              loadLatestUpload();
+            }}>
+              刷新
+            </Button>
+          </Space>
+        </div>
+
+        {!uploadId ? (
+          <Empty
+            description="暂无已完成数据，请先上传Excel文件"
+            style={{ padding: '60px 0' }}
+          />
+        ) : (
+          <div style={{ background: '#fff', borderRadius: 4, overflow: 'hidden' }}>
+            <Tabs
+              activeKey={activeSheet}
+              onChange={handleTabChange}
+              tabPosition="bottom"
+              type="card"
+              style={{ minHeight: 400 }}
+              items={SHEETS.map(s => ({
+                key: s.key,
+                label: (
+                  <span style={{ fontSize: 12, padding: '0 4px' }}>
+                    {s.label}
+                    {sheetStates[s.key]?.loaded && (
+                      <span style={{ color: '#8c8c8c', marginLeft: 4 }}>
+                        ({sheetStates[s.key].data.length})
+                      </span>
+                    )}
+                  </span>
+                ),
+                children: (
+                  <Spin spinning={currentSheet?.loading || false}>
+                    <div style={{ padding: '0 12px 12px' }}>
+                      {currentSheet?.loaded ? (
+                        currentSheet.data.length > 0 ? (
+                          <Table
+                            columns={currentSheet.columns}
+                            dataSource={currentSheet.data}
+                            rowKey="_rowKey"
+                            size="small"
+                            bordered
+                            scroll={{ x: 'max-content' }}
+                            pagination={
+                              currentSheet.data.length > 50
+                                ? { pageSize: 50, showSizeChanger: true, showTotal: t => `共 ${t} 条` }
+                                : false
+                            }
+                          />
+                        ) : (
+                          <Empty description="该sheet暂无数据" />
+                        )
+                      ) : (
+                        <div style={{ textAlign: 'center', padding: 40, color: '#8c8c8c' }}>
+                          加载中...
+                        </div>
+                      )}
+                    </div>
+                  </Spin>
+                ),
+              }))}
+            />
+          </div>
+        )}
+      </div>
+    </Spin>
+  );
+}

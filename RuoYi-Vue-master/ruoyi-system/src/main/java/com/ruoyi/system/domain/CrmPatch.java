@@ -1,0 +1,145 @@
+package com.ruoyi.system.domain;
+
+import java.util.Date;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import org.apache.commons.lang3.builder.ToStringBuilder;
+import org.apache.commons.lang3.builder.ToStringStyle;
+import com.ruoyi.common.annotation.Excel;
+import com.ruoyi.common.core.domain.BaseEntity;
+
+/**
+ * 补丁管理对象 crm_patch
+ */
+public class CrmPatch extends BaseEntity
+{
+    private static final long serialVersionUID = 1L;
+
+    /** 主键 */
+    private Long id;
+
+    /** 客服经理 */
+    @Excel(name = "客服经理", sort = 1)
+    private String serviceManager;
+
+    /** 客服经理用户ID */
+    private Long serviceManagerUserId;
+
+    /** 客户名称 */
+    @Excel(name = "客户名称", sort = 2)
+    private String customerName;
+
+    /** 产品模块 */
+    @Excel(name = "产品模块", sort = 3)
+    private String productModule;
+
+    /** 版本 */
+    @Excel(name = "版本", sort = 4)
+    private String version;
+
+    /** 补丁版本编号 */
+    @Excel(name = "补丁版本编号", sort = 5)
+    private String patchVersion;
+
+    /** 运维补丁版本号 */
+    @Excel(name = "运维补丁版本号", sort = 6)
+    private String opsPatchVersion;
+
+    /** 补丁推送时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "补丁推送时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss", sort = 7)
+    private Date patchPushTime;
+
+    /** 接收人 */
+    @Excel(name = "接收人", sort = 8)
+    private String receiver;
+
+    /** 接收人是否确认（是/否） */
+    @Excel(name = "接收人是否确认", sort = 9)
+    private String receiverConfirmed;
+
+    /** 建议更新时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    @Excel(name = "建议更新时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 10)
+    private Date suggestUpdateTime;
+
+    /** 客户更新时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    @Excel(name = "客户更新时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 11)
+    private Date customerUpdateTime;
+
+    /** 是否已更新（是/否） */
+    @Excel(name = "是否已更新", sort = 12)
+    private String updated;
+
+    // ---- 非持久化：时间范围查询参数 ----
+    private String beginPatchPushTime;
+    private String endPatchPushTime;
+
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+
+    public String getServiceManager() { return serviceManager; }
+    public void setServiceManager(String serviceManager) { this.serviceManager = serviceManager; }
+    public Long getServiceManagerUserId() { return serviceManagerUserId; }
+    public void setServiceManagerUserId(Long serviceManagerUserId) { this.serviceManagerUserId = serviceManagerUserId; }
+
+    public String getCustomerName() { return customerName; }
+    public void setCustomerName(String customerName) { this.customerName = customerName; }
+
+    public String getProductModule() { return productModule; }
+    public void setProductModule(String productModule) { this.productModule = productModule; }
+
+    public String getVersion() { return version; }
+    public void setVersion(String version) { this.version = version; }
+
+    public String getPatchVersion() { return patchVersion; }
+    public void setPatchVersion(String patchVersion) { this.patchVersion = patchVersion; }
+
+    public String getOpsPatchVersion() { return opsPatchVersion; }
+    public void setOpsPatchVersion(String opsPatchVersion) { this.opsPatchVersion = opsPatchVersion; }
+
+    public Date getPatchPushTime() { return patchPushTime; }
+    public void setPatchPushTime(Date patchPushTime) { this.patchPushTime = patchPushTime; }
+
+    public String getReceiver() { return receiver; }
+    public void setReceiver(String receiver) { this.receiver = receiver; }
+
+    public String getReceiverConfirmed() { return receiverConfirmed; }
+    public void setReceiverConfirmed(String receiverConfirmed) { this.receiverConfirmed = receiverConfirmed; }
+
+    public Date getSuggestUpdateTime() { return suggestUpdateTime; }
+    public void setSuggestUpdateTime(Date suggestUpdateTime) { this.suggestUpdateTime = suggestUpdateTime; }
+
+    public Date getCustomerUpdateTime() { return customerUpdateTime; }
+    public void setCustomerUpdateTime(Date customerUpdateTime) { this.customerUpdateTime = customerUpdateTime; }
+
+    public String getUpdated() { return updated; }
+    public void setUpdated(String updated) { this.updated = updated; }
+
+    public String getBeginPatchPushTime() { return beginPatchPushTime; }
+    public void setBeginPatchPushTime(String beginPatchPushTime) { this.beginPatchPushTime = beginPatchPushTime; }
+
+    public String getEndPatchPushTime() { return endPatchPushTime; }
+    public void setEndPatchPushTime(String endPatchPushTime) { this.endPatchPushTime = endPatchPushTime; }
+
+    @Override
+    public String toString() {
+        return new ToStringBuilder(this, ToStringStyle.MULTI_LINE_STYLE)
+            .append("id", getId())
+            .append("serviceManager", getServiceManager())
+            .append("customerName", getCustomerName())
+            .append("productModule", getProductModule())
+            .append("version", getVersion())
+            .append("patchVersion", getPatchVersion())
+            .append("opsPatchVersion", getOpsPatchVersion())
+            .append("patchPushTime", getPatchPushTime())
+            .append("receiver", getReceiver())
+            .append("receiverConfirmed", getReceiverConfirmed())
+            .append("suggestUpdateTime", getSuggestUpdateTime())
+            .append("customerUpdateTime", getCustomerUpdateTime())
+            .append("updated", getUpdated())
+            .append("createTime", getCreateTime())
+            .append("updateTime", getUpdateTime())
+            .toString();
+    }
+}

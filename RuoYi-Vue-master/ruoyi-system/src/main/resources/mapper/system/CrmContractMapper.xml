@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmContractMapper">
+
+    <resultMap type="CrmContract" id="CrmContractResult">
+        <result property="id"              column="id"              />
+        <result property="customerName"    column="customer_name"   />
+        <result property="productMode"     column="product_mode"    />
+        <result property="contractNo"      column="contract_no"     />
+        <result property="signDate"        column="sign_date"       />
+        <result property="estimatedAmount" column="estimated_amount"/>
+        <result property="actualAmount"    column="actual_amount"   />
+        <result property="diffAmount"      column="diff_amount"     />
+        <result property="maintainStart"   column="maintain_start"  />
+        <result property="maintainEnd"     column="maintain_end"    />
+        <result property="task90d"         column="task90d"         />
+        <result property="task60d"         column="task60d"         />
+        <result property="task30d"         column="task30d"         />
+        <result property="task0d"          column="task0d"          />
+        <result property="currentStatus"   column="current_status"  />
+        <result property="responsible"     column="responsible"     />
+        <result property="responsibleUserId" column="responsible_user_id" />
+        <result property="focus"           column="focus"           />
+        <result property="isSigned"        column="is_signed"       />
+        <result property="isConcluded"     column="is_concluded"    />
+        <result property="createTime"      column="create_time"     />
+        <result property="updateTime"      column="update_time"     />
+    </resultMap>
+
+    <sql id="selectCrmContractVo">
+        select id, customer_name, product_mode, contract_no, sign_date, estimated_amount, actual_amount, diff_amount,
+               maintain_start, maintain_end, task90d, task60d, task30d, task0d, current_status,
+               responsible, responsible_user_id, focus, is_signed, is_concluded, create_time, update_time
+        from crm_contract
+    </sql>
+
+    <select id="selectCrmContractList" parameterType="CrmContract" resultMap="CrmContractResult">
+        <include refid="selectCrmContractVo"/>
+        <where>
+            <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="productMode != null and productMode != ''"> and product_mode like concat('%', #{productMode}, '%')</if>
+            <if test="contractNo != null and contractNo != ''"> and contract_no like concat('%', #{contractNo}, '%')</if>
+            <if test="signDate != null"> and sign_date = #{signDate}</if>
+            <if test="estimatedAmount != null"> and estimated_amount = #{estimatedAmount}</if>
+            <if test="actualAmount != null"> and actual_amount = #{actualAmount}</if>
+            <if test="diffAmount != null"> and diff_amount = #{diffAmount}</if>
+            <if test="maintainStart != null"> and maintain_start = #{maintainStart}</if>
+            <if test="maintainEnd != null"> and maintain_end = #{maintainEnd}</if>
+            <if test="task90d != null and task90d != ''"> and task90d = #{task90d}</if>
+            <if test="task60d != null and task60d != ''"> and task60d = #{task60d}</if>
+            <if test="task30d != null and task30d != ''"> and task30d = #{task30d}</if>
+            <if test="task0d != null and task0d != ''"> and task0d = #{task0d}</if>
+            <if test="currentStatus != null and currentStatus != ''"> and current_status = #{currentStatus}</if>
+            <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
+            <if test="focus != null and focus != ''"> and focus = #{focus}</if>
+            <if test="isSigned != null and isSigned != ''"> and is_signed = #{isSigned}</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and responsible_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+            <!-- 办结过滤：全部=不限；已办结=只看已办结；其余（含null/未办结）=默认隐藏已办结 -->
+            <choose>
+                <when test="isConcluded != null and isConcluded == '已办结'">
+                    and is_concluded = '已办结'
+                </when>
+                <when test="isConcluded != null and isConcluded == '全部'">
+                    <!-- 不加过滤 -->
+                </when>
+                <otherwise>
+                    and (is_concluded is null or is_concluded != '已办结')
+                </otherwise>
+            </choose>
+        </where>
+    </select>
+
+    <select id="selectCrmContractById" parameterType="Long" resultMap="CrmContractResult">
+        <include refid="selectCrmContractVo"/>
+        where id = #{id}
+    </select>
+
+    <!-- 按 ID 集合查询，用于导出选中行 -->
+    <select id="selectCrmContractByIds" resultMap="CrmContractResult">
+        <include refid="selectCrmContractVo"/>
+        where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <!-- 按客户名称+产品模块+合同编号精确匹配，用于导入时判断是否已存在（覆盖还是新增） -->
+    <select id="selectByCustomerAndProduct" resultMap="CrmContractResult">
+        <include refid="selectCrmContractVo"/>
+        where customer_name = #{customerName} and product_mode = #{productMode}
+        <choose>
+            <when test="contractNo != null and contractNo != ''">
+                and contract_no = #{contractNo}
+            </when>
+            <otherwise>
+                and (contract_no is null or contract_no = '')
+            </otherwise>
+        </choose>
+        limit 1
+    </select>
+
+    <insert id="insertCrmContract" parameterType="CrmContract" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_contract
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">customer_name,</if>
+            <if test="productMode != null">product_mode,</if>
+            <if test="contractNo != null">contract_no,</if>
+            <if test="signDate != null">sign_date,</if>
+            <if test="estimatedAmount != null">estimated_amount,</if>
+            <if test="actualAmount != null">actual_amount,</if>
+            <if test="diffAmount != null">diff_amount,</if>
+            <if test="maintainStart != null">maintain_start,</if>
+            <if test="maintainEnd != null">maintain_end,</if>
+            <if test="task90d != null">task90d,</if>
+            <if test="task60d != null">task60d,</if>
+            <if test="task30d != null">task30d,</if>
+            <if test="task0d != null">task0d,</if>
+            <if test="currentStatus != null">current_status,</if>
+            <if test="responsible != null">responsible,</if>
+            <if test="responsibleUserId != null">responsible_user_id,</if>
+            <if test="focus != null">focus,</if>
+            <if test="isSigned != null">is_signed,</if>
+            <if test="isConcluded != null">is_concluded,</if>
+            <if test="createTime != null">create_time,</if>
+            <if test="updateTime != null">update_time,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">#{customerName},</if>
+            <if test="productMode != null">#{productMode},</if>
+            <if test="contractNo != null">#{contractNo},</if>
+            <if test="signDate != null">#{signDate},</if>
+            <if test="estimatedAmount != null">#{estimatedAmount},</if>
+            <if test="actualAmount != null">#{actualAmount},</if>
+            <if test="diffAmount != null">#{diffAmount},</if>
+            <if test="maintainStart != null">#{maintainStart},</if>
+            <if test="maintainEnd != null">#{maintainEnd},</if>
+            <if test="task90d != null">#{task90d},</if>
+            <if test="task60d != null">#{task60d},</if>
+            <if test="task30d != null">#{task30d},</if>
+            <if test="task0d != null">#{task0d},</if>
+            <if test="currentStatus != null">#{currentStatus},</if>
+            <if test="responsible != null">#{responsible},</if>
+            <if test="responsibleUserId != null">#{responsibleUserId},</if>
+            <if test="focus != null">#{focus},</if>
+            <if test="isSigned != null">#{isSigned},</if>
+            <if test="isConcluded != null">#{isConcluded},</if>
+            <if test="createTime != null">#{createTime},</if>
+            <if test="updateTime != null">#{updateTime},</if>
+        </trim>
+    </insert>
+
+    <update id="updateCrmContract" parameterType="CrmContract">
+        update crm_contract
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
+            <if test="productMode != null">product_mode = #{productMode},</if>
+            <if test="contractNo != null">contract_no = #{contractNo},</if>
+            <if test="signDate != null">sign_date = #{signDate},</if>
+            <if test="estimatedAmount != null">estimated_amount = #{estimatedAmount},</if>
+            <if test="actualAmount != null">actual_amount = #{actualAmount},</if>
+            <if test="diffAmount != null">diff_amount = #{diffAmount},</if>
+            <if test="maintainStart != null">maintain_start = #{maintainStart},</if>
+            <if test="maintainEnd != null">maintain_end = #{maintainEnd},</if>
+            <if test="task90d != null">task90d = #{task90d},</if>
+            <if test="task60d != null">task60d = #{task60d},</if>
+            <if test="task30d != null">task30d = #{task30d},</if>
+            <if test="task0d != null">task0d = #{task0d},</if>
+            <if test="currentStatus != null">current_status = #{currentStatus},</if>
+            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
+            <if test="focus != null">focus = #{focus},</if>
+            <if test="isSigned != null">is_signed = #{isSigned},</if>
+            <if test="isConcluded != null">is_concluded = #{isConcluded},</if>
+            <if test="createTime != null">create_time = #{createTime},</if>
+            <if test="updateTime != null">update_time = #{updateTime},</if>
+        </trim>
+        where id = #{id}
+    </update>
+
+    <delete id="deleteCrmContractById" parameterType="Long">
+        delete from crm_contract where id = #{id}
+    </delete>
+
+    <!--
+        查询满足异常条件的合同（未办结，且满足以下任一条件）：
+        1. 已超期
+        2. 已签署且实际签署金额低于预测金额
+        3. 维护任务未按关注标识完成：
+           - focus=90天内 且 task90d 未完成
+           - focus=60天内或6周 且 task60d 未完成
+           - focus=2周或4周 且 task30d 未完成
+           - focus=已超期 且 task0d 未完成
+        4. 是否签署=是 但实际签署金额 &lt; 预期金额
+        5. 已超期
+    -->
+    <select id="selectAnomalyContracts" resultMap="CrmContractResult">
+        <include refid="selectCrmContractVo"/>
+        where (is_concluded is null or is_concluded != '已办结')
+          and (
+            focus = '已超期'
+            or (is_signed = '是' and actual_amount &lt; estimated_amount)
+            or (focus = '90天内' and (task90d is null or task90d != '是'))
+            or (focus in ('60天内', '6周') and (task60d is null or task60d != '是'))
+            or (focus in ('2周', '4周') and (task30d is null or task30d != '是'))
+            or (focus = '已超期' and (task0d is null or task0d != '是'))
+          )
+    </select>
+
+    <select id="selectDistinctProductModes" resultType="String">
+        select distinct product_mode from crm_contract
+        where product_mode is not null and product_mode != ''
+        order by product_mode
+    </select>
+
+    <delete id="deleteCrmContractByIds" parameterType="String">
+        delete from crm_contract where id in
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+</mapper>

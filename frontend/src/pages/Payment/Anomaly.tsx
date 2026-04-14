@@ -1,0 +1,458 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, Tooltip } from 'antd';
+import { SearchOutlined, CheckOutlined, EditOutlined, StopOutlined, SendOutlined, ExportOutlined } from '@ant-design/icons';
+import type { ColumnsType } from 'antd/es/table';
+import { Resizable } from 'react-resizable';
+import 'react-resizable/css/styles.css';
+import { listPaymentAnomalies, submitPaymentProgress, submitPaymentNote, concludePaymentAnomaly, dispatchPaymentAnomaly, generatePaymentAnomalies, exportPaymentAnomalies } from '../../api/paymentAnomaly';
+import { usePermission } from '../../contexts/PermissionContext';
+import { useHighlightRow } from '../../hooks/useHighlightRow';
+import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
+import FreezableTable from '../../components/FreezableTable';
+
+const { TextArea } = Input;
+
+const ResizableTitle = (props: any) => {
+  const { onResize, width, ...restProps } = props;
+  if (!width) return <th {...restProps} />;
+  return (
+    <Resizable
+      width={width}
+      height={0}
+      handle={
+        <span
+          className="react-resizable-handle"
+          onClick={(e) => e.stopPropagation()}
+          style={{ position: 'absolute', right: -4, bottom: 0, zIndex: 1, width: 8, height: '100%', cursor: 'col-resize' }}
+        />
+      }
+      onResize={onResize}
+      draggableOpts={{ enableUserSelectHack: false }}
+    >
+      <th {...restProps} style={{ ...restProps.style, position: 'relative' }} />
+    </Resizable>
+  );
+};
+
+const defaultWidths: Record<string, number> = {
+  focus: 90,
+  anomalyCategory: 110,
+  anomalyDetail: 220,
+  paymentDueDate: 120,
+  customerName: 130,
+  contractNo: 140,
+  contractName: 140,
+  contractAmount: 120,
+  invoiceTime: 120,
+  paymentRound: 130,
+  paymentCondition: 130,
+  amount: 120,
+  responsible: 100,
+  progress: 260,
+  leaderNote: 220,
+  status: 80,
+};
+
+const ANOMALY_DETAIL_MAP: Record<string, string[]> = {
+  '一类': ['已超期且未回款', '变更次数≥3次', '变更累计天数≥180天'],
+  '二类': ['到期前一周且需要变更回款', '已超期但实际是系统问题导致'],
+};
+
+const levelColorMap: Record<string, string> = { '一类': 'red', '二类': 'orange' };
+const focusColorMap: Record<string, string> = { '已超期': 'red', '2周': 'volcano', '4周': 'orange', '6周': 'gold', '6周以上': 'green' };
+const statusTagMap: Record<string, { color: string; text: string }> = {
+  '待提交': { color: 'default', text: '待提交' },
+  '已提交': { color: 'processing', text: '已提交' },
+};
+
+export default function PaymentAnomaly() {
+  const { rowClassName: highlightRowClassName } = useHighlightRow();
+  const { modal, message } = App.useApp();
+  const [form] = Form.useForm();
+  const [loading, setLoading] = useState(false);
+  const [dataSource, setDataSource] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [pageNum, setPageNum] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const { isLeader } = usePermission();
+
+  const [editingProgress, setEditingProgress] = useState<Record<number, string>>({});
+  const [editingCategory, setEditingCategory] = useState<Record<number, string>>({});
+  const [editingDetail, setEditingDetail] = useState<Record<number, string>>({});
+
+  const [noteModalVisible, setNoteModalVisible] = useState(false);
+  const [noteModalRecord, setNoteModalRecord] = useState<any>(null);
+  const [noteText, setNoteText] = useState('');
+
+  const searchCardRef = useRef<HTMLDivElement>(null);
+  const [searchBarH, setSearchBarH] = useState(72);
+  const topScrollRef = useRef<HTMLDivElement>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+
+  const [colWidths, setColWidths] = useState<Record<string, number>>(() => {
+    try {
+      const saved = localStorage.getItem('crm_payment_anomaly_col_widths');
+      return saved ? { ...defaultWidths, ...JSON.parse(saved) } : defaultWidths;
+    } catch {
+      return defaultWidths;
+    }
+  });
+
+  useEffect(() => {
+    const el = searchCardRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSearchBarH(el.offsetHeight));
+    ro.observe(el);
+    setSearchBarH(el.offsetHeight);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const topScroll = topScrollRef.current;
+    if (!topScroll) return;
+    let cleanup: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      const tableWrap = tableWrapRef.current;
+      if (!tableWrap) return;
+      const tableBody = (
+        tableWrap.querySelector('.ant-table-body') ||
+        tableWrap.querySelector('.ant-table-content')
+      ) as HTMLElement | null;
+      if (!tableBody) return;
+      let syncing = false;
+      const onTop = () => { if (syncing) return; syncing = true; tableBody.scrollLeft = topScroll.scrollLeft; syncing = false; };
+      const onTable = () => { if (syncing) return; syncing = true; topScroll.scrollLeft = tableBody.scrollLeft; syncing = false; };
+      topScroll.addEventListener('scroll', onTop);
+      tableBody.addEventListener('scroll', onTable);
+      cleanup = () => { topScroll.removeEventListener('scroll', onTop); tableBody.removeEventListener('scroll', onTable); };
+    }, 100);
+    return () => { clearTimeout(timer); cleanup?.(); };
+  }, [dataSource, colWidths]);
+
+  const handleResize = useCallback(
+    (key: string) => (_: any, { size }: { size: { width: number } }) => {
+      setColWidths((prev) => {
+        const next = { ...prev, [key]: Math.max(size.width, 60) };
+        localStorage.setItem('crm_payment_anomaly_col_widths', JSON.stringify(next));
+        return next;
+      });
+    },
+    []
+  );
+
+  const canProgress = true;
+  const canNote = isLeader;
+
+  const fetchData = useCallback(async (page?: number, size?: number) => {
+    setLoading(true);
+    try {
+      const values = form.getFieldsValue();
+      const params = {
+        customerName: values.customerName || undefined,
+        anomalyCategory: values.anomalyCategory || undefined,
+        responsible: values.responsible || undefined,
+        pageNum: page ?? pageNum,
+        pageSize: size ?? pageSize,
+      };
+      const res = await listPaymentAnomalies(params);
+      setDataSource(res.rows || []);
+      setTotal(res.total || 0);
+      const cp: Record<number, string> = {};
+      const cc: Record<number, string> = {};
+      const cd: Record<number, string> = {};
+      (res.rows || []).forEach((r: any) => {
+        cp[r.id] = '';
+        cc[r.id] = r.anomalyCategory || '';
+        cd[r.id] = r.anomalyDetail || '';
+      });
+      setEditingProgress(cp);
+      setEditingCategory(cc);
+      setEditingDetail(cd);
+    } finally { setLoading(false); }
+  }, [form, pageNum, pageSize]);
+
+  useEffect(() => { fetchData(); }, [pageNum, pageSize]);
+  const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
+
+  const handleSubmitProgress = async (record: any) => {
+    const category = editingCategory[record.id];
+    const detail = editingDetail[record.id];
+    const progress = editingProgress[record.id];
+    if (!category) { message.warning('请先选择异常类别'); return; }
+    if (!detail) { message.warning('请先选择异常明细'); return; }
+    if (!progress || !progress.trim()) { message.warning('请先填写目前进度'); return; }
+    await submitPaymentProgress({ id: record.id, anomalyCategory: category, anomalyDetail: detail, progress: progress.trim() });
+    message.success('进度提交成功');
+    fetchData();
+  };
+
+  const triggerDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExport = async () => {
+    const values = form.getFieldsValue();
+    const params = {
+      customerName: values.customerName || undefined,
+      responsible: values.responsible || undefined,
+      anomalyCategory: values.anomalyCategory || undefined,
+    };
+    const blob = await exportPaymentAnomalies(params);
+    triggerDownload(blob as unknown as Blob, '回款异常数据.xlsx');
+  };
+
+  const handleGenerate = async () => {
+    setLoading(true);
+    try { await generatePaymentAnomalies(); message.success('回款异常记录生成完成'); fetchData(); }
+    finally { setLoading(false); }
+  };
+
+  const handleOpenNote = (record: any) => {
+    setNoteModalRecord(record);
+    setNoteText('');
+    setNoteModalVisible(true);
+  };
+
+  const handleNoteAndConclude = async () => {
+    if (!noteText || !noteText.trim()) { message.warning('请填写批注内容'); return; }
+    await submitPaymentNote({ id: noteModalRecord.id, leaderNote: noteText.trim() });
+    await concludePaymentAnomaly(noteModalRecord.id);
+    message.success('已批注并办结');
+    setNoteModalVisible(false);
+    fetchData();
+  };
+
+  const handleNoteAndDispatch = async () => {
+    if (!noteText || !noteText.trim()) { message.warning('请填写批注内容'); return; }
+    await dispatchPaymentAnomaly(noteModalRecord.id, noteText.trim());
+    message.success('已批注并下发');
+    setNoteModalVisible(false);
+    fetchData();
+  };
+
+  const handleCategoryChange = (recordId: number, value: string) => {
+    setEditingCategory(prev => ({ ...prev, [recordId]: value }));
+    setEditingDetail(prev => ({ ...prev, [recordId]: '' }));
+  };
+
+  const columns: ColumnsType<any> = [
+    {
+      title: '关注标识', dataIndex: 'focus', width: 90, fixed: 'left',
+      render: (v: string) => <Tag color={focusColorMap[v] || 'default'}>{v || '-'}</Tag>,
+    },
+    {
+      title: '异常类别', dataIndex: 'anomalyCategory', width: 110,
+      render: (_: any, record: any) => {
+        if (record.status !== '待提交' || !canProgress) {
+          const v = record.anomalyCategory;
+          return v ? <Tag color={levelColorMap[v] || 'default'}>{v}</Tag> : '-';
+        }
+        return (
+          <Select size="small" style={{ width: 90 }} value={editingCategory[record.id] || undefined}
+            placeholder="选择" onChange={(v) => handleCategoryChange(record.id, v)}>
+            {['一类', '二类'].map(c => <Select.Option key={c} value={c}>{c}</Select.Option>)}
+          </Select>
+        );
+      },
+    },
+    {
+      title: '异常明细', dataIndex: 'anomalyDetail', width: 220,
+      render: (_: any, record: any) => {
+        if (record.status !== '待提交' || !canProgress) {
+          return <Tooltip title={record.anomalyDetail}><span>{record.anomalyDetail || '-'}</span></Tooltip>;
+        }
+        const category = editingCategory[record.id];
+        const options = category ? (ANOMALY_DETAIL_MAP[category] || []) : [];
+        return (
+          <Select size="small" style={{ width: 200 }} value={editingDetail[record.id] || undefined}
+            placeholder={category ? '选择明细' : '请先选类别'} disabled={!category}
+            onChange={(v) => setEditingDetail(prev => ({ ...prev, [record.id]: v }))}>
+            {options.map(o => <Select.Option key={o} value={o}>{o}</Select.Option>)}
+          </Select>
+        );
+      },
+    },
+    {
+      title: '应回款时间', dataIndex: 'paymentDueDate', width: 120,
+      sorter: (a, b) => (a.paymentDueDate || '').localeCompare(b.paymentDueDate || ''),
+    },
+    { title: '客户名称', dataIndex: 'customerName', width: 130, ellipsis: true },
+    { title: '合同编号', dataIndex: 'contractNo', width: 140 },
+    { title: '合同名称', dataIndex: 'contractName', width: 140, ellipsis: true },
+    {
+      title: '合同金额', dataIndex: 'contractAmount', width: 120, align: 'right',
+      render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
+    },
+    { title: '开票时间', dataIndex: 'invoiceTime', width: 120 },
+    { title: '回款笔次', dataIndex: 'paymentRound', width: 130 },
+    { title: '支付条件', dataIndex: 'paymentCondition', width: 130, ellipsis: true },
+    {
+      title: '应付金额', dataIndex: 'amount', width: 120, align: 'right',
+      render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
+    },
+    { title: '回款责任人', dataIndex: 'responsible', width: 100 },
+    {
+      title: '目前进度', dataIndex: 'progress', width: 260,
+      render: (_: any, record: any) => {
+        const historyBlock = record.progress ? (
+          <div style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 4, borderRadius: 4, maxHeight: 80, overflow: 'auto', fontSize: 12, marginBottom: record.status === '待提交' && canProgress ? 4 : 0 }}>
+            {record.progress}
+          </div>
+        ) : null;
+        if (record.status !== '待提交' || !canProgress) return historyBlock || '-';
+        return (
+          <>
+            {historyBlock}
+            <TextArea size="small" rows={2} maxLength={2000}
+              value={editingProgress[record.id] ?? ''}
+              onChange={(e) => setEditingProgress(prev => ({ ...prev, [record.id]: e.target.value }))}
+              placeholder="请输入本次进度说明" style={{ fontSize: 12 }} />
+          </>
+        );
+      },
+    },
+    {
+      title: '领导批注', dataIndex: 'leaderNote', width: 220,
+      render: (_: any, record: any) => (
+        record.leaderNote ? (
+          <div style={{ whiteSpace: 'pre-wrap', maxHeight: 80, overflow: 'auto', fontSize: 12 }}>{record.leaderNote}</div>
+        ) : '-'
+      ),
+    },
+    {
+      title: '状态', dataIndex: 'status', width: 80,
+      render: (v: string) => {
+        const tag = statusTagMap[v] || { color: 'default', text: v };
+        return <Tag color={tag.color}>{tag.text}</Tag>;
+      },
+    },
+    {
+      title: '操作', width: 120, fixed: 'right',
+      render: (_: any, record: any) => (
+        <Space size="small">
+          {canProgress && record.status === '待提交' && (
+            <Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSubmitProgress(record)}>提交</Button>
+          )}
+          {canNote && record.status === '已提交' && (
+            <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleOpenNote(record)}>处理</Button>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
+  const totalWidth = Object.values(colWidths).reduce((a, b) => a + b, 0) + 140;
+
+  const resizableCols = columns.map((col: any) => {
+    const key = col.dataIndex || col.key;
+    if (!key || !colWidths[key]) return col;
+    return {
+      ...col,
+      width: colWidths[key],
+      onHeaderCell: () => ({ width: colWidths[key], onResize: handleResize(key) }),
+    };
+  });
+  const {
+    freezeOptions,
+    frozenColumnKeys,
+    draftFrozenColumnKeys,
+    setDraftFrozenColumnKeys,
+    confirmFrozenColumns,
+  } = useColumnFreeze<any>('crm_payment_anomaly_freeze_columns', resizableCols);
+
+  return (
+    <div style={{ width: '100%' }}>
+      <div ref={searchCardRef} style={{ position: 'sticky', top: 0, zIndex: 20, background: '#f5f7fa' }}>
+        <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
+          <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <Form.Item name="customerName" label="客户名称">
+              <Input placeholder="请输入客户名称" allowClear style={{ width: 180 }} />
+            </Form.Item>
+            <Form.Item name="responsible" label="回款责任人">
+              <Input placeholder="请输入责任人" allowClear style={{ width: 150 }} />
+            </Form.Item>
+            <Form.Item name="anomalyCategory" label="异常类别">
+              <Select placeholder="全部" allowClear style={{ width: 120 }}>
+                <Select.Option value="一类">一类</Select.Option>
+                <Select.Option value="二类">二类</Select.Option>
+              </Select>
+            </Form.Item>
+            <Form.Item>
+              <Space wrap>
+                <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
+                <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
+                <Button onClick={handleGenerate} loading={loading}>生成异常</Button>
+                <ColumnFreezeControl
+                  options={freezeOptions}
+                  value={draftFrozenColumnKeys}
+                  appliedCount={frozenColumnKeys.length}
+                  onChange={setDraftFrozenColumnKeys}
+                  onConfirm={confirmFrozenColumns}
+                />
+              </Space>
+            </Form.Item>
+          </Form>
+        </Card>
+      </div>
+      <Card style={{ borderTop: 'none', borderTopLeftRadius: 0, borderTopRightRadius: 0 }}>
+        <FreezableTable<any>
+          size="small"
+          sticky={{ offsetHeader: searchBarH + 6 }}
+          components={{ header: { cell: ResizableTitle } }}
+          columns={resizableCols}
+          freezeOptions={freezeOptions}
+          frozenColumnKeys={frozenColumnKeys}
+          dataSource={dataSource}
+          rowKey="id"
+          loading={loading}
+          rowClassName={highlightRowClassName}
+          scrollX={totalWidth}
+          topOffset={searchBarH}
+          pagination={{
+            current: pageNum, pageSize, total, showSizeChanger: true,
+            pageSizeOptions: ['20', '50', '100'],
+            showTotal: (t) => `共 ${t} 条`,
+            onChange: (p, s) => { setPageNum(p); setPageSize(s); },
+          }}
+        />
+      </Card>
+
+      <Modal title="领导处理" open={noteModalVisible} onCancel={() => setNoteModalVisible(false)}
+        footer={[
+          <Button key="cancel" onClick={() => setNoteModalVisible(false)}>取消</Button>,
+          <Button key="dispatch" icon={<SendOutlined />} onClick={handleNoteAndDispatch}>批注并下发</Button>,
+          <Button key="conclude" type="primary" danger icon={<StopOutlined />} onClick={handleNoteAndConclude}>批注并办结</Button>,
+        ]}
+        destroyOnClose width={640}
+      >
+        <div style={{ marginBottom: 8 }}>
+          <strong>客户：</strong>{noteModalRecord?.customerName}
+          <span style={{ marginLeft: 16 }}><strong>合同编号：</strong>{noteModalRecord?.contractNo}</span>
+        </div>
+        <div style={{ marginBottom: 8 }}>
+          <strong>目前进度历史：</strong>
+          <div style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 8, borderRadius: 4, maxHeight: 150, overflow: 'auto', fontSize: 12 }}>
+            {noteModalRecord?.progress || '暂无'}
+          </div>
+        </div>
+        {noteModalRecord?.leaderNote && (
+          <div style={{ marginBottom: 8 }}>
+            <strong>批注历史：</strong>
+            <div style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 8, borderRadius: 4, maxHeight: 150, overflow: 'auto', fontSize: 12 }}>
+              {noteModalRecord.leaderNote}
+            </div>
+          </div>
+        )}
+        <div>
+          <strong>本次批注：</strong>
+          <TextArea rows={4} maxLength={2000} value={noteText}
+            onChange={(e) => setNoteText(e.target.value)}
+            placeholder="请输入批注内容（最多2000字）" />
+        </div>
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmPatchAnomalyMapper">
+
+    <resultMap type="com.ruoyi.system.domain.CrmPatchAnomaly" id="AnomalyResult">
+        <result property="id"              column="id"               />
+        <result property="patchId"         column="patch_id"         />
+        <result property="anomalyCategory" column="anomaly_category" />
+        <result property="anomalyDetail"   column="anomaly_detail"   />
+        <result property="progress"        column="progress"         />
+        <result property="leaderNote"      column="leader_note"      />
+        <result property="status"          column="status"           />
+        <result property="createTime"      column="create_time"      />
+        <result property="updateTime"      column="update_time"      />
+        <!-- JOIN fields from crm_patch -->
+        <result property="serviceManager"    column="service_manager"     />
+        <result property="customerName"      column="customer_name"       />
+        <result property="productModule"     column="product_module"      />
+        <result property="version"           column="version"             />
+        <result property="patchVersion"      column="patch_version"       />
+        <result property="opsPatchVersion"   column="ops_patch_version"   />
+        <result property="patchPushTime"     column="patch_push_time"     />
+        <result property="receiver"          column="receiver"            />
+        <result property="receiverConfirmed" column="receiver_confirmed"  />
+        <result property="customerUpdateTime" column="customer_update_time" />
+    </resultMap>
+
+    <sql id="selectAnomalyVo">
+        select a.id, a.patch_id, a.anomaly_category, a.anomaly_detail,
+               a.progress, a.leader_note, a.status, a.create_time, a.update_time,
+               p.service_manager, p.customer_name, p.product_module, p.version,
+               p.patch_version, p.ops_patch_version, p.patch_push_time,
+               p.receiver, p.receiver_confirmed, p.customer_update_time
+        from crm_patch_anomaly a
+        left join crm_patch p on a.patch_id = p.id
+    </sql>
+
+    <select id="selectAnomalyList" parameterType="com.ruoyi.system.domain.CrmPatchAnomaly" resultMap="AnomalyResult">
+        <include refid="selectAnomalyVo"/>
+        <where>
+            and a.status != '已办结'
+            <if test="customerName != null and customerName != ''"> and p.customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="productModule != null and productModule != ''"> and p.product_module like concat('%', #{productModule}, '%')</if>
+            <if test="anomalyCategory != null and anomalyCategory != ''"> and a.anomaly_category = #{anomalyCategory}</if>
+            <if test="serviceManager != null and serviceManager != ''"> and p.service_manager like concat('%', #{serviceManager}, '%')</if>
+            <if test="status != null and status != ''"> and a.status = #{status}</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and p.service_manager_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+        </where>
+        order by a.create_time desc
+    </select>
+
+    <select id="selectAnomalyById" parameterType="Long" resultMap="AnomalyResult">
+        <include refid="selectAnomalyVo"/>
+        where a.id = #{id}
+    </select>
+
+    <select id="selectActiveByPatchId" parameterType="Long" resultMap="AnomalyResult">
+        select id, patch_id, anomaly_category, anomaly_detail, progress, leader_note, status, create_time, update_time
+        from crm_patch_anomaly
+        where patch_id = #{patchId} and status != '已办结'
+        limit 1
+    </select>
+
+    <insert id="insertAnomaly" parameterType="com.ruoyi.system.domain.CrmPatchAnomaly" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_patch_anomaly
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="patchId != null">patch_id,</if>
+            <if test="anomalyCategory != null">anomaly_category,</if>
+            <if test="anomalyDetail != null">anomaly_detail,</if>
+            <if test="progress != null">progress,</if>
+            <if test="leaderNote != null">leader_note,</if>
+            <if test="status != null">status,</if>
+            <if test="createTime != null">create_time,</if>
+            <if test="updateTime != null">update_time,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="patchId != null">#{patchId},</if>
+            <if test="anomalyCategory != null">#{anomalyCategory},</if>
+            <if test="anomalyDetail != null">#{anomalyDetail},</if>
+            <if test="progress != null">#{progress},</if>
+            <if test="leaderNote != null">#{leaderNote},</if>
+            <if test="status != null">#{status},</if>
+            <if test="createTime != null">#{createTime},</if>
+            <if test="updateTime != null">#{updateTime},</if>
+        </trim>
+    </insert>
+
+    <update id="updateAnomaly" parameterType="com.ruoyi.system.domain.CrmPatchAnomaly">
+        update crm_patch_anomaly
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="anomalyCategory != null">anomaly_category = #{anomalyCategory},</if>
+            <if test="anomalyDetail != null">anomaly_detail = #{anomalyDetail},</if>
+            <if test="progress != null">progress = #{progress},</if>
+            <if test="leaderNote != null">leader_note = #{leaderNote},</if>
+            <if test="status != null">status = #{status},</if>
+            update_time = NOW(),
+        </trim>
+        where id = #{id}
+    </update>
+
+    <insert id="batchInsert" parameterType="java.util.List">
+        insert into crm_patch_anomaly (patch_id, status, create_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.patchId}, '待提交', NOW())
+        </foreach>
+    </insert>
+
+    <delete id="deleteOrphaned">
+        delete from crm_patch_anomaly
+        where patch_id not in (select id from crm_patch)
+    </delete>
+
+    <!--
+        查询满足异常条件的补丁：
+        1. 建议更新时间已过但未更新（一级条件）
+        2. 已推送但接收人未确认（二级条件）
+    -->
+    <select id="selectAnomalyPatches" resultType="com.ruoyi.system.domain.CrmPatch">
+        select id, service_manager, customer_name, product_module, version,
+               patch_version, ops_patch_version, patch_push_time, receiver,
+               receiver_confirmed, suggest_update_time, customer_update_time, updated
+        from crm_patch
+        where (
+            (suggest_update_time IS NOT NULL AND suggest_update_time &lt; CURDATE() AND (updated IS NULL OR updated != '是'))
+            OR
+            (patch_push_time IS NOT NULL AND (receiver_confirmed IS NULL OR receiver_confirmed != '是'))
+        )
+    </select>
+
+</mapper>

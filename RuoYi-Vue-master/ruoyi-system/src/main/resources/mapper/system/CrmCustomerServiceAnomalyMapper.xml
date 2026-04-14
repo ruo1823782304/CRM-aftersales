@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmCustomerServiceAnomalyMapper">
+
+    <resultMap type="com.ruoyi.system.domain.CrmCustomerServiceAnomaly" id="AnomalyResult">
+        <result property="id"              column="id"               />
+        <result property="serviceId"       column="service_id"       />
+        <result property="serviceType"     column="service_type"     />
+        <result property="anomalyCategory" column="anomaly_category" />
+        <result property="anomalyDetail"   column="anomaly_detail"   />
+        <result property="progress"        column="progress"         />
+        <result property="leaderNote"      column="leader_note"      />
+        <result property="status"          column="status"           />
+        <result property="deadlineDate"    column="deadline_date"    />
+        <result property="expectedCount"   column="expected_count"   />
+        <result property="actualCount"     column="actual_count"     />
+        <result property="createTime"      column="create_time"      />
+        <result property="updateTime"      column="update_time"      />
+        <!-- JOIN fields -->
+        <result property="responsible"     column="responsible"      />
+        <result property="customerName"    column="customer_name"    />
+        <result property="customerGrade"   column="customer_grade"   />
+        <result property="frequency"       column="frequency"        />
+        <result property="doneCount"       column="done_count"       />
+    </resultMap>
+
+    <sql id="selectAnomalyVo">
+        select a.id, a.service_id, a.service_type, a.anomaly_category, a.anomaly_detail,
+               a.progress, a.leader_note, a.status, a.deadline_date,
+               a.expected_count, a.actual_count, a.create_time, a.update_time,
+               s.responsible, s.customer_name, s.customer_grade,
+                CASE a.service_type
+                   WHEN '回访' THEN s.visit_freq
+                   WHEN '巡检' THEN s.inspection_freq
+                   WHEN '问题追踪记录表' THEN s.issue_tracking_freq
+                   WHEN '服务报告' THEN s.service_report_freq
+                END AS frequency,
+               (SELECT COUNT(*) FROM crm_customer_service_done d
+                WHERE d.customer_name = s.customer_name AND d.service_type = a.service_type
+                AND YEAR(d.completion_time) = s.service_year) AS done_count
+        from crm_customer_service_anomaly a
+        left join crm_customer_service s on a.service_id = s.id
+    </sql>
+
+    <select id="selectAnomalyList" parameterType="com.ruoyi.system.domain.CrmCustomerServiceAnomaly" resultMap="AnomalyResult">
+        <include refid="selectAnomalyVo"/>
+        <where>
+            and a.status != '已办结'
+            <if test="customerName != null and customerName != ''"> and s.customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="responsible != null and responsible != ''"> and s.responsible like concat('%', #{responsible}, '%')</if>
+            <if test="serviceType != null and serviceType != ''"> and a.service_type = #{serviceType}</if>
+            <if test="anomalyCategory != null and anomalyCategory != ''"> and a.anomaly_category = #{anomalyCategory}</if>
+            <if test="status != null and status != ''"> and a.status = #{status}</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and s.responsible_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+            </if>
+        </where>
+        order by a.create_time desc
+    </select>
+
+    <select id="selectAnomalyById" parameterType="Long" resultMap="AnomalyResult">
+        <include refid="selectAnomalyVo"/>
+        where a.id = #{id}
+    </select>
+
+    <select id="selectActiveByServiceIdAndType" resultMap="AnomalyResult">
+        select id, service_id, service_type, status from crm_customer_service_anomaly
+        where service_id = #{serviceId} and service_type = #{serviceType}
+          and deadline_date = #{deadlineDate} and status != '已办结'
+        limit 1
+    </select>
+
+    <insert id="insertAnomaly" parameterType="com.ruoyi.system.domain.CrmCustomerServiceAnomaly" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_customer_service_anomaly
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="serviceId != null">service_id,</if>
+            <if test="serviceType != null">service_type,</if>
+            <if test="anomalyCategory != null">anomaly_category,</if>
+            <if test="anomalyDetail != null">anomaly_detail,</if>
+            <if test="progress != null">progress,</if>
+            <if test="leaderNote != null">leader_note,</if>
+            <if test="status != null">status,</if>
+            <if test="deadlineDate != null">deadline_date,</if>
+            <if test="expectedCount != null">expected_count,</if>
+            <if test="actualCount != null">actual_count,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="serviceId != null">#{serviceId},</if>
+            <if test="serviceType != null">#{serviceType},</if>
+            <if test="anomalyCategory != null">#{anomalyCategory},</if>
+            <if test="anomalyDetail != null">#{anomalyDetail},</if>
+            <if test="progress != null">#{progress},</if>
+            <if test="leaderNote != null">#{leaderNote},</if>
+            <if test="status != null">#{status},</if>
+            <if test="deadlineDate != null">#{deadlineDate},</if>
+            <if test="expectedCount != null">#{expectedCount},</if>
+            <if test="actualCount != null">#{actualCount},</if>
+        </trim>
+    </insert>
+
+    <update id="updateAnomaly" parameterType="com.ruoyi.system.domain.CrmCustomerServiceAnomaly">
+        update crm_customer_service_anomaly
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="anomalyCategory != null">anomaly_category = #{anomalyCategory},</if>
+            <if test="anomalyDetail != null">anomaly_detail = #{anomalyDetail},</if>
+            <if test="progress != null">progress = #{progress},</if>
+            <if test="leaderNote != null">leader_note = #{leaderNote},</if>
+            <if test="status != null">status = #{status},</if>
+            update_time = NOW(),
+        </trim>
+        where id = #{id}
+    </update>
+
+    <insert id="batchInsert" parameterType="java.util.List">
+        insert into crm_customer_service_anomaly (service_id, service_type, anomaly_category, anomaly_detail,
+            status, deadline_date, expected_count, actual_count, create_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.serviceId}, #{item.serviceType}, #{item.anomalyCategory}, #{item.anomalyDetail},
+             '待提交', #{item.deadlineDate}, #{item.expectedCount}, #{item.actualCount}, NOW())
+        </foreach>
+    </insert>
+
+    <delete id="deleteOrphaned">
+        delete from crm_customer_service_anomaly
+        where service_id not in (select id from crm_customer_service)
+    </delete>
+
+</mapper>

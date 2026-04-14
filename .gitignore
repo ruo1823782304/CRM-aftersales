@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+**/dist/
+build/
+**/build/
+target/
+**/target/
+
+# Local backups and generated archives
+backup/
+backup2/
+*.zip
+
+# Local editor / agent files
+.vscode/
+.idea/
+.claude/
+
+# Logs and temp files
+*.log
+*.tmp
+~$*
+
+# Runtime uploads
+RuoYi-Vue-master/upload/
+
+# Unused prototype project in this workspace
+Improve page aesthetics/
+/src/

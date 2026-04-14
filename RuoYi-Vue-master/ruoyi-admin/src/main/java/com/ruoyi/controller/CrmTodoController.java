@@ -1,0 +1,34 @@
+package com.ruoyi.system.controller;
+
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.*;
+import com.ruoyi.common.core.controller.BaseController;
+import com.ruoyi.common.core.page.TableDataInfo;
+import com.ruoyi.system.domain.vo.CrmTodoVo;
+import com.ruoyi.system.domain.vo.CrmTodoQuery;
+import com.ruoyi.system.service.ICrmTodoService;
+import com.ruoyi.system.utils.CrmDataScopeUtils;
+
+/**
+ * 我的待办Controller
+ */
+@RestController
+@RequestMapping("/crm/todo")
+public class CrmTodoController extends BaseController
+{
+    @Autowired
+    private ICrmTodoService todoService;
+
+    /**
+     * 查询待办列表
+     */
+    @GetMapping("/list")
+    public TableDataInfo list(CrmTodoQuery query)
+    {
+        CrmDataScopeUtils.setResponsibleScope(query);
+        startPage();
+        List<CrmTodoVo> list = todoService.selectTodoList(query);
+        return getDataTable(list);
+    }
+}

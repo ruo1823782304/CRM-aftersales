@@ -1,43 +1,29 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, DatePicker, Tooltip } from 'antd';
-import { SearchOutlined, ExportOutlined, ImportOutlined, DownloadOutlined, DeleteOutlined } from '@ant-design/icons';
-import DataScopeSelect from '../../components/DataScopeSelect';
-import type { ColumnsType } from 'antd/es/table';
+import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, DatePicker, Tooltip } from '../../components/SemiAntCompat';
+import { IconSearch, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
+import { Button as SemiButton, Card as SemiCard, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
+import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
-import { Resizable } from 'react-resizable';
-import 'react-resizable/css/styles.css';
 import {
   listInvoices, updateInvoice, exportInvoices,
   downloadInvoiceTemplate, importInvoices, deleteInvoices, refreshInvoiceFocus,
 } from '../../api/invoice';
+import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
+import {
+  normalizeSemiValue,
+  SemiDataPage,
+  SemiFilterGrid,
+  SemiFilterItem,
+  SemiStickyFilter,
+  SemiTableCard,
+  SemiToolbar,
+} from '../../components/SemiDataPage';
 
 type InvoiceRecord = any;
-
-const ResizableTitle = (props: any) => {
-  const { onResize, width, ...restProps } = props;
-  if (!width) return <th {...restProps} />;
-  return (
-    <Resizable
-      width={width}
-      height={0}
-      handle={
-        <span
-          className="react-resizable-handle"
-          onClick={(e) => e.stopPropagation()}
-          style={{ position: 'absolute', right: -4, bottom: 0, zIndex: 1, width: 8, height: '100%', cursor: 'col-resize' }}
-        />
-      }
-      onResize={onResize}
-      draggableOpts={{ enableUserSelectHack: false }}
-    >
-      <th {...restProps} style={{ ...restProps.style, position: 'relative' }} />
-    </Resizable>
-  );
-};
 
 const defaultWidths: Record<string, number> = {
   paymentType: 100,
@@ -60,17 +46,32 @@ const defaultWidths: Record<string, number> = {
 };
 
 const paymentTypes = ['维护', '项目尾款', '商务款', '工单', '制度包'];
-const focusOptions = ['已超期', '2周', '4周', '6周', '6周以上'];
+const focusOptions = ['未激活', '已超期', '2周', '4周', '6周', '6周以上', '已完成'];
 
 const focusColor: Record<string, string> = {
-  '已超期': 'red', '2周': 'volcano', '4周': 'orange', '6周': 'gold', '6周以上': 'green',
+  '未激活': 'default', '已超期': 'red', '2周': 'volcano', '4周': 'orange', '6周': 'gold', '6周以上': 'green', '已完成': 'blue',
 };
 
 const changeColor: Record<string, string> = { '是': 'green', '否': 'red' };
 
+type InvoiceFilterState = {
+  customerName: string;
+  paymentType?: string;
+  manager?: string;
+  needChange?: string;
+  focus?: string;
+};
+
+const initialFilters: InvoiceFilterState = {
+  customerName: '',
+  paymentType: undefined,
+  manager: undefined,
+  needChange: undefined,
+  focus: undefined,
+};
+
 export default function InvoiceList() {
   const { modal, message } = App.useApp();
-  const [form] = Form.useForm();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<InvoiceRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -80,7 +81,16 @@ export default function InvoiceList() {
   const [modalOpen, setModalOpen] = useState(false);
   const [currentRecord, setCurrentRecord] = useState<InvoiceRecord | null>(null);
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
+  const [filters, setFilters] = useState<InvoiceFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
+  const [managers, setManagers] = useState<ManagerOption[]>([]);
+
+  useEffect(() => {
+    getVisibleManagers().then((res: any) => {
+      const list = res?.data || res || [];
+      setManagers(Array.isArray(list) ? list : []);
+    }).catch(() => {});
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
@@ -160,12 +170,12 @@ export default function InvoiceList() {
   useEffect(() => { if (focusReady) fetchData(); }, [focusReady, fetchData]);
 
   const handleSearch = () => {
-    const v = form.getFieldsValue();
     const params: Record<string, any> = {};
-    if (v.customerName) params.customerName = v.customerName;
-    if (v.paymentType) params.paymentType = v.paymentType;
-    if (v.needChange) params.needChange = v.needChange;
-    if (v.focus) params.focus = v.focus;
+    if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
+    if (filters.paymentType) params.paymentType = filters.paymentType;
+    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+    if (filters.needChange) params.needChange = filters.needChange;
+    if (filters.focus) params.focus = filters.focus;
     setPageNum(1);
     setSearchParams(params);
   };
@@ -280,7 +290,7 @@ export default function InvoiceList() {
     { title: '客户名称', dataIndex: 'customerName', width: colWidths.customerName, ellipsis: true },
     { title: '合同编号', dataIndex: 'contractNo', width: colWidths.contractNo, ellipsis: true },
     { title: '合同名称', dataIndex: 'contractName', width: colWidths.contractName, ellipsis: true },
-    { title: '第一次开票时间', dataIndex: 'firstInvoiceTime', width: colWidths.firstInvoiceTime },
+    { title: '第一次应开票时间', dataIndex: 'firstInvoiceTime', width: colWidths.firstInvoiceTime },
     {
       title: '合同金额', dataIndex: 'contractAmount', width: colWidths.contractAmount, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
@@ -298,7 +308,9 @@ export default function InvoiceList() {
     {
       title: '操作', width: 80, fixed: 'right',
       render: (_: any, record: InvoiceRecord) => (
-        <Button type="link" size="small" onClick={() => openModal(record)}>编辑</Button>
+        <div className="semi-contract-row-actions">
+          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>编辑</SemiButton>
+        </div>
       ),
     },
   ];
@@ -319,61 +331,83 @@ export default function InvoiceList() {
   const totalWidth = Object.values(colWidths).reduce((a, b) => a + b, 0) + 80;
 
   return (
-    <div style={{ width: '100%' }}>
+    <SemiDataPage>
       <input ref={fileInputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={handleFileChange} />
 
-      <div ref={searchCardRef} style={{ position: 'sticky', top: 0, zIndex: 20, background: '#f5f7fa' }}>
-        <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
-          <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <Form.Item name="customerName" label="客户名称">
-              <Input placeholder="请输入客户名称" allowClear style={{ width: 180 }} />
-            </Form.Item>
-            <Form.Item name="paymentType" label="款项类型">
-              <Select placeholder="全部" allowClear style={{ width: 140 }}>
-                {paymentTypes.map(p => <Select.Option key={p} value={p}>{p}</Select.Option>)}
-              </Select>
-            </Form.Item>
-            <Form.Item name="dataScope" label="数据范围">
-              <DataScopeSelect />
-            </Form.Item>
-            <Form.Item name="needChange" label="是否需要变更">
-              <Select placeholder="全部" allowClear style={{ width: 120 }}>
-                <Select.Option value="是">是</Select.Option>
-                <Select.Option value="否">否</Select.Option>
-              </Select>
-            </Form.Item>
-            <Form.Item name="focus" label="关注标识">
-              <Select placeholder="全部" allowClear style={{ width: 120 }}>
-                {focusOptions.map(f => <Select.Option key={f} value={f}>{f}</Select.Option>)}
-              </Select>
-            </Form.Item>
-            <Form.Item>
-              <Space wrap>
-                <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-                <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
-                <Button icon={<DownloadOutlined />} onClick={handleTemplateExport}>模板下载</Button>
-                <Button icon={<ImportOutlined />} onClick={handleImport}>导入</Button>
-                <Button danger icon={<DeleteOutlined />} onClick={handleDelete} disabled={!selectedRowKeys.length}>
-                  删除
-                </Button>
-                <ColumnFreezeControl
-                  options={freezeOptions}
-                  value={draftFrozenColumnKeys}
-                  appliedCount={frozenColumnKeys.length}
-                  onChange={setDraftFrozenColumnKeys}
-                  onConfirm={confirmFrozenColumns}
-                />
-              </Space>
-            </Form.Item>
-          </Form>
-        </Card>
-      </div>
+      <SemiStickyFilter ref={searchCardRef}>
+        <SemiFilterGrid>
+          <SemiFilterItem label="客户名称">
+            <SemiInput
+              placeholder="请输入客户名称"
+              showClear
+              value={filters.customerName}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="款项类型">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.paymentType}
+              onChange={(value) => setFilters((prev) => ({ ...prev, paymentType: normalizeSemiValue(value) }))}
+              optionList={paymentTypes.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="客户经理">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              filter
+              value={filters.manager}
+              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
+              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="是否需要变更">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.needChange}
+              onChange={(value) => setFilters((prev) => ({ ...prev, needChange: normalizeSemiValue(value) }))}
+              optionList={['是', '否'].map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="关注标识">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.focus}
+              onChange={(value) => setFilters((prev) => ({ ...prev, focus: normalizeSemiValue(value) }))}
+              optionList={focusOptions.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+        </SemiFilterGrid>
+        <SemiToolbar
+          actions={
+            <>
+              <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</SemiButton>
+              <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>删除</SemiButton>
+            </>
+          }
+          freeze={
+            <ColumnFreezeControl
+              options={freezeOptions}
+              value={draftFrozenColumnKeys}
+              appliedCount={frozenColumnKeys.length}
+              onChange={setDraftFrozenColumnKeys}
+              onConfirm={confirmFrozenColumns}
+            />
+          }
+        />
+      </SemiStickyFilter>
 
-      <Card style={{ borderTop: 'none', borderTopLeftRadius: 0, borderTopRightRadius: 0 }}>
+      <SemiTableCard>
         <FreezableTable<InvoiceRecord>
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
-          components={{ header: { cell: ResizableTitle } }}
           columns={columns}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}
@@ -382,6 +416,7 @@ export default function InvoiceList() {
           loading={loading}
           scrollX={totalWidth}
           topOffset={searchBarH}
+          compactBottomArea
           rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
           pagination={{
             current: pageNum, pageSize, total, showSizeChanger: true,
@@ -390,7 +425,7 @@ export default function InvoiceList() {
             onChange: (page, size) => { setPageNum(page); setPageSize(size); },
           }}
         />
-      </Card>
+      </SemiTableCard>
 
       {/* 编辑弹窗 */}
       <Modal
@@ -447,7 +482,7 @@ export default function InvoiceList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="firstInvoiceTime" label="第一次开票时间" style={{ marginBottom: 0, width: 310 }}>
+              <Form.Item name="firstInvoiceTime" label="第一次应开票时间" style={{ marginBottom: 0, width: 310 }}>
                 <DatePicker style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="needChange" label="是否需要变更" style={{ marginBottom: 0, width: 310 }}>
@@ -475,6 +510,6 @@ export default function InvoiceList() {
         </Form>
       </Modal>
       <ImportResultModal open={!!importResult} result={importResult} onClose={() => setImportResult(null)} />
-    </div>
+    </SemiDataPage>
   );
 }

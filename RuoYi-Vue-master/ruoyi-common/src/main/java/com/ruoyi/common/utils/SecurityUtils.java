@@ -2,6 +2,7 @@ package com.ruoyi.common.utils;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -20,6 +21,7 @@ import com.ruoyi.common.exception.ServiceException;
  */
 public class SecurityUtils
 {
+    private static final Pattern BCRYPT_PASSWORD_PATTERN = Pattern.compile("^\\$2[aby]\\$\\d{2}\\$[./A-Za-z0-9]{53}$");
 
     /**
      * 用户ID
@@ -99,6 +101,32 @@ public class SecurityUtils
     {
         BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
         return passwordEncoder.encode(password);
+    }
+
+    /**
+     * 判断密码是否已经是BCrypt密文
+     *
+     * @param password 密码
+     * @return 结果
+     */
+    public static boolean isPasswordEncrypted(String password)
+    {
+        return password != null && BCRYPT_PASSWORD_PATTERN.matcher(password).matches();
+    }
+
+    /**
+     * 对明文密码加密，已加密的BCrypt密码保持不变
+     *
+     * @param password 密码
+     * @return 结果
+     */
+    public static String encryptPasswordIfNecessary(String password)
+    {
+        if (password == null || isPasswordEncrypted(password))
+        {
+            return password;
+        }
+        return encryptPassword(password);
     }
 
     /**

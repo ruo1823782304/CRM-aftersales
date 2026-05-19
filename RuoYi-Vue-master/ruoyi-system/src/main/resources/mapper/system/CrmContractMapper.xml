@@ -54,11 +54,26 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="task0d != null and task0d != ''"> and task0d = #{task0d}</if>
             <if test="currentStatus != null and currentStatus != ''"> and current_status = #{currentStatus}</if>
             <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
-            <if test="focus != null and focus != ''"> and focus = #{focus}</if>
+            <choose>
+                <when test="focus != null and focus != ''"> and focus = #{focus}</when>
+                <otherwise>
+                    <!-- 未指定关注标识筛选时，默认隐藏"大于90天"和"已完成"；通过下拉选择后可显示 -->
+                    and (focus is null or focus not in ('大于90天', '已完成'))
+                </otherwise>
+            </choose>
             <if test="isSigned != null and isSigned != ''"> and is_signed = #{isSigned}</if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and responsible_user_id in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            responsible_user_id is null
+                            and responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
             <!-- 办结过滤：全部=不限；已办结=只看已办结；其余（含null/未办结）=默认隐藏已办结 -->
             <choose>
@@ -198,17 +213,22 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         4. 是否签署=是 但实际签署金额 &lt; 预期金额
         5. 已超期
     -->
-    <select id="selectAnomalyContracts" resultMap="CrmContractResult">
-        <include refid="selectCrmContractVo"/>
-        where (is_concluded is null or is_concluded != '已办结')
-          and (
+    <!-- 异常触发条件（仅 WHERE 表达式，不含 WHERE 关键字），供 selectAnomalyContracts 与 deleteStaleShells 复用 -->
+    <sql id="anomalyTriggerConditions">
+        (is_concluded is null or is_concluded != '已办结')
+        and (
             focus = '已超期'
             or (is_signed = '是' and actual_amount &lt; estimated_amount)
             or (focus = '90天内' and (task90d is null or task90d != '是'))
             or (focus in ('60天内', '6周') and (task60d is null or task60d != '是'))
             or (focus in ('2周', '4周') and (task30d is null or task30d != '是'))
             or (focus = '已超期' and (task0d is null or task0d != '是'))
-          )
+        )
+    </sql>
+
+    <select id="selectAnomalyContracts" resultMap="CrmContractResult">
+        <include refid="selectCrmContractVo"/>
+        where <include refid="anomalyTriggerConditions"/>
     </select>
 
     <select id="selectDistinctProductModes" resultType="String">
@@ -216,6 +236,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where product_mode is not null and product_mode != ''
         order by product_mode
     </select>
+
+    <!-- 已完成同步：按 (客户名称, 产品模块, 合同编号) 复合键全量回写完成态 -->
+    <update id="markCompletedByContractKey">
+        update crm_contract
+        set is_signed = '是',
+            is_concluded = '已办结',
+            <if test="actualAmount != null">actual_amount = #{actualAmount},</if>
+            <if test="signDate != null">sign_date = #{signDate},</if>
+            focus = '已完成',
+            update_time = now()
+        where customer_name = #{customerName}
+          and product_mode = #{productMode}
+          and contract_no = #{contractNo}
+        <if test="responsibleUserIdScope != null">
+            and responsible_user_id in
+            <foreach collection="responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+        </if>
+    </update>
 
     <delete id="deleteCrmContractByIds" parameterType="String">
         delete from crm_contract where id in

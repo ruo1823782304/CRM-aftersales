@@ -11,11 +11,11 @@ import com.ruoyi.common.utils.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.ruoyi.system.domain.CrmContract;
+import com.ruoyi.system.domain.CrmCustomer;
 import com.ruoyi.system.domain.CrmPatch;
 import com.ruoyi.system.domain.CrmPatchTask;
 import com.ruoyi.system.domain.CrmPatchTaskDetail;
-import com.ruoyi.system.mapper.CrmContractMapper;
+import com.ruoyi.system.mapper.CrmCustomerMapper;
 import com.ruoyi.system.mapper.CrmPatchTaskDetailMapper;
 import com.ruoyi.system.mapper.CrmPatchTaskMapper;
 import com.ruoyi.system.mapper.SysUserMapper;
@@ -35,7 +35,7 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
     private CrmPatchTaskDetailMapper detailMapper;
 
     @Autowired
-    private CrmContractMapper contractMapper;
+    private CrmCustomerMapper customerMapper;
 
     @Autowired
     private SysUserMapper sysUserMapper;
@@ -77,42 +77,46 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
         task.setCreateTime(DateUtils.getNowDate());
         patchTaskMapper.insertCrmPatchTask(task);
 
-        // 2. 解析目标用户，获取 nickName 列表
+        // 2. 解析目标用户，按负责客户生成代办
         List<Long> userIds = task.getTargetUserIds();
         if (userIds == null || userIds.isEmpty())
         {
             return 0;
         }
 
-        Set<String> nickNames = new HashSet<>();
+        List<CrmPatchTaskDetail> details = new ArrayList<>();
+        Set<String> detailKeys = new HashSet<>();
         for (Long userId : userIds)
         {
             SysUser user = sysUserMapper.selectUserById(userId);
-            if (user != null && user.getNickName() != null)
+            if (user == null || user.getNickName() == null || user.getNickName().trim().isEmpty())
             {
-                nickNames.add(user.getNickName());
+                continue;
             }
-        }
 
-        // 3. 对每个人查询其负责的、包含该产品模块的未办结合同
-        List<CrmPatchTaskDetail> details = new ArrayList<>();
-        for (String nickName : nickNames)
-        {
-            CrmContract query = new CrmContract();
-            query.setResponsible(nickName);
-            query.setProductMode(task.getProductModule());
-            List<CrmContract> contracts = contractMapper.selectCrmContractList(query);
-            for (CrmContract contract : contracts)
+            String nickName = user.getNickName().trim();
+            List<CrmCustomer> customers = customerMapper.selectCustomersByManagerAndProductModule(nickName, task.getProductModule());
+            if (customers == null)
             {
-                // 跳过已办结的合同
-                if ("已办结".equals(contract.getIsConcluded()))
+                continue;
+            }
+
+            for (CrmCustomer customer : customers)
+            {
+                if (customer == null || customer.getCustomerName() == null || customer.getCustomerName().trim().isEmpty())
+                {
+                    continue;
+                }
+                String customerName = customer.getCustomerName().trim();
+                String detailKey = nickName + "|" + customerName + "|" + task.getProductModule();
+                if (!detailKeys.add(detailKey))
                 {
                     continue;
                 }
                 CrmPatchTaskDetail detail = new CrmPatchTaskDetail();
                 detail.setTaskId(task.getId());
-                detail.setServiceManager(contract.getResponsible());
-                detail.setCustomerName(contract.getCustomerName());
+                detail.setServiceManager(nickName);
+                detail.setCustomerName(customerName);
                 detail.setProductModule(task.getProductModule());
                 detail.setVersion(task.getVersion());
                 detail.setPatchVersion(task.getPatchVersion());
@@ -121,14 +125,14 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
             }
         }
 
-        // 4. 批量插入明细
+        // 3. 批量插入明细
         if (!details.isEmpty())
         {
             detailMapper.batchInsertDetails(details);
         }
         else
         {
-            // 没有匹配的合同，直接标记任务完成
+            // 没有匹配的负责客户，直接标记任务完成
             task.setStatus("已完成");
             patchTaskMapper.updateCrmPatchTask(task);
         }
@@ -143,15 +147,14 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
     }
 
     @Override
-    public List<CrmPatchTaskDetail> selectMyTaskDetails(String nickName, CrmPatchTaskDetail query)
+    public List<CrmPatchTaskDetail> selectMyTaskDetails(CrmPatchTaskDetail query)
     {
-        query.setServiceManager(nickName);
         return detailMapper.selectDetailsByServiceManager(query);
     }
 
     @Override
     @Transactional
-    public int confirmDetails(Long[] detailIds)
+    public int confirmDetails(Long[] detailIds, List<String> allowedServiceManagers)
     {
         int count = 0;
         Long taskId = null;
@@ -161,6 +164,10 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
         {
             CrmPatchTaskDetail detail = detailMapper.selectCrmPatchTaskDetailById(detailId);
             if (detail == null || "已确认".equals(detail.getStatus()))
+            {
+                continue;
+            }
+            if (allowedServiceManagers != null && !allowedServiceManagers.contains(detail.getServiceManager()))
             {
                 continue;
             }

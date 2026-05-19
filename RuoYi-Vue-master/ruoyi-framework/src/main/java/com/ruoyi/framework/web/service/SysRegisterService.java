@@ -78,7 +78,7 @@ public class SysRegisterService
         {
             sysUser.setNickName(username);
             sysUser.setPwdUpdateDate(DateUtils.getNowDate());
-            sysUser.setPassword(SecurityUtils.encryptPassword(password));
+            sysUser.setPassword(SecurityUtils.encryptPasswordIfNecessary(password));
             boolean regFlag = userService.registerUser(sysUser);
             if (!regFlag)
             {

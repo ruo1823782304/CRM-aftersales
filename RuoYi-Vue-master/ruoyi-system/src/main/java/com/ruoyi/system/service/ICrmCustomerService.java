@@ -17,6 +17,8 @@ public interface ICrmCustomerService
 
     public int batchInsertCrmCustomer(List<CrmCustomer> list);
 
+    public int batchUpsertCrmCustomer(List<CrmCustomer> list);
+
     public int updateCrmCustomer(CrmCustomer crmCustomer);
 
     public int deleteCrmCustomerByIds(Long[] ids);

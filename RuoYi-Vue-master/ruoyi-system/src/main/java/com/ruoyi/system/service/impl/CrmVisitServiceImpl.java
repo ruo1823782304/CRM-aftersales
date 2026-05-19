@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import com.ruoyi.system.mapper.CrmVisitMapper;
 import com.ruoyi.system.domain.CrmVisit;
 import com.ruoyi.system.service.ICrmVisitService;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 回访管理Service业务层处理
@@ -53,6 +54,7 @@ public class CrmVisitServiceImpl implements ICrmVisitService
     @Override
     public int insertCrmVisit(CrmVisit crmVisit)
     {
+        fillResponsibleUserId(crmVisit);
         crmVisit.setCreateTime(DateUtils.getNowDate());
         return crmVisitMapper.insertCrmVisit(crmVisit);
     }
@@ -66,6 +68,7 @@ public class CrmVisitServiceImpl implements ICrmVisitService
     @Override
     public int updateCrmVisit(CrmVisit crmVisit)
     {
+        fillResponsibleUserId(crmVisit);
         crmVisit.setUpdateTime(DateUtils.getNowDate());
         return crmVisitMapper.updateCrmVisit(crmVisit);
     }
@@ -92,5 +95,18 @@ public class CrmVisitServiceImpl implements ICrmVisitService
     public int deleteCrmVisitById(Long id)
     {
         return crmVisitMapper.deleteCrmVisitById(id);
+    }
+
+    private void fillResponsibleUserId(CrmVisit crmVisit)
+    {
+        if (crmVisit == null || crmVisit.getResponsibleUserId() != null)
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(crmVisit.getResponsible());
+        if (userId != null)
+        {
+            crmVisit.setResponsibleUserId(userId);
+        }
     }
 }

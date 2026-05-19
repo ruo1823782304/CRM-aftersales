@@ -171,7 +171,22 @@ public interface SysUserMapper
     public List<Long> selectUserIdsByDeptIds(@Param("deptIds") List<Long> deptIds);
 
     /**
+     * 根据用户ID列表查询有效用户姓名（nick_name）
+     */
+    public List<String> selectNickNamesByUserIds(@Param("userIds") List<Long> userIds);
+
+    /**
      * 根据昵称查找用户（用于导入时反查 user_id）
      */
     public SysUser selectUserByNickName(String nickName);
+
+    /**
+     * 查询所有有效用户的 [userId, nickName] 列表
+     */
+    public List<java.util.Map<String, Object>> selectAllActiveUserBriefs();
+
+    /**
+     * 根据用户ID列表查询 [userId, nickName] 列表
+     */
+    public List<java.util.Map<String, Object>> selectUserBriefsByUserIds(@Param("userIds") List<Long> userIds);
 }

@@ -13,6 +13,8 @@ export interface ScopeInfo {
   canConclude: boolean;
   canImportAnnualTask: boolean;
   canSystemSettings: boolean;
+  canViewUserSettings: boolean;
+  canViewUserRoleSettings: boolean;
   deptId: number | null;
   scopeOptions: ScopeOption[];
   defaultScope: string;
@@ -20,3 +22,11 @@ export interface ScopeInfo {
 
 export const getScopeInfo = () =>
   request.get<any, ScopeInfo>('/crm/scope/info');
+
+export interface ManagerOption {
+  userId: number;
+  nickName: string;
+}
+
+export const getVisibleManagers = () =>
+  request.get<any, ManagerOption[]>('/crm/scope/managers');

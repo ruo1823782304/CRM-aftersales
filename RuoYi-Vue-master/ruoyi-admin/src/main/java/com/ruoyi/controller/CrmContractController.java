@@ -121,10 +121,9 @@ public class CrmContractController extends BaseController
         XSSFDataValidationHelper dvHelper = new XSSFDataValidationHelper(sheet);
         int maxRows = 1000;
 
-        addDropdown(sheet, dvHelper, new String[]{"已超期", "2周", "4周", "6周", "60天内", "90天内", "大于90天", "无需关注"}, 1, maxRows, 0, 0);
+        addDropdown(sheet, dvHelper, new String[]{"已超期", "2周", "4周", "6周", "60天内", "90天内", "大于90天"}, 1, maxRows, 0, 0);
         addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 4, 4);
         addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 11, 14);
-        addDropdown(sheet, dvHelper, new String[]{"方案沟通中", "报价已提交", "合同审批中", "已通过标签", "待签约"}, 1, maxRows, 15, 15);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Form, Input, Button, Card, Typography, message } from 'antd';
-import { UserOutlined, LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { UserOutlined, LockOutlined } from '@ant-design/icons';
 import { login } from '../../api/auth';
 
 const { Title, Text } = Typography;
@@ -71,26 +71,22 @@ const Login: React.FC = () => {
         styles={{ body: { padding: '48px 36px 36px' } }}
       >
         <div style={{ textAlign: 'center', marginBottom: 36 }}>
-          <div
+          <img
+            src="/logo.png"
+            alt="logo"
             style={{
-              width: 64,
-              height: 64,
-              borderRadius: 16,
-              background: 'linear-gradient(135deg, #1890FF 0%, #096DD9 100%)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              width: 72,
+              height: 72,
               marginBottom: 16,
               boxShadow: '0 4px 12px rgba(24, 144, 255, 0.4)',
+              borderRadius: 16,
             }}
-          >
-            <SafetyCertificateOutlined style={{ fontSize: 32, color: '#fff' }} />
-          </div>
+          />
           <Title level={3} style={{ marginBottom: 4, color: '#001529', fontWeight: 600 }}>
-            企业售后服务管理系统
+            客户服务管理系统
           </Title>
           <Text type="secondary" style={{ fontSize: 13 }}>
-            Enterprise After-sales Service Management
+            Customer Service Management System
           </Text>
         </div>
 
@@ -131,7 +127,7 @@ const Login: React.FC = () => {
 
         <div style={{ textAlign: 'center', marginTop: 8 }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            © 2026 企业售后服务管理系统
+            © 2026 客户服务管理系统
           </Text>
         </div>
       </Card>

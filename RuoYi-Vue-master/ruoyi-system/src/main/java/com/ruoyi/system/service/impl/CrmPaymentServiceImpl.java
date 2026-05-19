@@ -14,6 +14,7 @@ import com.ruoyi.system.domain.CrmPayment;
 import com.ruoyi.system.service.ICrmPaymentService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 回款管理Service业务层处理
@@ -21,6 +22,9 @@ import com.ruoyi.common.utils.SecurityUtils;
 @Service
 public class CrmPaymentServiceImpl implements ICrmPaymentService
 {
+    private static final String FOCUS_INACTIVE = "未激活";
+    private static final String FOCUS_COMPLETED = "已完成";
+
     @Autowired
     private CrmPaymentMapper crmPaymentMapper;
 
@@ -29,13 +33,14 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
 
     /**
      * 根据应回款时间计算关注标识（与开票完全一致）。
-     *   <0  → 已超期 | <14 → 2周 | <28 → 4周 | <42 → 6周 | >=42 → 6周以上
+     *   >90 → 未激活 | <0 → 已超期 | <14 → 2周 | <28 → 4周 | <42 → 6周 | 其他 → 6周以上
      */
     public static String calcFocus(Date paymentDueDate)
     {
         if (paymentDueDate == null) return null;
         LocalDate due = paymentDueDate.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
         long days = ChronoUnit.DAYS.between(LocalDate.now(), due);
+        if (days > 90) return FOCUS_INACTIVE;
         if (days < 0)  return "已超期";
         if (days < 14) return "2周";
         if (days < 28) return "4周";
@@ -64,6 +69,7 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     @Override
     public int insertCrmPayment(CrmPayment crmPayment)
     {
+        fillResponsibleUserId(crmPayment);
         crmPayment.setFocus(calcFocus(crmPayment.getPaymentDueDate()));
         crmPayment.setCreateTime(DateUtils.getNowDate());
         int rows = crmPaymentMapper.insertCrmPayment(crmPayment);
@@ -74,7 +80,13 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     @Override
     public int updateCrmPayment(CrmPayment crmPayment)
     {
-        crmPayment.setFocus(calcFocus(crmPayment.getPaymentDueDate()));
+        fillResponsibleUserId(crmPayment);
+        CrmPayment existing = crmPayment.getId() != null ? crmPaymentMapper.selectCrmPaymentById(crmPayment.getId()) : null;
+        if (existing != null && FOCUS_COMPLETED.equals(existing.getFocus())) {
+            crmPayment.setFocus(FOCUS_COMPLETED);
+        } else {
+            crmPayment.setFocus(calcFocus(crmPayment.getPaymentDueDate()));
+        }
         crmPayment.setUpdateTime(DateUtils.getNowDate());
         int rows = crmPaymentMapper.updateCrmPayment(crmPayment);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "payment", rows); } catch (Exception ignored) {}
@@ -115,6 +127,9 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
         CrmPayment query = new CrmPayment();
         List<CrmPayment> all = crmPaymentMapper.selectCrmPaymentList(query);
         for (CrmPayment p : all) {
+            if (FOCUS_COMPLETED.equals(p.getFocus())) {
+                continue;
+            }
             String newFocus = calcFocus(p.getPaymentDueDate());
             if (newFocus != null && !newFocus.equals(p.getFocus())) {
                 CrmPayment upd = new CrmPayment();
@@ -131,5 +146,18 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     public void refreshFocusDaily()
     {
         refreshFocusAll();
+    }
+
+    private void fillResponsibleUserId(CrmPayment crmPayment)
+    {
+        if (crmPayment == null || crmPayment.getResponsibleUserId() != null)
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(crmPayment.getResponsible());
+        if (userId != null)
+        {
+            crmPayment.setResponsibleUserId(userId);
+        }
     }
 }

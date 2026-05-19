@@ -52,8 +52,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="customerGrade != null and customerGrade != ''"> and s.customer_grade = #{customerGrade}</if>
             <if test="serviceYear != null"> and s.service_year = #{serviceYear}</if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and s.responsible_user_id in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    s.responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            s.responsible_user_id is null
+                            and s.responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
         </where>
         order by s.create_time desc

@@ -35,6 +35,13 @@ public class CrmCustomerServiceDone extends BaseEntity
     @Excel(name = "客户对接人", sort = 6)
     private String contact;
 
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    @Excel(name = "回访邮件反馈时间", sort = 7, width = 30, dateFormat = "yyyy-MM-dd")
+    private Date visitEmailFeedbackTime;
+
+    @Excel(name = "遗留事项", sort = 8)
+    private String remainingIssues;
+
     // ===================== getters / setters =====================
 
     public Long getId() { return id; }
@@ -59,4 +66,10 @@ public class CrmCustomerServiceDone extends BaseEntity
 
     public String getContact() { return contact; }
     public void setContact(String contact) { this.contact = contact; }
+
+    public Date getVisitEmailFeedbackTime() { return visitEmailFeedbackTime; }
+    public void setVisitEmailFeedbackTime(Date visitEmailFeedbackTime) { this.visitEmailFeedbackTime = visitEmailFeedbackTime; }
+
+    public String getRemainingIssues() { return remainingIssues; }
+    public void setRemainingIssues(String remainingIssues) { this.remainingIssues = remainingIssues; }
 }

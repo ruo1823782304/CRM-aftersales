@@ -9,6 +9,7 @@ import com.ruoyi.system.domain.CrmPatch;
 import com.ruoyi.system.service.ICrmPatchService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 补丁管理Service业务层处理
@@ -43,6 +44,7 @@ public class CrmPatchServiceImpl implements ICrmPatchService
     @Override
     public int insertCrmPatch(CrmPatch crmPatch)
     {
+        fillResponsibleUserId(crmPatch);
         crmPatch.setCreateTime(DateUtils.getNowDate());
         int rows = crmPatchMapper.insertCrmPatch(crmPatch);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "patch", rows); } catch (Exception ignored) {}
@@ -52,6 +54,7 @@ public class CrmPatchServiceImpl implements ICrmPatchService
     @Override
     public int updateCrmPatch(CrmPatch crmPatch)
     {
+        fillResponsibleUserId(crmPatch);
         crmPatch.setUpdateTime(DateUtils.getNowDate());
         int rows = crmPatchMapper.updateCrmPatch(crmPatch);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "patch", rows); } catch (Exception ignored) {}
@@ -73,6 +76,7 @@ public class CrmPatchServiceImpl implements ICrmPatchService
     @Override
     public int upsertCrmPatch(CrmPatch crmPatch)
     {
+        fillResponsibleUserId(crmPatch);
         CrmPatch existing = crmPatchMapper.selectByCustomerAndProduct(
                 crmPatch.getCustomerName(), crmPatch.getProductModule(), crmPatch.getPatchVersion());
         if (existing != null) {
@@ -82,6 +86,19 @@ public class CrmPatchServiceImpl implements ICrmPatchService
         } else {
             crmPatch.setCreateTime(DateUtils.getNowDate());
             return crmPatchMapper.insertCrmPatch(crmPatch);
+        }
+    }
+
+    private void fillResponsibleUserId(CrmPatch crmPatch)
+    {
+        if (crmPatch == null || crmPatch.getServiceManagerUserId() != null)
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(crmPatch.getServiceManager());
+        if (userId != null)
+        {
+            crmPatch.setServiceManagerUserId(userId);
         }
     }
 }

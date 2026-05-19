@@ -31,6 +31,12 @@ export const getSheetColumns = (sheetType: string) =>
 export const consolidateCompleted = () =>
   request.post<any, { data: any }>('/crm/completed/consolidate');
 
+export type CompletedSyncType = 'contract' | 'invoice' | 'payment';
+
+/** 同步已完成数据到主表完成态（新签/开票/回款，全量回写） */
+export const syncCompleted = (type: CompletedSyncType) =>
+  request.post<any, { data: any }>('/crm/completed/sync', { type });
+
 /** 导出为Excel */
 export const exportCompleted = (uploadId: number) =>
   request.get('/crm/completed/export', { params: { uploadId }, responseType: 'blob' });

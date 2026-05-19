@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import com.ruoyi.system.mapper.CrmOtherServiceMapper;
 import com.ruoyi.system.domain.CrmOtherService;
 import com.ruoyi.system.service.ICrmOtherServiceService;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 其他服务Service业务层处理
@@ -53,6 +54,7 @@ public class CrmOtherServiceServiceImpl implements ICrmOtherServiceService
     @Override
     public int insertCrmOtherService(CrmOtherService crmOtherService)
     {
+        fillResponsibleUserId(crmOtherService);
         crmOtherService.setCreateTime(DateUtils.getNowDate());
         return crmOtherServiceMapper.insertCrmOtherService(crmOtherService);
     }
@@ -66,6 +68,7 @@ public class CrmOtherServiceServiceImpl implements ICrmOtherServiceService
     @Override
     public int updateCrmOtherService(CrmOtherService crmOtherService)
     {
+        fillResponsibleUserId(crmOtherService);
         crmOtherService.setUpdateTime(DateUtils.getNowDate());
         return crmOtherServiceMapper.updateCrmOtherService(crmOtherService);
     }
@@ -92,5 +95,18 @@ public class CrmOtherServiceServiceImpl implements ICrmOtherServiceService
     public int deleteCrmOtherServiceById(Long id)
     {
         return crmOtherServiceMapper.deleteCrmOtherServiceById(id);
+    }
+
+    private void fillResponsibleUserId(CrmOtherService crmOtherService)
+    {
+        if (crmOtherService == null || crmOtherService.getResponsibleUserId() != null)
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(crmOtherService.getResponsible());
+        if (userId != null)
+        {
+            crmOtherService.setResponsibleUserId(userId);
+        }
     }
 }

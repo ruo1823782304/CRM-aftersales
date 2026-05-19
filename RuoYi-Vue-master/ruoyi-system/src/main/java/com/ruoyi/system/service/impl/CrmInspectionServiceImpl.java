@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import com.ruoyi.system.mapper.CrmInspectionMapper;
 import com.ruoyi.system.domain.CrmInspection;
 import com.ruoyi.system.service.ICrmInspectionService;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 走访巡检Service业务层处理
@@ -53,6 +54,7 @@ public class CrmInspectionServiceImpl implements ICrmInspectionService
     @Override
     public int insertCrmInspection(CrmInspection crmInspection)
     {
+        fillResponsibleUserId(crmInspection);
         crmInspection.setCreateTime(DateUtils.getNowDate());
         return crmInspectionMapper.insertCrmInspection(crmInspection);
     }
@@ -66,6 +68,7 @@ public class CrmInspectionServiceImpl implements ICrmInspectionService
     @Override
     public int updateCrmInspection(CrmInspection crmInspection)
     {
+        fillResponsibleUserId(crmInspection);
         crmInspection.setUpdateTime(DateUtils.getNowDate());
         return crmInspectionMapper.updateCrmInspection(crmInspection);
     }
@@ -92,5 +95,18 @@ public class CrmInspectionServiceImpl implements ICrmInspectionService
     public int deleteCrmInspectionById(Long id)
     {
         return crmInspectionMapper.deleteCrmInspectionById(id);
+    }
+
+    private void fillResponsibleUserId(CrmInspection crmInspection)
+    {
+        if (crmInspection == null || crmInspection.getResponsibleUserId() != null)
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(crmInspection.getResponsible());
+        if (userId != null)
+        {
+            crmInspection.setResponsibleUserId(userId);
+        }
     }
 }

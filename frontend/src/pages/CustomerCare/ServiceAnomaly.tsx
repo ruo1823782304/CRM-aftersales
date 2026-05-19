@@ -1,17 +1,29 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { App, Card, Form, Input, Select, Button, Tag, Space, Modal, Tooltip } from 'antd';
-import { SearchOutlined, CheckOutlined, EditOutlined, StopOutlined, SendOutlined, ExportOutlined } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { App, Input as AntInput, Select as AntSelect, Button as AntButton, Tag, Modal, Tooltip } from '../../components/SemiAntCompat';
+import { IconSearch, IconStop, IconSend, IconExport } from '@douyinfe/semi-icons';
+import { Button, Input, Select } from '@douyinfe/semi-ui';
+import type { ColumnsType } from '../../components/SemiAntCompat';
 import {
   listServiceAnomalies, submitProgress, submitNote,
   concludeAnomaly, dispatchAnomaly, generateAnomalies, exportServiceAnomalies,
 } from '../../api/customerServiceAnomaly';
+import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import { usePermission } from '../../contexts/PermissionContext';
 import { useHighlightRow } from '../../hooks/useHighlightRow';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
+import {
+  normalizeSemiValue,
+  SemiDataPage,
+  SemiFilterGrid,
+  SemiFilterItem,
+  SemiStickyFilter,
+  SemiTableCard,
+  SemiToolbar,
+} from '../../components/SemiDataPage';
+import { renderCompletionCountTag } from './completionTag';
 
-const { TextArea } = Input;
+const { TextArea } = AntInput;
 
 const SERVICE_TYPES = ['回访', '巡检', '问题追踪记录表', '服务报告'];
 
@@ -42,20 +54,44 @@ const statusTagMap: Record<string, { color: string; text: string }> = {
   '已提交': { color: 'processing', text: '已提交' },
 };
 
+type ServiceAnomalyFilterState = {
+  customerName: string;
+  serviceType?: string;
+  anomalyCategory?: string;
+  manager?: string;
+};
+
+const initialFilters: ServiceAnomalyFilterState = {
+  customerName: '',
+  serviceType: undefined,
+  anomalyCategory: undefined,
+  manager: undefined,
+};
+
 export default function ServiceAnomaly() {
   const { rowClassName: highlightRowClassName } = useHighlightRow();
   const { modal, message } = App.useApp();
-  const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [filters, setFilters] = useState<ServiceAnomalyFilterState>(initialFilters);
+  const [managers, setManagers] = useState<ManagerOption[]>([]);
   const { isLeader } = usePermission();
+
+  useEffect(() => {
+    getVisibleManagers().then((res: any) => {
+      const list = res?.data || res || [];
+      setManagers(Array.isArray(list) ? list : []);
+    }).catch(() => {});
+  }, []);
 
   const [editingProgress, setEditingProgress] = useState<Record<number, string>>({});
   const [editingCategory, setEditingCategory] = useState<Record<number, string>>({});
   const [editingDetail, setEditingDetail] = useState<Record<number, string>>({});
+  const searchCardRef = useRef<HTMLDivElement>(null);
+  const [searchBarH, setSearchBarH] = useState(72);
 
   const [noteModalVisible, setNoteModalVisible] = useState(false);
   const [noteModalRecord, setNoteModalRecord] = useState<any>(null);
@@ -64,17 +100,26 @@ export default function ServiceAnomaly() {
   const canProgress = true;
   const canNote = isLeader;
 
+  useEffect(() => {
+    const el = searchCardRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSearchBarH(el.offsetHeight));
+    ro.observe(el);
+    setSearchBarH(el.offsetHeight);
+    return () => ro.disconnect();
+  }, []);
+
   const fetchData = useCallback(async (page?: number, size?: number) => {
     setLoading(true);
     try {
-      const values = form.getFieldsValue();
-      const params = {
-        customerName: values.customerName || undefined,
-        serviceType: values.serviceType || undefined,
-        anomalyCategory: values.anomalyCategory || undefined,
+      const params: Record<string, any> = {
+        customerName: filters.customerName.trim() || undefined,
+        serviceType: filters.serviceType,
+        anomalyCategory: filters.anomalyCategory,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
+      if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
       const res = await listServiceAnomalies(params);
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
@@ -92,7 +137,7 @@ export default function ServiceAnomaly() {
     } finally {
       setLoading(false);
     }
-  }, [form, pageNum, pageSize]);
+  }, [filters, pageNum, pageSize]);
 
   useEffect(() => { fetchData(); }, [pageNum, pageSize]);
 
@@ -118,13 +163,12 @@ export default function ServiceAnomaly() {
   };
 
   const handleExport = async () => {
-    const values = form.getFieldsValue();
-    const params = {
-      customerName: values.customerName || undefined,
-      responsible: values.responsible || undefined,
-      serviceType: values.serviceType || undefined,
-      anomalyCategory: values.anomalyCategory || undefined,
+    const params: Record<string, any> = {
+      customerName: filters.customerName.trim() || undefined,
+      serviceType: filters.serviceType,
+      anomalyCategory: filters.anomalyCategory,
     };
+    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
     const blob = await exportServiceAnomalies(params);
     triggerDownload(blob as unknown as Blob, '客户服务异常数据.xlsx');
   };
@@ -177,10 +221,10 @@ export default function ServiceAnomaly() {
           return v ? <Tag color={levelColorMap[v] || 'default'}>{v}</Tag> : '-';
         }
         return (
-          <Select size="small" style={{ width: 90 }} value={editingCategory[record.id] || undefined}
+          <AntSelect size="small" style={{ width: 90 }} value={editingCategory[record.id] || undefined}
             placeholder="选择" onChange={v => handleCategoryChange(record.id, v)}>
-            {ANOMALY_CATEGORIES.map(c => <Select.Option key={c} value={c}>{c}</Select.Option>)}
-          </Select>
+            {ANOMALY_CATEGORIES.map(c => <AntSelect.Option key={c} value={c}>{c}</AntSelect.Option>)}
+          </AntSelect>
         );
       },
     },
@@ -193,11 +237,11 @@ export default function ServiceAnomaly() {
         const category = editingCategory[record.id];
         const options = category ? getDetailOptions(record.serviceType, category) : [];
         return (
-          <Select size="small" style={{ width: 200 }} value={editingDetail[record.id] || undefined}
+          <AntSelect size="small" style={{ width: 200 }} value={editingDetail[record.id] || undefined}
             placeholder={category ? '选择明细' : '请先选类别'} disabled={!category}
             onChange={v => setEditingDetail(prev => ({ ...prev, [record.id]: v }))}>
-            {options.map(o => <Select.Option key={o} value={o}>{o}</Select.Option>)}
-          </Select>
+            {options.map(o => <AntSelect.Option key={o} value={o}>{o}</AntSelect.Option>)}
+          </AntSelect>
         );
       },
     },
@@ -208,7 +252,7 @@ export default function ServiceAnomaly() {
     { title: '已完成次数', dataIndex: 'doneCount', width: 100, align: 'center',
       render: (v: number, r: any) => {
         if (r.frequency == null) return '-';
-        return <Tag color={v >= r.frequency ? 'green' : 'red'}>{v ?? 0}</Tag>;
+        return renderCompletionCountTag(r.frequency, v);
       },
     },
     {
@@ -251,14 +295,14 @@ export default function ServiceAnomaly() {
     {
       title: '操作', width: 120, fixed: 'right',
       render: (_: any, record: any) => (
-        <Space size="small">
+        <div className="semi-contract-row-actions">
           {canProgress && record.status === '待提交' && (
-            <Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSubmitProgress(record)}>提交</Button>
+            <Button theme="borderless" size="small" type="primary" onClick={() => handleSubmitProgress(record)}>提交</Button>
           )}
           {canNote && record.status === '已提交' && (
-            <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleOpenNote(record)}>处理</Button>
+            <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>处理</Button>
           )}
-        </Space>
+        </div>
       ),
     },
   ];
@@ -271,40 +315,69 @@ export default function ServiceAnomaly() {
   } = useColumnFreeze<any>('crm_customer_care_anomaly_freeze_columns', columns);
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Card>
-        <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <Form.Item name="customerName" label="客户名称">
-            <Input placeholder="请输入客户名称" allowClear style={{ width: 180 }} />
-          </Form.Item>
-          <Form.Item name="serviceType" label="服务类型">
-            <Select placeholder="全部" allowClear style={{ width: 150 }}>
-              {SERVICE_TYPES.map(t => <Select.Option key={t} value={t}>{t}</Select.Option>)}
-            </Select>
-          </Form.Item>
-          <Form.Item name="anomalyCategory" label="异常类别">
-            <Select placeholder="全部" allowClear style={{ width: 100 }}>
-              {ANOMALY_CATEGORIES.map(c => <Select.Option key={c} value={c}>{c}</Select.Option>)}
-            </Select>
-          </Form.Item>
-          <Form.Item>
-            <Space wrap>
-              <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-              <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
-              <Button onClick={handleGenerate} loading={loading}>生成异常</Button>
-              <ColumnFreezeControl
-                options={freezeOptions}
-                value={draftFrozenColumnKeys}
-                appliedCount={frozenColumnKeys.length}
-                onChange={setDraftFrozenColumnKeys}
-                onConfirm={confirmFrozenColumns}
-              />
-            </Space>
-          </Form.Item>
-        </Form>
-      </Card>
-      <Card>
+    <SemiDataPage>
+      <SemiStickyFilter ref={searchCardRef}>
+        <SemiFilterGrid>
+          <SemiFilterItem label="客户名称">
+            <Input
+              placeholder="请输入客户名称"
+              showClear
+              value={filters.customerName}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="服务类型">
+            <Select
+              placeholder="全部"
+              showClear
+              value={filters.serviceType}
+              onChange={(value) => setFilters((prev) => ({ ...prev, serviceType: normalizeSemiValue(value) }))}
+              optionList={SERVICE_TYPES.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="异常类别">
+            <Select
+              placeholder="全部"
+              showClear
+              value={filters.anomalyCategory}
+              onChange={(value) => setFilters((prev) => ({ ...prev, anomalyCategory: normalizeSemiValue(value) }))}
+              optionList={ANOMALY_CATEGORIES.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="客户经理">
+            <Select
+              placeholder="全部"
+              showClear
+              filter
+              value={filters.manager}
+              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
+              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
+            />
+          </SemiFilterItem>
+        </SemiFilterGrid>
+        <SemiToolbar
+          actions={
+            <>
+              <Button theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</Button>
+              <Button theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</Button>
+              <Button theme="light" type="secondary" loading={loading} onClick={handleGenerate}>生成异常</Button>
+            </>
+          }
+          freeze={
+            <ColumnFreezeControl
+              options={freezeOptions}
+              value={draftFrozenColumnKeys}
+              appliedCount={frozenColumnKeys.length}
+              onChange={setDraftFrozenColumnKeys}
+              onConfirm={confirmFrozenColumns}
+            />
+          }
+        />
+      </SemiStickyFilter>
+
+      <SemiTableCard>
         <FreezableTable<any>
+          sticky={{ offsetHeader: searchBarH + 6 }}
           columns={columns}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}
@@ -313,7 +386,8 @@ export default function ServiceAnomaly() {
           loading={loading}
           rowClassName={highlightRowClassName}
           scrollX={1800}
-          topOffset={0}
+          topOffset={searchBarH}
+          compactBottomArea
           pagination={{
             current: pageNum, pageSize, total, showSizeChanger: true,
             pageSizeOptions: ['20', '50', '100'],
@@ -321,16 +395,16 @@ export default function ServiceAnomaly() {
             onChange: (p, s) => { setPageNum(p); setPageSize(s); },
           }}
         />
-      </Card>
+      </SemiTableCard>
 
       <Modal
         title="领导处理"
         open={noteModalVisible}
         onCancel={() => setNoteModalVisible(false)}
         footer={[
-          <Button key="cancel" onClick={() => setNoteModalVisible(false)}>取消</Button>,
-          <Button key="dispatch" icon={<SendOutlined />} onClick={handleNoteAndDispatch}>批注并下发</Button>,
-          <Button key="conclude" type="primary" danger icon={<StopOutlined />} onClick={handleNoteAndConclude}>批注并办结</Button>,
+          <AntButton key="cancel" onClick={() => setNoteModalVisible(false)}>取消</AntButton>,
+          <AntButton key="dispatch" icon={<IconSend />} onClick={handleNoteAndDispatch}>批注并下发</AntButton>,
+          <AntButton key="conclude" type="primary" danger icon={<IconStop />} onClick={handleNoteAndConclude}>批注并办结</AntButton>,
         ]}
         destroyOnClose width={640}
       >
@@ -359,6 +433,6 @@ export default function ServiceAnomaly() {
             placeholder="请输入批注内容（最多2000字）" />
         </div>
       </Modal>
-    </Space>
+    </SemiDataPage>
   );
 }

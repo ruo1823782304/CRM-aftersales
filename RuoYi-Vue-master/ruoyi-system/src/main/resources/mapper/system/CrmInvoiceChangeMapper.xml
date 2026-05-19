@@ -45,8 +45,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="responsible != null and responsible != ''"> and i.responsible like concat('%', #{responsible}, '%')</if>
             <if test="status != null and status != ''"> and c.status = #{status}</if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and i.responsible_user_id in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    i.responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            i.responsible_user_id is null
+                            and i.responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
         </where>
         order by c.create_time desc
@@ -89,5 +98,66 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         delete from crm_invoice_change
         where invoice_id not in (select id from crm_invoice)
     </delete>
+
+    <!-- 首页变更统计：按状态分组计数（含已办结） -->
+    <select id="selectChangeStatusCount" parameterType="com.ruoyi.system.domain.CrmInvoiceChange" resultType="map">
+        select
+            case
+                when c.status = '待提交' then '待处理'
+                when c.status = '已提交' then '处理中'
+                else c.status
+            end as status,
+            count(*) as cnt
+        from crm_invoice_change c
+        left join crm_invoice i on c.invoice_id = i.id
+        <where>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and (
+                    i.responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            i.responsible_user_id is null
+                            and i.responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
+            </if>
+        </where>
+        group by
+            case
+                when c.status = '待提交' then '待处理'
+                when c.status = '已提交' then '处理中'
+                else c.status
+            end
+    </select>
+
+    <!-- 首页变更统计：按月分组计数（近 6 个月） -->
+    <select id="selectChangeMonthlyCount" parameterType="com.ruoyi.system.domain.CrmInvoiceChange" resultType="map">
+        select
+            date_format(c.create_time, '%Y-%m') as month,
+            count(*) as cnt
+        from crm_invoice_change c
+        left join crm_invoice i on c.invoice_id = i.id
+        <where>
+            c.create_time &gt;= date_sub(date_format(now(), '%Y-%m-01'), interval 5 month)
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and (
+                    i.responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            i.responsible_user_id is null
+                            and i.responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
+            </if>
+        </where>
+        group by date_format(c.create_time, '%Y-%m')
+        order by month asc
+    </select>
 
 </mapper>

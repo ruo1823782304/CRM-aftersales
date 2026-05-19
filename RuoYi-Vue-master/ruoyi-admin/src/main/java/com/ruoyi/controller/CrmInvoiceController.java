@@ -51,6 +51,7 @@ public class CrmInvoiceController extends BaseController
     public TableDataInfo list(CrmInvoice crmInvoice)
     {
         CrmDataScopeUtils.setResponsibleScope(crmInvoice);
+        applyDefaultFocusFilter(crmInvoice);
         startPage();
         List<CrmInvoice> list = crmInvoiceService.selectCrmInvoiceList(crmInvoice);
         return getDataTable(list);
@@ -64,6 +65,7 @@ public class CrmInvoiceController extends BaseController
                        @RequestParam(required = false) String ids)
     {
         CrmDataScopeUtils.setResponsibleScope(crmInvoice);
+        applyDefaultFocusFilter(crmInvoice);
         List<CrmInvoice> list;
         if (ids != null && !ids.isEmpty()) {
             Long[] idArr = Arrays.stream(ids.split(","))
@@ -98,12 +100,14 @@ public class CrmInvoiceController extends BaseController
         String[] headers = {
             "款项类型", "是否需要变更", "预计变更时间", "变更原因", "本次变更次数",
             "累积变更时间", "关注标识", "应开票时间", "客户名称", "合同编号",
-            "合同名称", "合同金额", "回款笔次", "支付条件", "应付金额", "开票责任人"
+            "合同名称", "第一次应开票时间", "合同金额", "回款笔次", "支付条件",
+            "应付金额", "开票责任人"
         };
         int[] colWidths = {
             3000, 3500, 4000, 6000, 3500,
             4000, 3000, 4000, 4000, 4000,
-            5000, 4000, 3000, 5000, 4000, 3500
+            5000, 4500, 4000, 3000, 5000,
+            4000, 3500
         };
 
         Row headerRow = sheet.createRow(0);
@@ -123,7 +127,7 @@ public class CrmInvoiceController extends BaseController
         // 是否需要变更 (col 1)
         addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 1, 1);
         // 关注标识 (col 6)
-        addDropdown(sheet, dvHelper, new String[]{"已超期", "2周", "4周", "6周", "6周以上"}, 1, maxRows, 6, 6);
+        addDropdown(sheet, dvHelper, new String[]{"未激活", "已超期", "2周", "4周", "6周", "6周以上", "已完成"}, 1, maxRows, 6, 6);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
@@ -156,7 +160,8 @@ public class CrmInvoiceController extends BaseController
         String[] requiredHeaders = {
             "款项类型", "是否需要变更", "预计变更时间", "变更原因", "本次变更次数",
             "累积变更时间", "关注标识", "应开票时间", "客户名称", "合同编号",
-            "合同名称", "合同金额", "回款笔次", "支付条件", "应付金额", "开票责任人"
+            "合同名称", "第一次应开票时间", "合同金额", "回款笔次", "支付条件",
+            "应付金额", "开票责任人"
         };
         for (String rh : requiredHeaders) {
             if (!hMap.containsKey(rh)) {
@@ -190,6 +195,7 @@ public class CrmInvoiceController extends BaseController
                 inv.setInvoiceDueDate(getDateByHeaders(row, hMap, "应开票时间"));
                 inv.setContractNo(getByHeaders(row, hMap, "合同编号"));
                 inv.setContractName(getByHeaders(row, hMap, "合同名称"));
+                inv.setFirstInvoiceTime(getDateByHeaders(row, hMap, "第一次应开票时间"));
                 inv.setContractAmount(getDecimalByHeaders(row, hMap, "合同金额"));
                 inv.setPaymentRound(getByHeaders(row, hMap, "回款笔次"));
                 inv.setPaymentCondition(getByHeaders(row, hMap, "支付条件"));
@@ -257,6 +263,13 @@ public class CrmInvoiceController extends BaseController
     {
         crmInvoiceService.refreshFocusAll();
         return success("发票关注标识已刷新");
+    }
+
+    private void applyDefaultFocusFilter(CrmInvoice crmInvoice)
+    {
+        if (crmInvoice.getFocus() == null || crmInvoice.getFocus().trim().isEmpty()) {
+            crmInvoice.getParams().put("hideInactiveCompleted", true);
+        }
     }
 
     // ===================== Excel 辅助方法 =====================

@@ -1,48 +1,34 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, DatePicker } from 'antd';
-import { SearchOutlined, ExportOutlined, ImportOutlined, DownloadOutlined, DeleteOutlined } from '@ant-design/icons';
-import DataScopeSelect from '../../components/DataScopeSelect';
-import type { ColumnsType } from 'antd/es/table';
+import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, DatePicker } from '../../components/SemiAntCompat';
+import { IconSearch, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
+import { Button as SemiButton, DatePicker as SemiDatePicker, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
+import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
-import { Resizable } from 'react-resizable';
-import 'react-resizable/css/styles.css';
 import {
   listPatches, updatePatch, exportPatches,
   downloadPatchTemplate, importPatches, deletePatches,
 } from '../../api/patch';
 import { getProductModes } from '../../api/contract';
+import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
+import {
+  normalizeSemiValue,
+  SemiDataPage,
+  SemiFilterGrid,
+  SemiFilterItem,
+  SemiStickyFilter,
+  SemiTableCard,
+  SemiToolbar,
+} from '../../components/SemiDataPage';
 
 type PatchRecord = any;
 
 const versions = ['UPRR', 'UPS', 'NUPS', 'SUPS', 'SUPRR', '其他'];
 
 const yesNoColor: Record<string, string> = { '是': 'green', '否': 'red' };
-
-const ResizableTitle = (props: any) => {
-  const { onResize, width, ...restProps } = props;
-  if (!width) return <th {...restProps} />;
-  return (
-    <Resizable
-      width={width}
-      height={0}
-      handle={
-        <span
-          className="react-resizable-handle"
-          onClick={(e) => e.stopPropagation()}
-          style={{ position: 'absolute', right: -4, bottom: 0, zIndex: 1, width: 8, height: '100%', cursor: 'col-resize' }}
-        />
-      }
-      onResize={onResize}
-      draggableOpts={{ enableUserSelectHack: false }}
-    >
-      <th {...restProps} style={{ ...restProps.style, position: 'relative' }} />
-    </Resizable>
-  );
-};
 
 const defaultWidths: Record<string, number> = {
   serviceManager: 100,
@@ -51,17 +37,34 @@ const defaultWidths: Record<string, number> = {
   version: 90,
   patchVersion: 130,
   opsPatchVersion: 140,
+  patchNotifyTime: 160,
   patchPushTime: 160,
   receiver: 80,
   receiverConfirmed: 130,
   suggestUpdateTime: 120,
   customerUpdateTime: 120,
   updated: 100,
+  remark: 220,
+};
+
+type PatchFilterState = {
+  customerName: string;
+  productModule?: string;
+  manager?: string;
+  updated?: string;
+  timeRange?: any[];
+};
+
+const initialFilters: PatchFilterState = {
+  customerName: '',
+  productModule: undefined,
+  manager: undefined,
+  updated: undefined,
+  timeRange: undefined,
 };
 
 export default function PatchList() {
   const { modal, message } = App.useApp();
-  const [form] = Form.useForm();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<PatchRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -71,8 +74,17 @@ export default function PatchList() {
   const [modalOpen, setModalOpen] = useState(false);
   const [currentRecord, setCurrentRecord] = useState<PatchRecord | null>(null);
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
+  const [filters, setFilters] = useState<PatchFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [productModes, setProductModes] = useState<string[]>([]);
+  const [managers, setManagers] = useState<ManagerOption[]>([]);
+
+  useEffect(() => {
+    getVisibleManagers().then((res: any) => {
+      const list = res?.data || res || [];
+      setManagers(Array.isArray(list) ? list : []);
+    }).catch(() => {});
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
@@ -146,14 +158,14 @@ export default function PatchList() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSearch = () => {
-    const v = form.getFieldsValue();
     const params: Record<string, any> = {};
-    if (v.customerName) params.customerName = v.customerName;
-    if (v.productModule) params.productModule = v.productModule;
-    if (v.updated) params.updated = v.updated;
-    if (v.timeRange && v.timeRange.length === 2) {
-      params.beginPatchPushTime = v.timeRange[0].format('YYYY-MM-DD 00:00:00');
-      params.endPatchPushTime = v.timeRange[1].format('YYYY-MM-DD 23:59:59');
+    if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
+    if (filters.productModule) params.productModule = filters.productModule;
+    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+    if (filters.updated) params.updated = filters.updated;
+    if (filters.timeRange && filters.timeRange.length === 2) {
+      params.beginPatchPushTime = dayjs(filters.timeRange[0]).format('YYYY-MM-DD 00:00:00');
+      params.endPatchPushTime = dayjs(filters.timeRange[1]).format('YYYY-MM-DD 23:59:59');
     }
     setPageNum(1);
     setSearchParams(params);
@@ -218,6 +230,7 @@ export default function PatchList() {
     setCurrentRecord(record);
     modalForm.setFieldsValue({
       ...record,
+      patchNotifyTime: record.patchNotifyTime ? dayjs(record.patchNotifyTime) : null,
       patchPushTime: record.patchPushTime ? dayjs(record.patchPushTime) : null,
       suggestUpdateTime: record.suggestUpdateTime ? dayjs(record.suggestUpdateTime) : null,
       customerUpdateTime: record.customerUpdateTime ? dayjs(record.customerUpdateTime) : null,
@@ -236,6 +249,7 @@ export default function PatchList() {
     const data = {
       ...currentRecord,
       ...values,
+      patchNotifyTime: values.patchNotifyTime ? dayjs(values.patchNotifyTime).format('YYYY-MM-DD HH:mm:ss') : null,
       patchPushTime: values.patchPushTime ? dayjs(values.patchPushTime).format('YYYY-MM-DD HH:mm:ss') : null,
       suggestUpdateTime: values.suggestUpdateTime ? dayjs(values.suggestUpdateTime).format('YYYY-MM-DD') : null,
       customerUpdateTime: values.customerUpdateTime ? dayjs(values.customerUpdateTime).format('YYYY-MM-DD') : null,
@@ -250,6 +264,7 @@ export default function PatchList() {
     { title: '版本', dataIndex: 'version', width: 90 },
     { title: '补丁版本编号', dataIndex: 'patchVersion', width: 130 },
     { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 140 },
+    { title: '补丁通知时间', dataIndex: 'patchNotifyTime', width: 160 },
     { title: '补丁推送时间', dataIndex: 'patchPushTime', width: 160 },
     { title: '接收人', dataIndex: 'receiver', width: 80 },
     {
@@ -263,9 +278,15 @@ export default function PatchList() {
       render: (v: string) => <Tag color={yesNoColor[v] || 'default'}>{v || '-'}</Tag>,
     },
     {
+      title: '备注', dataIndex: 'remark', width: 220, ellipsis: true,
+      render: (v: string) => v || '-',
+    },
+    {
       title: '操作', width: 80, fixed: 'right',
       render: (_: any, record: PatchRecord) => (
-        <Button type="link" size="small" onClick={() => openModal(record)}>编辑</Button>
+        <div className="semi-contract-row-actions">
+          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>编辑</SemiButton>
+        </div>
       ),
     },
   ];
@@ -290,59 +311,81 @@ export default function PatchList() {
   } = useColumnFreeze<PatchRecord>('crm_patch_freeze_columns', resizableCols);
 
   return (
-    <div style={{ width: '100%' }}>
-      <div ref={searchCardRef} style={{ position: 'sticky', top: 0, zIndex: 20, background: '#f5f7fa' }}>
-        <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
-          <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <Form.Item name="customerName" label="客户名称">
-              <Input placeholder="请输入客户名称" allowClear style={{ width: 180 }} />
-            </Form.Item>
-            <Form.Item name="productModule" label="产品模块">
-              <Select placeholder="全部" allowClear showSearch
-                filterOption={(input, option) => (option?.children as unknown as string)?.toLowerCase().includes(input.toLowerCase())}
-                style={{ width: 240 }}>
-                {productModes.map(p => <Select.Option key={p} value={p}>{p}</Select.Option>)}
-              </Select>
-            </Form.Item>
-            <Form.Item name="dataScope" label="数据范围">
-              <DataScopeSelect />
-            </Form.Item>
-            <Form.Item name="updated" label="是否已更新">
-              <Select placeholder="全部" allowClear style={{ width: 120 }}>
-                <Select.Option value="是">是</Select.Option>
-                <Select.Option value="否">否</Select.Option>
-              </Select>
-            </Form.Item>
-            <Form.Item name="timeRange" label="推送时间">
-              <DatePicker.RangePicker style={{ width: 240 }} />
-            </Form.Item>
-            <Form.Item>
-              <Space wrap>
-                <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-                <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
-                <Button icon={<DownloadOutlined />} onClick={handleTemplateExport}>模板下载</Button>
-                <Button icon={<ImportOutlined />} onClick={handleImport}>导入</Button>
-                <Button danger icon={<DeleteOutlined />} onClick={handleDelete} disabled={!selectedRowKeys.length}>
-                  删除
-                </Button>
-                <ColumnFreezeControl
-                  options={freezeOptions}
-                  value={draftFrozenColumnKeys}
-                  appliedCount={frozenColumnKeys.length}
-                  onChange={setDraftFrozenColumnKeys}
-                  onConfirm={confirmFrozenColumns}
-                />
-              </Space>
-            </Form.Item>
-          </Form>
-          <input ref={fileInputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={handleFileChange} />
-        </Card>
-      </div>
-      <Card style={{ borderTop: 'none', borderTopLeftRadius: 0, borderTopRightRadius: 0 }}>
+    <SemiDataPage>
+      <SemiStickyFilter ref={searchCardRef}>
+        <SemiFilterGrid>
+          <SemiFilterItem label="客户名称">
+            <SemiInput
+              placeholder="请输入客户名称"
+              showClear
+              value={filters.customerName}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="产品模块">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              filter
+              value={filters.productModule}
+              onChange={(value) => setFilters((prev) => ({ ...prev, productModule: normalizeSemiValue(value) }))}
+              optionList={productModes.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="客户经理">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              filter
+              value={filters.manager}
+              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
+              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="是否已更新">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.updated}
+              onChange={(value) => setFilters((prev) => ({ ...prev, updated: normalizeSemiValue(value) }))}
+              optionList={['是', '否'].map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="推送时间">
+            <SemiDatePicker
+              type="dateRange"
+              value={filters.timeRange}
+              onChange={(value) => setFilters((prev) => ({ ...prev, timeRange: Array.isArray(value) ? value : undefined }))}
+            />
+          </SemiFilterItem>
+        </SemiFilterGrid>
+        <SemiToolbar
+          actions={
+            <>
+              <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</SemiButton>
+              <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>删除</SemiButton>
+            </>
+          }
+          freeze={
+            <ColumnFreezeControl
+              options={freezeOptions}
+              value={draftFrozenColumnKeys}
+              appliedCount={frozenColumnKeys.length}
+              onChange={setDraftFrozenColumnKeys}
+              onConfirm={confirmFrozenColumns}
+            />
+          }
+        />
+        <input ref={fileInputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={handleFileChange} />
+      </SemiStickyFilter>
+
+      <SemiTableCard>
         <FreezableTable<PatchRecord>
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
-          components={{ header: { cell: ResizableTitle } }}
           columns={resizableCols}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}
@@ -351,6 +394,7 @@ export default function PatchList() {
           loading={loading}
           scrollX={totalWidth}
           topOffset={searchBarH}
+          compactBottomArea
           rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
           pagination={{
             current: pageNum,
@@ -362,7 +406,7 @@ export default function PatchList() {
             onChange: (page, size) => { setPageNum(page); setPageSize(size); },
           }}
         />
-      </Card>
+      </SemiTableCard>
 
       {/* 编辑弹窗 */}
       <Modal
@@ -406,28 +450,33 @@ export default function PatchList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
+              <Form.Item name="patchNotifyTime" label="补丁通知时间" style={{ marginBottom: 0, width: 310 }}>
+                <DatePicker showTime style={{ width: '100%' }} />
+              </Form.Item>
               <Form.Item name="patchPushTime" label="补丁推送时间" style={{ marginBottom: 0, width: 310 }}>
                 <DatePicker showTime style={{ width: '100%' }} />
               </Form.Item>
+            </Space>
+            <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="receiver" label="接收人" style={{ marginBottom: 0, width: 310 }}>
                 <Input />
               </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="receiverConfirmed" label="接收人是否确认" style={{ marginBottom: 0, width: 310 }}>
                 <Select>
                   <Select.Option value="是">是</Select.Option>
                   <Select.Option value="否">否</Select.Option>
                 </Select>
               </Form.Item>
+            </Space>
+            <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="suggestUpdateTime" label="建议更新时间" style={{ marginBottom: 0, width: 310 }}>
+                <DatePicker style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item name="customerUpdateTime" label="客户更新时间" style={{ marginBottom: 0, width: 310 }}>
                 <DatePicker style={{ width: '100%' }} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="customerUpdateTime" label="客户更新时间" style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker style={{ width: '100%' }} />
-              </Form.Item>
               <Form.Item name="updated" label="是否已更新" style={{ marginBottom: 0, width: 310 }}>
                 <Select>
                   <Select.Option value="是">是</Select.Option>
@@ -435,10 +484,13 @@ export default function PatchList() {
                 </Select>
               </Form.Item>
             </Space>
+            <Form.Item name="remark" label="备注" style={{ marginBottom: 0 }}>
+              <Input.TextArea rows={3} maxLength={1000} showCount placeholder="可填写备注信息，不超过1000字符" />
+            </Form.Item>
           </Space>
         </Form>
       </Modal>
       <ImportResultModal open={!!importResult} result={importResult} onClose={() => setImportResult(null)} />
-    </div>
+    </SemiDataPage>
   );
 }

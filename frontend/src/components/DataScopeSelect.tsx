@@ -1,11 +1,12 @@
 import React from 'react';
-import { Select } from 'antd';
+import { Select as SemiSelect } from '@douyinfe/semi-ui';
 import { usePermission } from '../contexts/PermissionContext';
 
 interface DataScopeSelectProps {
   value?: string;
-  onChange?: (value: string) => void;
+  onChange?: (value: string | string[] | undefined) => void;
   style?: React.CSSProperties;
+  variant?: 'default' | 'semi';
 }
 
 /**
@@ -13,7 +14,7 @@ interface DataScopeSelectProps {
  * 根据当前用户的角色级别显示可选数据范围（全部/部门/仅本人）。
  * 下属角色仅显示"仅本人"且禁用。
  */
-export default function DataScopeSelect({ value, onChange, style }: DataScopeSelectProps) {
+export default function DataScopeSelect({ value, onChange, style, variant = 'default' }: DataScopeSelectProps) {
   const { scopeOptions, defaultScope, roleLevel } = usePermission();
 
   if (!scopeOptions || scopeOptions.length === 0) {
@@ -22,16 +23,18 @@ export default function DataScopeSelect({ value, onChange, style }: DataScopeSel
 
   const isStaff = roleLevel === 'staff';
 
+  const options = scopeOptions.map(opt => ({
+    value: opt.value,
+    label: opt.label,
+  }));
+
   return (
-    <Select
+    <SemiSelect
       value={value || defaultScope}
       onChange={onChange}
       disabled={isStaff}
-      style={{ width: 160, ...style }}
-      options={scopeOptions.map(opt => ({
-        value: opt.value,
-        label: opt.label,
-      }))}
+      style={variant === 'semi' ? style : { width: 160, ...style }}
+      optionList={options}
     />
   );
 }

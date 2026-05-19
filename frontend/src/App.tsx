@@ -1,7 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Spin } from 'antd';
 import MainLayout from './layouts/MainLayout';
+import { usePermission, type PermissionState } from './contexts/PermissionContext';
 
 const Login = lazy(() => import('./pages/Login'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -40,6 +41,18 @@ const Loading = () => (
   </div>
 );
 
+function RequirePermission({
+  allow,
+  children,
+}: {
+  allow: (permission: PermissionState) => boolean;
+  children: ReactNode;
+}) {
+  const permission = usePermission();
+  if (!permission.loaded) return <Loading />;
+  return allow(permission) ? <>{children}</> : <Navigate to="/dashboard" replace />;
+}
+
 export default function App() {
   return (
     <Suspense fallback={<Loading />}>
@@ -50,10 +63,10 @@ export default function App() {
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="todo" element={<TodoList />} />
 
-          <Route path="task-summary/weekly" element={<TaskSummaryWeekly />} />
-          <Route path="task-summary/weekly-analysis" element={<TaskSummaryWeeklyAnalysis />} />
-          <Route path="task-summary/completed" element={<TaskSummaryCompleted />} />
-          <Route path="task-summary/completed-analysis" element={<TaskSummaryCompletedAnalysis />} />
+          <Route path="task-summary/weekly" element={<RequirePermission allow={(p) => p.isLeader}><TaskSummaryWeekly /></RequirePermission>} />
+          <Route path="task-summary/weekly-analysis" element={<RequirePermission allow={(p) => p.isLeader}><TaskSummaryWeeklyAnalysis /></RequirePermission>} />
+          <Route path="task-summary/completed" element={<RequirePermission allow={(p) => p.isLeader}><TaskSummaryCompleted /></RequirePermission>} />
+          <Route path="task-summary/completed-analysis" element={<RequirePermission allow={(p) => p.isLeader}><TaskSummaryCompletedAnalysis /></RequirePermission>} />
           <Route path="task-summary/personal" element={<Navigate to="/task-summary/weekly" replace />} />
           <Route path="task-summary/superior" element={<Navigate to="/task-summary/weekly" replace />} />
 
@@ -76,9 +89,9 @@ export default function App() {
           <Route path="care/anomaly" element={<CareServiceAnomaly />} />
           <Route path="care/done" element={<CareServiceDone />} />
 
-          <Route path="settings/users" element={<UserManagement />} />
-          <Route path="settings/roles" element={<RoleManagement />} />
-          <Route path="settings/customers" element={<CustomerManagement />} />
+          <Route path="settings/users" element={<RequirePermission allow={(p) => p.canViewUserSettings}><UserManagement /></RequirePermission>} />
+          <Route path="settings/roles" element={<RequirePermission allow={(p) => p.canViewUserRoleSettings}><RoleManagement /></RequirePermission>} />
+          <Route path="settings/customers" element={<RequirePermission allow={(p) => p.canSystemSettings}><CustomerManagement /></RequirePermission>} />
         </Route>
       </Routes>
     </Suspense>

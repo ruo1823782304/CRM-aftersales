@@ -13,13 +13,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="completionMethod"  column="completion_method" />
         <result property="completionTime"    column="completion_time"   />
         <result property="contact"           column="contact"           />
+        <result property="visitEmailFeedbackTime" column="visit_email_feedback_time" />
+        <result property="remainingIssues"   column="remaining_issues"  />
         <result property="createTime"        column="create_time"       />
         <result property="updateTime"        column="update_time"       />
     </resultMap>
 
     <sql id="selectDoneVo">
         select id, responsible, responsible_user_id, customer_name, service_type, completion_method,
-               completion_time, contact, create_time, update_time
+               completion_time, contact, visit_email_feedback_time, remaining_issues, create_time, update_time
         from crm_customer_service_done
     </sql>
 
@@ -36,8 +38,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 and completion_time &lt;= #{params.endCompletionTime}
             </if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and responsible_user_id in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            responsible_user_id is null
+                            and responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
         </where>
         order by completion_time desc, create_time desc
@@ -66,6 +77,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="completionMethod != null and completionMethod != ''">completion_method,</if>
             <if test="completionTime != null">completion_time,</if>
             <if test="contact != null and contact != ''">contact,</if>
+            <if test="visitEmailFeedbackTime != null">visit_email_feedback_time,</if>
+            <if test="remainingIssues != null and remainingIssues != ''">remaining_issues,</if>
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="responsible != null and responsible != ''">#{responsible},</if>
@@ -75,6 +88,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="completionMethod != null and completionMethod != ''">#{completionMethod},</if>
             <if test="completionTime != null">#{completionTime},</if>
             <if test="contact != null and contact != ''">#{contact},</if>
+            <if test="visitEmailFeedbackTime != null">#{visitEmailFeedbackTime},</if>
+            <if test="remainingIssues != null and remainingIssues != ''">#{remainingIssues},</if>
         </trim>
     </insert>
 

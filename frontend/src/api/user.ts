@@ -17,6 +17,18 @@ export const listUsers = (params: UserQuery) =>
 export const getUser = (userId?: number) =>
   request.get<any, any>(userId ? `/system/user/${userId}` : '/system/user/');
 
+/** 当前登录用户资料 */
+export const getCurrentUserProfile = () =>
+  request.get<any, any>('/system/user/profile');
+
+/** 当前登录用户修改资料 */
+export const updateCurrentUserProfile = (data: any) =>
+  request.put('/system/user/profile', data);
+
+/** 当前登录用户修改密码 */
+export const updateCurrentUserPassword = (oldPassword: string, newPassword: string) =>
+  request.put('/system/user/profile/updatePwd', { oldPassword, newPassword });
+
 /** 新增用户 */
 export const addUser = (data: any) =>
   request.post('/system/user', data);
@@ -56,19 +68,3 @@ export const importTemplate = () =>
 /** 部门树 */
 export const getDeptTree = () =>
   request.get<any, any>('/system/user/deptTree');
-
-/** 获取用户权限树 + 已勾选菜单 */
-export const getUserAuthMenu = (userId: number) =>
-  request.get<any, any>(`/system/user/authMenu/${userId}`);
-
-/** 保存用户权限 */
-export const saveUserAuthMenu = (userId: number, menuIds: number[]) =>
-  request.put('/system/user/authMenu', { userId, menuIds });
-
-/** 获取用户数据分配（数据范围 + 已分配客户） */
-export const getUserAuthData = (userId: number) =>
-  request.get<any, any>(`/system/user/authData/${userId}`);
-
-/** 保存用户数据分配 */
-export const saveUserAuthData = (userId: number, dataScope: string, customerIds: number[]) =>
-  request.put('/system/user/authData', { userId, dataScope, customerIds });

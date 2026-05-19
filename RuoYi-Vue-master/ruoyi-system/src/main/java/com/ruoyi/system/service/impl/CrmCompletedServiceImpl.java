@@ -1,6 +1,8 @@
 package com.ruoyi.system.service.impl;
 
 import java.io.InputStream;
+import java.math.BigDecimal;
+import java.text.SimpleDateFormat;
 import java.util.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,11 +16,18 @@ import com.ruoyi.common.core.domain.entity.SysDept;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.system.domain.CrmCompletedData;
 import com.ruoyi.system.domain.CrmCompletedUpload;
+import com.ruoyi.system.domain.CrmContract;
+import com.ruoyi.system.domain.CrmInvoice;
+import com.ruoyi.system.domain.CrmPayment;
 import com.ruoyi.system.mapper.CrmCompletedDataMapper;
 import com.ruoyi.system.mapper.CrmCompletedUploadMapper;
+import com.ruoyi.system.mapper.CrmContractMapper;
+import com.ruoyi.system.mapper.CrmInvoiceMapper;
+import com.ruoyi.system.mapper.CrmPaymentMapper;
 import com.ruoyi.system.service.ICrmCompletedService;
 import com.ruoyi.system.service.ISysDeptService;
 import com.ruoyi.system.service.ISysUserService;
+import com.ruoyi.system.utils.CrmDataScopeUtils;
 
 /**
  * 已完成数据Service实现
@@ -31,6 +40,15 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
 
     @Autowired
     private CrmCompletedDataMapper dataMapper;
+
+    @Autowired
+    private CrmContractMapper contractMapper;
+
+    @Autowired
+    private CrmInvoiceMapper invoiceMapper;
+
+    @Autowired
+    private CrmPaymentMapper paymentMapper;
 
     @Autowired
     private ISysDeptService deptService;
@@ -70,6 +88,12 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
         RESPONSIBLE_FIELD.put("kaipiao", "开票责任人");
         RESPONSIBLE_FIELD.put("huikuan", "回款责任人");
     }
+
+    private static final String UPLOAD_STATUS_UPLOADED = "已上传";
+    private static final String SYNC_FIELD_PAYMENT_ROUND = "回款笔次";
+
+    private static final String[] XINQIAN_SHEET_TYPES =
+        { "xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce" };
 
     @Override
     public Map<String, Object> importData(MultipartFile file, Long userId, String userName, Long deptId)
@@ -324,10 +348,226 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
     }
 
     @Override
+    public Map<String, Object> syncCompleted(String type, Long userId)
+    {
+        CrmCompletedUpload upload = uploadMapper.selectLatestByUploaderIdAndStatus(userId, UPLOAD_STATUS_UPLOADED);
+        if (upload == null)
+        {
+            throw new RuntimeException("当前账号暂无已上传的已完成数据");
+        }
+
+        if ("contract".equals(type))
+        {
+            return syncContract(upload.getId());
+        }
+        if ("invoice".equals(type))
+        {
+            return syncInvoiceOrPayment(upload.getId(), "kaipiao", true);
+        }
+        if ("payment".equals(type))
+        {
+            return syncInvoiceOrPayment(upload.getId(), "huikuan", false);
+        }
+        throw new RuntimeException("同步类型不正确");
+    }
+
+    /** 新签同步：按 (客户名称, 产品模块, 合同编号) 复合键，全量回写完成态。 */
+    private Map<String, Object> syncContract(Long uploadId)
+    {
+        CrmContract scopeQuery = new CrmContract();
+        CrmDataScopeUtils.setResponsibleScope(scopeQuery);
+        List<Long> responsibleUserIdScope = getResponsibleUserIdScope(scopeQuery.getParams());
+
+        ObjectMapper jsonMapper = new ObjectMapper();
+        int totalRows = 0;
+        int updatedRows = 0;
+
+        for (String sheetType : XINQIAN_SHEET_TYPES)
+        {
+            List<CrmCompletedData> rows = dataMapper.selectByUploadIdAndSheet(uploadId, sheetType);
+            for (CrmCompletedData row : rows)
+            {
+                if (row.getDataJson() == null || row.getDataJson().isEmpty()) continue;
+                Map<?, ?> data;
+                try
+                {
+                    data = jsonMapper.readValue(row.getDataJson(), Map.class);
+                }
+                catch (Exception e) { continue; }
+
+                String customerName = pickCustomerName(sheetType, data);
+                String productMode = stringValue(data.get("产品名称"));
+                String contractNo = stringValue(data.get("合同编号"));
+                if (customerName.isEmpty() || productMode.isEmpty() || contractNo.isEmpty()) continue;
+                totalRows++;
+
+                BigDecimal actualAmount = parseAmount(
+                    "xinqian_standard".equals(sheetType)
+                        ? stringValue(data.get("维护金额"))
+                        : stringValue(data.get("售卖金额")));
+                Date signDate = parseSignDate(sheetType, data);
+
+                updatedRows += contractMapper.markCompletedByContractKey(
+                    customerName, productMode, contractNo, actualAmount, signDate, responsibleUserIdScope);
+            }
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("totalRows", totalRows);
+        result.put("updatedRows", updatedRows);
+        return result;
+    }
+
+    /** 开票/回款同步：按 payment_round 全量回写完成态。 */
+    private Map<String, Object> syncInvoiceOrPayment(Long uploadId, String sheetType, boolean isInvoice)
+    {
+        List<Long> responsibleUserIdScope;
+        if (isInvoice)
+        {
+            CrmInvoice scopeQuery = new CrmInvoice();
+            CrmDataScopeUtils.setResponsibleScope(scopeQuery);
+            responsibleUserIdScope = getResponsibleUserIdScope(scopeQuery.getParams());
+        }
+        else
+        {
+            CrmPayment scopeQuery = new CrmPayment();
+            CrmDataScopeUtils.setResponsibleScope(scopeQuery);
+            responsibleUserIdScope = getResponsibleUserIdScope(scopeQuery.getParams());
+        }
+
+        ObjectMapper jsonMapper = new ObjectMapper();
+        List<CrmCompletedData> rows = dataMapper.selectByUploadIdAndSheet(uploadId, sheetType);
+        int totalRows = 0;
+        int updatedRows = 0;
+
+        for (CrmCompletedData row : rows)
+        {
+            if (row.getDataJson() == null || row.getDataJson().isEmpty()) continue;
+            Map<?, ?> data;
+            try
+            {
+                data = jsonMapper.readValue(row.getDataJson(), Map.class);
+            }
+            catch (Exception e) { continue; }
+
+            String paymentRound = stringValue(data.get(SYNC_FIELD_PAYMENT_ROUND));
+            if (paymentRound.isEmpty()) continue;
+            totalRows++;
+
+            if (isInvoice)
+            {
+                BigDecimal amount = parseAmount(stringValue(data.get("开票金额")));
+                Date date = parseDateValue(stringValue(data.get("实开票时间")));
+                updatedRows += invoiceMapper.markInvoiceCompletedByPaymentRound(
+                    paymentRound, amount, date, responsibleUserIdScope);
+            }
+            else
+            {
+                BigDecimal amount = parseAmount(stringValue(data.get("回款金额")));
+                Date date = parseDateValue(stringValue(data.get("实回款时间")));
+                updatedRows += paymentMapper.markPaymentCompletedByPaymentRound(
+                    paymentRound, amount, date, responsibleUserIdScope);
+            }
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("totalRows", totalRows);
+        result.put("updatedRows", updatedRows);
+        return result;
+    }
+
+    /** xinqian_standard / xinqian_work_order 用"客户名称"；xinqian_product / xinqian_commerce 用"实际客户名称"。 */
+    private String pickCustomerName(String sheetType, Map<?, ?> data)
+    {
+        if ("xinqian_product".equals(sheetType) || "xinqian_commerce".equals(sheetType))
+        {
+            return stringValue(data.get("实际客户名称"));
+        }
+        return stringValue(data.get("客户名称"));
+    }
+
+    /** xinqian_standard / xinqian_work_order 用"签署时间"；xinqian_product / xinqian_commerce 用"合同签署时间"。 */
+    private Date parseSignDate(String sheetType, Map<?, ?> data)
+    {
+        if ("xinqian_product".equals(sheetType) || "xinqian_commerce".equals(sheetType))
+        {
+            return parseDateValue(stringValue(data.get("合同签署时间")));
+        }
+        return parseDateValue(stringValue(data.get("签署时间")));
+    }
+
+    private String stringValue(Object v)
+    {
+        return v == null ? "" : String.valueOf(v).trim();
+    }
+
+    private BigDecimal parseAmount(String s)
+    {
+        if (s == null || s.isEmpty()) return null;
+        try { return new BigDecimal(s.replace(",", "")); }
+        catch (Exception e) { return null; }
+    }
+
+    private static final SimpleDateFormat[] DATE_FORMATS = {
+        new SimpleDateFormat("yyyy-MM-dd HH:mm:ss"),
+        new SimpleDateFormat("yyyy-MM-dd"),
+        new SimpleDateFormat("yyyy/MM/dd"),
+    };
+
+    private Date parseDateValue(String s)
+    {
+        if (s == null || s.isEmpty()) return null;
+        for (SimpleDateFormat fmt : DATE_FORMATS)
+        {
+            try { synchronized (fmt) { return fmt.parse(s); } }
+            catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    @Override
     public CrmCompletedUpload getLatestUpload(Long userId)
     {
+        if (userId == null)
+        {
+            // 管理员：查询所有人的最新上传记录
+            List<CrmCompletedUpload> list = uploadMapper.selectList(new CrmCompletedUpload());
+            return list.isEmpty() ? null : list.get(0);
+        }
         List<CrmCompletedUpload> list = uploadMapper.selectByUploaderId(userId);
         return list.isEmpty() ? null : list.get(0);
+    }
+
+    private List<Long> getResponsibleUserIdScope(Map<String, Object> params)
+    {
+        if (params == null)
+        {
+            return null;
+        }
+        Object value = params.get("responsibleUserIdScope");
+        if (!(value instanceof List<?>))
+        {
+            return null;
+        }
+        List<Long> scope = new ArrayList<>();
+        for (Object item : (List<?>) value)
+        {
+            if (item instanceof Number)
+            {
+                scope.add(((Number) item).longValue());
+            }
+            else if (item != null)
+            {
+                try
+                {
+                    scope.add(Long.parseLong(String.valueOf(item)));
+                }
+                catch (NumberFormatException ignored)
+                {
+                }
+            }
+        }
+        return scope.isEmpty() ? Collections.singletonList(-1L) : scope;
     }
 
     private String getCellStringValue(Cell cell)

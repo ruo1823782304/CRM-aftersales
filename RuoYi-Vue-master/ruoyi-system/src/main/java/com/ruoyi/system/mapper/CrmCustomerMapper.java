@@ -1,6 +1,7 @@
 package com.ruoyi.system.mapper;
 
 import java.util.List;
+import org.apache.ibatis.annotations.Param;
 import com.ruoyi.system.domain.CrmCustomer;
 
 public interface CrmCustomerMapper
@@ -13,9 +14,14 @@ public interface CrmCustomerMapper
 
     public List<String> selectAllCustomerNames();
 
+    public List<CrmCustomer> selectCustomersByManagerAndProductModule(@Param("customerManager") String customerManager,
+                                                                      @Param("productModule") String productModule);
+
     public int insertCrmCustomer(CrmCustomer crmCustomer);
 
     public int batchInsertCrmCustomer(List<CrmCustomer> list);
+
+    public int batchUpsertCrmCustomer(List<CrmCustomer> list);
 
     public int updateCrmCustomer(CrmCustomer crmCustomer);
 

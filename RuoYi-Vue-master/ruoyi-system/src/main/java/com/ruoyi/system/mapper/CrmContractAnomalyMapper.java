@@ -42,4 +42,10 @@ public interface CrmContractAnomalyMapper
      * 删除孤儿异常记录（关联合同已被删除）
      */
     int deleteOrphaned();
+
+    /**
+     * 反向清理：删除"未填写空壳"且关联合同已不再满足异常触发条件的异常。
+     * 仅删除 status='待提交' 且 anomaly_category/anomaly_detail/progress/leader_note 全部为空的记录。
+     */
+    int deleteStaleShells();
 }

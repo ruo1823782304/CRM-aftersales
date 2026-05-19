@@ -12,6 +12,7 @@ import com.ruoyi.system.domain.CrmIssue;
 import com.ruoyi.system.mapper.CrmIssueMapper;
 import com.ruoyi.system.service.ICrmIssueService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 售后问题Service业务层处理
@@ -28,24 +29,31 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     @Override
     public CrmIssue selectIssueById(Long id)
     {
-        return issueMapper.selectIssueById(id);
+        CrmIssue issue = issueMapper.selectIssueById(id);
+        fillRetainNature(issue);
+        return issue;
     }
 
     @Override
     public List<CrmIssue> selectIssueList(CrmIssue query)
     {
-        return issueMapper.selectIssueList(query);
+        List<CrmIssue> list = issueMapper.selectIssueList(query);
+        if (list != null) { for (CrmIssue i : list) fillRetainNature(i); }
+        return list;
     }
 
     @Override
     public List<CrmIssue> selectIssueByIds(Long[] ids)
     {
-        return issueMapper.selectIssueByIds(ids);
+        List<CrmIssue> list = issueMapper.selectIssueByIds(ids);
+        if (list != null) { for (CrmIssue i : list) fillRetainNature(i); }
+        return list;
     }
 
     @Override
     public int updateIssue(CrmIssue issue)
     {
+        fillResponsibleUserId(issue);
         issue.setUpdateTime(DateUtils.getNowDate());
         int rows = issueMapper.updateIssue(issue);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "issue", rows); } catch (Exception ignored) {}
@@ -67,6 +75,10 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     {
         issueMapper.deleteNonAnomalyIssues();
         if (list != null && !list.isEmpty()) {
+            for (CrmIssue issue : list)
+            {
+                fillResponsibleUserId(issue);
+            }
             issueMapper.batchInsert(list);
         }
         return list != null ? list.size() : 0;
@@ -81,7 +93,19 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     @Override
     public List<CrmIssue> selectAnomalyList(CrmIssue query)
     {
-        return issueMapper.selectAnomalyList(query);
+        List<CrmIssue> list = issueMapper.selectAnomalyList(query);
+        if (list != null) { for (CrmIssue i : list) fillRetainNature(i); }
+        return list;
+    }
+
+    /** 根据留存时间自动计算问题留存性质：>7天=历史问题，<=7天=新增问题 */
+    private void fillRetainNature(CrmIssue issue)
+    {
+        if (issue == null) return;
+        Long days = issue.getRetainDays();
+        issue.setRetainDays(days);
+        if (days == null) { issue.setRetainNature(null); return; }
+        issue.setRetainNature(days > 7 ? "历史问题" : "新增问题");
     }
 
     @Override
@@ -122,10 +146,8 @@ public class CrmIssueServiceImpl implements ICrmIssueService
         upd.setId(issue.getId());
         upd.setCurrentProgress(appendHistory(existing != null ? existing.getCurrentProgress() : null, entry));
         upd.setAnomalySituation(issue.getAnomalySituation());
-        upd.setSituationDesc(issue.getSituationDesc());
         upd.setIssueCategory(issue.getIssueCategory());
         upd.setFollowResponsibility(issue.getFollowResponsibility());
-        upd.setRetainNature(issue.getRetainNature());
         upd.setIssueStatus(issue.getIssueStatus());
         upd.setSubmitStatus("已提交");
         upd.setUpdateTime(DateUtils.getNowDate());
@@ -181,5 +203,18 @@ public class CrmIssueServiceImpl implements ICrmIssueService
         upd.setSubmitStatus("待提交");
         upd.setUpdateTime(DateUtils.getNowDate());
         return issueMapper.updateIssue(upd);
+    }
+
+    private void fillResponsibleUserId(CrmIssue issue)
+    {
+        if (issue == null || issue.getPrimaryResponsibleUserId() != null)
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(issue.getPrimaryResponsible());
+        if (userId != null)
+        {
+            issue.setPrimaryResponsibleUserId(userId);
+        }
     }
 }

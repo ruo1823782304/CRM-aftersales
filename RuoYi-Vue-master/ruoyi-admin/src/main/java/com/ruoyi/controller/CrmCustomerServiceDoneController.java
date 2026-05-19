@@ -29,6 +29,11 @@ import com.ruoyi.system.utils.CrmDataScopeUtils;
 @RequestMapping("/crm/customerServiceDone")
 public class CrmCustomerServiceDoneController extends BaseController
 {
+    private static final String[] IMPORT_HEADERS = {
+        "客户经理", "客户名称", "服务类型", "完成方式", "完成时间", "客户对接人",
+        "回访邮件反馈时间", "遗留事项"
+    };
+
     @Autowired
     private ICrmCustomerServiceDoneService doneService;
 
@@ -102,13 +107,12 @@ public class CrmCustomerServiceDoneController extends BaseController
         headerStyle.setFont(headerFont);
         headerStyle.setAlignment(HorizontalAlignment.CENTER);
 
-        String[] headers = { "客户经理", "客户名称", "服务类型", "完成方式", "完成时间", "客户对接人" };
-        int[] colWidths = { 3000, 5000, 3500, 3000, 4000, 4000 };
+        int[] colWidths = { 3000, 5000, 3500, 3000, 4000, 4000, 4500, 10000 };
 
         Row headerRow = sheet.createRow(0);
-        for (int i = 0; i < headers.length; i++) {
+        for (int i = 0; i < IMPORT_HEADERS.length; i++) {
             Cell cell = headerRow.createCell(i);
-            cell.setCellValue(headers[i]);
+            cell.setCellValue(IMPORT_HEADERS[i]);
             cell.setCellStyle(headerStyle);
             sheet.setColumnWidth(i, colWidths[i]);
         }
@@ -116,6 +120,7 @@ public class CrmCustomerServiceDoneController extends BaseController
         XSSFDataValidationHelper dvHelper = new XSSFDataValidationHelper(sheet);
         addDropdown(sheet, dvHelper, new String[]{"回访", "巡检", "问题追踪记录表", "服务报告"}, 1, 1000, 2, 2);
         addDropdown(sheet, dvHelper, new String[]{"现场", "远程"}, 1, 1000, 3, 3);
+        addDateValidation(sheet, dvHelper, 1, 1000, 6, 6);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
@@ -130,12 +135,19 @@ public class CrmCustomerServiceDoneController extends BaseController
     public AjaxResult importData(MultipartFile file) throws Exception
     {
         Workbook wbk = WorkbookFactory.create(file.getInputStream());
-        Sheet sheet = wbk.getSheetAt(0);
 
+        // 1. 校验工作表名称
+        Sheet sheet = wbk.getSheet("客户服务已完成导入");
+        if (sheet == null) {
+            wbk.close();
+            return AjaxResult.error("模板有误，请重新下载导入模板后重试（缺少工作表：客户服务已完成导入）");
+        }
+
+        // 2. 读取表头行，建立 列名→列索引 映射（trim 后入表）
         Row headerRow = sheet.getRow(0);
         if (headerRow == null) {
             wbk.close();
-            return AjaxResult.error("表样不一致 导入失败");
+            return AjaxResult.error("模板有误，请重新下载导入模板后重试");
         }
         Map<String, Integer> hMap = new HashMap<>();
         for (int i = 0; i < headerRow.getLastCellNum(); i++) {
@@ -143,11 +155,11 @@ public class CrmCustomerServiceDoneController extends BaseController
             if (h != null && !h.isEmpty()) hMap.put(h, i);
         }
 
-        String[] requiredHeaders = { "客户经理", "客户名称", "服务类型", "完成方式", "完成时间", "客户对接人" };
-        for (String rh : requiredHeaders) {
+        // 3. 校验必需表头是否齐全（顺序不限，多余列忽略）
+        for (String rh : IMPORT_HEADERS) {
             if (!hMap.containsKey(rh)) {
                 wbk.close();
-                return AjaxResult.error("表样不一致 导入失败");
+                return AjaxResult.error("模板有误，请重新下载导入模板后重试（缺少必需表头：" + rh + "）");
             }
         }
 
@@ -169,6 +181,16 @@ public class CrmCustomerServiceDoneController extends BaseController
                 done.setCompletionMethod(getByHeaders(row, hMap, "完成方式"));
                 done.setCompletionTime(getCellDate(row, hMap.get("完成时间")));
                 done.setContact(getByHeaders(row, hMap, "客户对接人"));
+                java.util.Date feedbackTime = getCellDate(row, hMap.get("回访邮件反馈时间"));
+                if (hasCellValue(row, hMap.get("回访邮件反馈时间")) && feedbackTime == null) {
+                    throw new IllegalArgumentException("回访邮件反馈时间必须为日期格式");
+                }
+                done.setVisitEmailFeedbackTime(feedbackTime);
+                String remainingIssues = getByHeaders(row, hMap, "遗留事项");
+                if (remainingIssues != null && remainingIssues.length() > 1000) {
+                    throw new IllegalArgumentException("遗留事项不能超过1000字");
+                }
+                done.setRemainingIssues(remainingIssues);
 
                 doneService.insert(done);
                 successCount++;
@@ -200,6 +222,20 @@ public class CrmCustomerServiceDoneController extends BaseController
         validation.setShowErrorBox(true);
         validation.setErrorStyle(DataValidation.ErrorStyle.STOP);
         validation.createErrorBox("输入错误", "请从下拉列表中选择");
+        sheet.addValidationData(validation);
+    }
+
+    private void addDateValidation(XSSFSheet sheet, XSSFDataValidationHelper dvHelper,
+            int firstRow, int lastRow, int firstCol, int lastCol)
+    {
+        XSSFDataValidationConstraint constraint = (XSSFDataValidationConstraint)
+                dvHelper.createDateConstraint(DataValidationConstraint.OperatorType.BETWEEN,
+                        "DATE(1900,1,1)", "DATE(9999,12,31)", "yyyy-MM-dd");
+        CellRangeAddressList range = new CellRangeAddressList(firstRow, lastRow, firstCol, lastCol);
+        XSSFDataValidation validation = (XSSFDataValidation) dvHelper.createValidation(constraint, range);
+        validation.setShowErrorBox(true);
+        validation.setErrorStyle(DataValidation.ErrorStyle.STOP);
+        validation.createErrorBox("输入错误", "请填写日期格式 yyyy-MM-dd");
         sheet.addValidationData(validation);
     }
 
@@ -245,5 +281,12 @@ public class CrmCustomerServiceDoneController extends BaseController
             try { return new SimpleDateFormat("yyyy/MM/dd").parse(s); } catch (Exception ignored) {}
         }
         return null;
+    }
+
+    private boolean hasCellValue(Row row, Integer col)
+    {
+        if (col == null) return false;
+        String value = getCellStr(row, col);
+        return value != null && !value.trim().isEmpty();
     }
 }

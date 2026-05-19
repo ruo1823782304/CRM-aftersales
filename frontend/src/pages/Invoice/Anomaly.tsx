@@ -1,27 +1,24 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, Tooltip } from 'antd';
-import { SearchOutlined, CheckOutlined, EditOutlined, StopOutlined, SendOutlined, ExportOutlined } from '@ant-design/icons';
-import { Resizable } from 'react-resizable';
-import 'react-resizable/css/styles.css';
-import type { ColumnsType } from 'antd/es/table';
+import { App, Select as AntSelect, Button as AntButton, Tag, Modal, Tooltip } from '../../components/SemiAntCompat';
+import { IconSearch, IconStop, IconSend, IconExport } from '@douyinfe/semi-icons';
+import { Button, Input, Select } from '@douyinfe/semi-ui';
+import type { ColumnsType } from '../../components/SemiAntCompat';
 import { listInvoiceAnomalies, submitInvoiceProgress, submitInvoiceNote, concludeInvoiceAnomaly, dispatchInvoiceAnomaly, generateInvoiceAnomalies, exportInvoiceAnomalies } from '../../api/invoiceAnomaly';
+import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import { usePermission } from '../../contexts/PermissionContext';
 import { useHighlightRow } from '../../hooks/useHighlightRow';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
-
-const ResizableTitle = (props: any) => {
-  const { onResize, width, ...restProps } = props;
-  if (!width) return <th {...restProps} />;
-  return (
-    <Resizable width={width} height={0}
-      handle={<span className="react-resizable-handle" onClick={(e) => e.stopPropagation()}
-        style={{ position: 'absolute', right: -4, bottom: 0, zIndex: 1, width: 8, height: '100%', cursor: 'col-resize' }} />}
-      onResize={onResize} draggableOpts={{ enableUserSelectHack: false }}>
-      <th {...restProps} style={{ position: 'relative', ...restProps.style }} />
-    </Resizable>
-  );
-};
+import ImeSafeTextarea from '../../components/ImeSafeTextarea';
+import {
+  normalizeSemiValue,
+  SemiDataPage,
+  SemiFilterGrid,
+  SemiFilterItem,
+  SemiStickyFilter,
+  SemiTableCard,
+  SemiToolbar,
+} from '../../components/SemiDataPage';
 
 const defaultWidths: Record<string, number> = {
   paymentType: 100, focus: 90, anomalyCategory: 110, anomalyDetail: 220,
@@ -30,7 +27,17 @@ const defaultWidths: Record<string, number> = {
   amount: 120, responsible: 100, progress: 260, leaderNote: 220, status: 80,
 };
 
-const { TextArea } = Input;
+type InvoiceAnomalyFilterState = {
+  customerName: string;
+  manager?: string;
+  anomalyCategory?: string;
+};
+
+const initialFilters: InvoiceAnomalyFilterState = {
+  customerName: '',
+  manager: undefined,
+  anomalyCategory: undefined,
+};
 
 const ANOMALY_DETAIL_MAP: Record<string, string[]> = {
   '一类': ['已超期且未开出发票', '变更次数≥3次', '变更累计天数≥180天'],
@@ -47,13 +54,21 @@ const statusTagMap: Record<string, { color: string; text: string }> = {
 export default function InvoiceAnomaly() {
   const { rowClassName: highlightRowClassName } = useHighlightRow();
   const { modal, message } = App.useApp();
-  const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [filters, setFilters] = useState<InvoiceAnomalyFilterState>(initialFilters);
+  const [managers, setManagers] = useState<ManagerOption[]>([]);
   const { isLeader } = usePermission();
+
+  useEffect(() => {
+    getVisibleManagers().then((res: any) => {
+      const list = res?.data || res || [];
+      setManagers(Array.isArray(list) ? list : []);
+    }).catch(() => {});
+  }, []);
 
   const [editingProgress, setEditingProgress] = useState<Record<number, string>>({});
   const [editingCategory, setEditingCategory] = useState<Record<number, string>>({});
@@ -119,14 +134,13 @@ export default function InvoiceAnomaly() {
   const fetchData = useCallback(async (page?: number, size?: number) => {
     setLoading(true);
     try {
-      const values = form.getFieldsValue();
-      const params = {
-        customerName: values.customerName || undefined,
-        anomalyCategory: values.anomalyCategory || undefined,
-        responsible: values.responsible || undefined,
+      const params: Record<string, any> = {
+        customerName: filters.customerName.trim() || undefined,
+        anomalyCategory: filters.anomalyCategory,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
+      if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
       const res = await listInvoiceAnomalies(params);
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
@@ -142,7 +156,7 @@ export default function InvoiceAnomaly() {
       setEditingCategory(cc);
       setEditingDetail(cd);
     } finally { setLoading(false); }
-  }, [form, pageNum, pageSize]);
+  }, [filters, pageNum, pageSize]);
 
   useEffect(() => { fetchData(); }, [pageNum, pageSize]);
   const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
@@ -167,12 +181,11 @@ export default function InvoiceAnomaly() {
   };
 
   const handleExport = async () => {
-    const values = form.getFieldsValue();
-    const params = {
-      customerName: values.customerName || undefined,
-      responsible: values.responsible || undefined,
-      anomalyCategory: values.anomalyCategory || undefined,
+    const params: Record<string, any> = {
+      customerName: filters.customerName.trim() || undefined,
+      anomalyCategory: filters.anomalyCategory,
     };
+    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
     const blob = await exportInvoiceAnomalies(params);
     triggerDownload(blob as unknown as Blob, '开票异常数据.xlsx');
   };
@@ -225,10 +238,10 @@ export default function InvoiceAnomaly() {
           return v ? <Tag color={levelColorMap[v] || 'default'}>{v}</Tag> : '-';
         }
         return (
-          <Select size="small" style={{ width: 90 }} value={editingCategory[record.id] || undefined}
+          <AntSelect size="small" style={{ width: 90 }} value={editingCategory[record.id] || undefined}
             placeholder="选择" onChange={(v) => handleCategoryChange(record.id, v)}>
-            {['一类', '二类'].map(c => <Select.Option key={c} value={c}>{c}</Select.Option>)}
-          </Select>
+            {['一类', '二类'].map(c => <AntSelect.Option key={c} value={c}>{c}</AntSelect.Option>)}
+          </AntSelect>
         );
       },
     },
@@ -241,11 +254,11 @@ export default function InvoiceAnomaly() {
         const category = editingCategory[record.id];
         const options = category ? (ANOMALY_DETAIL_MAP[category] || []) : [];
         return (
-          <Select size="small" style={{ width: 200 }} value={editingDetail[record.id] || undefined}
+          <AntSelect size="small" style={{ width: 200 }} value={editingDetail[record.id] || undefined}
             placeholder={category ? '选择明细' : '请先选类别'} disabled={!category}
             onChange={(v) => setEditingDetail(prev => ({ ...prev, [record.id]: v }))}>
-            {options.map(o => <Select.Option key={o} value={o}>{o}</Select.Option>)}
-          </Select>
+            {options.map(o => <AntSelect.Option key={o} value={o}>{o}</AntSelect.Option>)}
+          </AntSelect>
         );
       },
     },
@@ -279,9 +292,9 @@ export default function InvoiceAnomaly() {
         return (
           <>
             {historyBlock}
-            <TextArea size="small" rows={2} maxLength={2000}
+            <ImeSafeTextarea rows={2} maxLength={2000}
               value={editingProgress[record.id] ?? ''}
-              onChange={(e) => setEditingProgress(prev => ({ ...prev, [record.id]: e.target.value }))}
+              onChange={(value) => setEditingProgress(prev => ({ ...prev, [record.id]: value }))}
               placeholder="请输入本次进度说明" style={{ fontSize: 12 }} />
           </>
         );
@@ -305,14 +318,14 @@ export default function InvoiceAnomaly() {
     {
       title: '操作', width: 120, fixed: 'right',
       render: (_: any, record: any) => (
-        <Space size="small">
+        <div className="semi-contract-row-actions">
           {canProgress && record.status === '待提交' && (
-            <Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSubmitProgress(record)}>提交</Button>
+            <Button theme="borderless" size="small" type="primary" onClick={() => handleSubmitProgress(record)}>提交</Button>
           )}
           {canNote && record.status === '已提交' && (
-            <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleOpenNote(record)}>处理</Button>
+            <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>处理</Button>
           )}
-        </Space>
+        </div>
       ),
     },
   ];
@@ -333,45 +346,62 @@ export default function InvoiceAnomaly() {
   const totalWidth = Object.values(colWidths).reduce((a, b) => a + b, 0) + 120;
 
   return (
-    <div style={{ width: '100%' }}>
-      <div ref={searchCardRef} style={{ position: 'sticky', top: 0, zIndex: 20, background: '#f5f7fa' }}>
-        <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
-          <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <Form.Item name="customerName" label="客户名称">
-              <Input placeholder="请输入客户名称" allowClear style={{ width: 180 }} />
-            </Form.Item>
-            <Form.Item name="responsible" label="开票责任人">
-              <Input placeholder="请输入责任人" allowClear style={{ width: 150 }} />
-            </Form.Item>
-            <Form.Item name="anomalyCategory" label="异常类别">
-              <Select placeholder="全部" allowClear style={{ width: 120 }}>
-                <Select.Option value="一类">一类</Select.Option>
-                <Select.Option value="二类">二类</Select.Option>
-              </Select>
-            </Form.Item>
-            <Form.Item>
-              <Space wrap>
-                <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-                <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
-                <Button onClick={handleGenerate} loading={loading}>生成异常</Button>
-                <ColumnFreezeControl
-                  options={freezeOptions}
-                  value={draftFrozenColumnKeys}
-                  appliedCount={frozenColumnKeys.length}
-                  onChange={setDraftFrozenColumnKeys}
-                  onConfirm={confirmFrozenColumns}
-                />
-              </Space>
-            </Form.Item>
-          </Form>
-        </Card>
-      </div>
+    <SemiDataPage>
+      <SemiStickyFilter ref={searchCardRef}>
+        <SemiFilterGrid>
+          <SemiFilterItem label="客户名称">
+            <Input
+              placeholder="请输入客户名称"
+              showClear
+              value={filters.customerName}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="客户经理">
+            <Select
+              placeholder="全部"
+              showClear
+              filter
+              value={filters.manager}
+              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
+              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="异常类别">
+            <Select
+              placeholder="全部"
+              showClear
+              value={filters.anomalyCategory}
+              onChange={(value) => setFilters((prev) => ({ ...prev, anomalyCategory: normalizeSemiValue(value) }))}
+              optionList={['一类', '二类'].map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+        </SemiFilterGrid>
 
-      <Card style={{ borderTop: 'none', borderTopLeftRadius: 0, borderTopRightRadius: 0 }}>
+        <SemiToolbar
+          actions={
+            <>
+              <Button theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</Button>
+              <Button theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</Button>
+              <Button theme="light" type="secondary" loading={loading} onClick={handleGenerate}>生成异常</Button>
+            </>
+          }
+          freeze={
+            <ColumnFreezeControl
+              options={freezeOptions}
+              value={draftFrozenColumnKeys}
+              appliedCount={frozenColumnKeys.length}
+              onChange={setDraftFrozenColumnKeys}
+              onConfirm={confirmFrozenColumns}
+            />
+          }
+        />
+      </SemiStickyFilter>
+
+      <SemiTableCard>
         <FreezableTable<any>
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
-          components={{ header: { cell: ResizableTitle } }}
           columns={columns}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}
@@ -381,6 +411,7 @@ export default function InvoiceAnomaly() {
           rowClassName={highlightRowClassName}
           scrollX={totalWidth}
           topOffset={searchBarH}
+          compactBottomArea
           pagination={{
             current: pageNum, pageSize, total, showSizeChanger: true,
             pageSizeOptions: ['20', '50', '100'],
@@ -388,13 +419,13 @@ export default function InvoiceAnomaly() {
             onChange: (p, s) => { setPageNum(p); setPageSize(s); },
           }}
         />
-      </Card>
+      </SemiTableCard>
 
       <Modal title="领导处理" open={noteModalVisible} onCancel={() => setNoteModalVisible(false)}
         footer={[
-          <Button key="cancel" onClick={() => setNoteModalVisible(false)}>取消</Button>,
-          <Button key="dispatch" icon={<SendOutlined />} onClick={handleNoteAndDispatch}>批注并下发</Button>,
-          <Button key="conclude" type="primary" danger icon={<StopOutlined />} onClick={handleNoteAndConclude}>批注并办结</Button>,
+          <AntButton key="cancel" onClick={() => setNoteModalVisible(false)}>取消</AntButton>,
+          <AntButton key="dispatch" icon={<IconSend />} onClick={handleNoteAndDispatch}>批注并下发</AntButton>,
+          <AntButton key="conclude" type="primary" danger icon={<IconStop />} onClick={handleNoteAndConclude}>批注并办结</AntButton>,
         ]}
         destroyOnClose width={640}
       >
@@ -418,11 +449,11 @@ export default function InvoiceAnomaly() {
         )}
         <div>
           <strong>本次批注：</strong>
-          <TextArea rows={4} maxLength={2000} value={noteText}
-            onChange={(e) => setNoteText(e.target.value)}
+          <ImeSafeTextarea rows={4} maxLength={2000} value={noteText}
+            onChange={(value) => setNoteText(value)}
             placeholder="请输入批注内容（最多2000字）" />
         </div>
       </Modal>
-    </div>
+    </SemiDataPage>
   );
 }

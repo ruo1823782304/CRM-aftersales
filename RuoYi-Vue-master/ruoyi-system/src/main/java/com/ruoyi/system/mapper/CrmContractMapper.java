@@ -72,6 +72,18 @@ public interface CrmContractMapper
     /** 查询满足异常条件的合同（focus='已超期' 或 diff_amount<0，且未办结） */
     public List<CrmContract> selectAnomalyContracts();
 
+    /**
+     * 已完成同步：按 (客户名称, 产品模块, 合同编号) 复合键定位合同行，
+     * 全量回写完成态：is_signed='是', is_concluded='已办结', actual_amount, sign_date, focus='已完成'。
+     * @return 实际更新的行数
+     */
+    public int markCompletedByContractKey(@Param("customerName") String customerName,
+                                          @Param("productMode") String productMode,
+                                          @Param("contractNo") String contractNo,
+                                          @Param("actualAmount") java.math.BigDecimal actualAmount,
+                                          @Param("signDate") java.util.Date signDate,
+                                          @Param("responsibleUserIdScope") List<Long> responsibleUserIdScope);
+
     /** 查询所有不重复的产品模块 */
     public List<String> selectDistinctProductModes();
 }

@@ -26,6 +26,9 @@ public interface ICrmCompletedService
     /** 汇总下级数据 */
     public CrmCompletedUpload consolidate(Long userId, String userName, Long deptId);
 
+    /** 将最新已上传的已完成数据同步到开票/回款关注标识 */
+    public Map<String, Object> syncCompleted(String type, Long userId);
+
     /** 获取当前用户最新的上传记录 */
     public CrmCompletedUpload getLatestUpload(Long userId);
 }

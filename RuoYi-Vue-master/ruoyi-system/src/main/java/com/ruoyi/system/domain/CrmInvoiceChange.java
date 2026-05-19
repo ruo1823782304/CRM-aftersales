@@ -36,7 +36,7 @@ public class CrmInvoiceChange extends BaseEntity
     private Integer changeCount;
 
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "第一次开票时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 7)
+    @Excel(name = "第一次应开票时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 7)
     private Date firstInvoiceTime;
 
     @JsonFormat(pattern = "yyyy-MM-dd")

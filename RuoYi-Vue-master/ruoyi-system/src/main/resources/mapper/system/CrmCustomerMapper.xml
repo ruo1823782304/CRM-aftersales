@@ -64,6 +64,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select customer_name from crm_customer where status = '0' order by customer_name
     </select>
 
+    <select id="selectCustomersByManagerAndProductModule" resultMap="CrmCustomerResult">
+        <include refid="selectCrmCustomerVo"/>
+        where customer_manager = #{customerManager}
+          and product_module like concat('%', #{productModule}, '%')
+          and (status is null or status = '' or status = '0')
+        order by customer_name
+    </select>
+
     <insert id="insertCrmCustomer" parameterType="CrmCustomer" useGeneratedKeys="true" keyProperty="id">
         insert into crm_customer
         <trim prefix="(" suffix=")" suffixOverrides=",">
@@ -111,6 +119,33 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
              #{item.isPaidModule}, #{item.currentPatch}, #{item.maintainStart}, #{item.maintainEnd},
              #{item.maintainAmount}, #{item.status}, #{item.remark}, #{item.createTime})
         </foreach>
+    </insert>
+
+    <insert id="batchUpsertCrmCustomer" parameterType="java.util.List">
+        insert into crm_customer (customer_name, customer_type, customer_manager,
+            customer_level, customer_area, product_module, version, is_paid_module,
+            current_patch, maintain_start, maintain_end, maintain_amount, status, remark, create_time)
+        values
+        <foreach item="item" collection="list" separator=",">
+            (#{item.customerName}, #{item.customerType}, #{item.customerManager},
+             #{item.customerLevel}, #{item.customerArea}, #{item.productModule}, #{item.version},
+             #{item.isPaidModule}, #{item.currentPatch}, #{item.maintainStart}, #{item.maintainEnd},
+             #{item.maintainAmount}, #{item.status}, #{item.remark}, #{item.createTime})
+        </foreach>
+        on duplicate key update
+            customer_type = values(customer_type),
+            customer_manager = values(customer_manager),
+            customer_level = values(customer_level),
+            customer_area = values(customer_area),
+            version = values(version),
+            is_paid_module = values(is_paid_module),
+            current_patch = values(current_patch),
+            maintain_start = values(maintain_start),
+            maintain_end = values(maintain_end),
+            maintain_amount = values(maintain_amount),
+            status = values(status),
+            remark = values(remark),
+            update_time = now()
     </insert>
 
     <update id="updateCrmCustomer" parameterType="CrmCustomer">

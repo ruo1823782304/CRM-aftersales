@@ -21,103 +21,111 @@ public class CrmIssue extends BaseEntity
     @Excel(name = "异常情况", sort = 1)
     private String anomalySituation;
 
-    /** 情况说明 */
-    @Excel(name = "情况说明", sort = 2)
-    private String situationDesc;
+    /** 原因 */
+    @Excel(name = "原因", sort = 2, width = 60)
+    private String cause;
+
+    /** 后续计划 */
+    @Excel(name = "后续计划", sort = 3, width = 60)
+    private String followUpPlan;
 
     /** 问题类型(问题/产品优化/需求工单) */
-    @Excel(name = "问题类型", sort = 3)
+    @Excel(name = "问题类型", sort = 5)
     private String issueCategory;
 
     /** 跟进责任 */
-    @Excel(name = "跟进责任", sort = 4)
+    @Excel(name = "跟进责任", sort = 6)
     private String followResponsibility;
 
+    /** 问题留存时间（天） */
+    @Excel(name = "问题留存时间", sort = 7)
+    private Long retainDays;
+
     /** 问题留存性质 */
-    @Excel(name = "问题留存性质", sort = 6)
+    @Excel(name = "问题留存性质", sort = 8)
     private String retainNature;
 
     /** 问题状态 */
-    @Excel(name = "问题状态", sort = 7)
+    @Excel(name = "问题状态", sort = 9)
     private String issueStatus;
 
     /** 目前进度 */
-    @Excel(name = "目前进度", sort = 8)
+    @Excel(name = "目前进度", sort = 10)
     private String currentProgress;
 
     /** 首要责任人 */
-    @Excel(name = "首要责任人", sort = 9)
+    @Excel(name = "首要责任人", sort = 11)
     private String primaryResponsible;
 
     /** 首要责任人用户ID */
     private Long primaryResponsibleUserId;
 
     /** 问题编号 */
-    @Excel(name = "问题编号", sort = 10)
+    @Excel(name = "问题编号", sort = 12)
     private String issueNo;
 
     /** 标题 */
-    @Excel(name = "标题", sort = 11)
+    @Excel(name = "标题", sort = 13)
     private String title;
 
     /** 提出时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "提出时间", sort = 12, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "提出时间", sort = 14, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
     private Date submitTime;
 
     /** 问题描述 */
-    @Excel(name = "问题描述", sort = 13, width = 50)
+    @Excel(name = "问题描述", sort = 15, width = 50)
     private String description;
 
     /** 分配人 */
-    @Excel(name = "分配人", sort = 14)
+    @Excel(name = "分配人", sort = 16)
     private String assigner;
 
     /** 客户名称 */
-    @Excel(name = "客户名称", sort = 15)
+    @Excel(name = "客户名称", sort = 17)
     private String customerName;
 
     /** 产品解决方案 */
-    @Excel(name = "产品解决方案", sort = 16)
+    @Excel(name = "产品解决方案", sort = 18)
     private String productSolution;
 
     /** 合同名称 */
-    @Excel(name = "合同名称", sort = 17, width = 40)
+    @Excel(name = "合同名称", sort = 19, width = 40)
     private String contractName;
 
     /** 问题类别(原始) */
-    @Excel(name = "问题类别", sort = 18)
+    @Excel(name = "问题类别", sort = 20)
     private String issueType;
 
     /** 当前状态 */
-    @Excel(name = "当前状态", sort = 19)
+    @Excel(name = "当前状态", sort = 21)
     private String currentStatus;
 
     /** 提出人 */
-    @Excel(name = "提出人", sort = 20)
+    @Excel(name = "提出人", sort = 22)
     private String submitter;
 
     /** 分配人解决方案 */
-    @Excel(name = "分配人解决方案", sort = 21, width = 40)
+    @Excel(name = "分配人解决方案", sort = 23, width = 40)
     private String assignerSolution;
 
     /** 登记时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "登记时间", sort = 22, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "登记时间", sort = 24, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
     private Date registerTime;
 
     /** 关闭时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "关闭时间", sort = 23, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "关闭时间", sort = 25, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
     private Date closeTime;
 
     /** 解决时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "解决时间", sort = 24, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "解决时间", sort = 26, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
     private Date resolveTime;
 
     /** 预估工时 */
-    @Excel(name = "预估工时", sort = 25)
+    @Excel(name = "预估工时", sort = 27)
     private BigDecimal estimatedHours;
 
     /** 领导批注 */
@@ -130,6 +138,7 @@ public class CrmIssue extends BaseEntity
 
     /** 问题留存时间（天），= 当天 - 提出时间 */
     public Long getRetainDays() {
+        if (retainDays != null) return retainDays;
         if (submitTime == null) return null;
         long diff = System.currentTimeMillis() - submitTime.getTime();
         return TimeUnit.MILLISECONDS.toDays(diff);
@@ -143,8 +152,11 @@ public class CrmIssue extends BaseEntity
     public String getAnomalySituation() { return anomalySituation; }
     public void setAnomalySituation(String anomalySituation) { this.anomalySituation = anomalySituation; }
 
-    public String getSituationDesc() { return situationDesc; }
-    public void setSituationDesc(String situationDesc) { this.situationDesc = situationDesc; }
+    public String getCause() { return cause; }
+    public void setCause(String cause) { this.cause = cause; }
+
+    public String getFollowUpPlan() { return followUpPlan; }
+    public void setFollowUpPlan(String followUpPlan) { this.followUpPlan = followUpPlan; }
 
     public String getIssueCategory() { return issueCategory; }
     public void setIssueCategory(String issueCategory) { this.issueCategory = issueCategory; }
@@ -152,6 +164,7 @@ public class CrmIssue extends BaseEntity
     public String getFollowResponsibility() { return followResponsibility; }
     public void setFollowResponsibility(String followResponsibility) { this.followResponsibility = followResponsibility; }
 
+    public void setRetainDays(Long retainDays) { this.retainDays = retainDays; }
     public String getRetainNature() { return retainNature; }
     public void setRetainNature(String retainNature) { this.retainNature = retainNature; }
 

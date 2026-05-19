@@ -19,10 +19,10 @@ public interface ICrmPatchTaskService
     public List<CrmPatchTaskDetail> selectDetailsByTaskId(Long taskId);
 
     /** 查询当前用户的代办明细 */
-    public List<CrmPatchTaskDetail> selectMyTaskDetails(String nickName, CrmPatchTaskDetail query);
+    public List<CrmPatchTaskDetail> selectMyTaskDetails(CrmPatchTaskDetail query);
 
     /** 确认代办明细，写入 crm_patch */
-    public int confirmDetails(Long[] detailIds);
+    public int confirmDetails(Long[] detailIds, List<String> allowedServiceManagers);
 
     public int deleteCrmPatchTaskByIds(Long[] ids);
 }

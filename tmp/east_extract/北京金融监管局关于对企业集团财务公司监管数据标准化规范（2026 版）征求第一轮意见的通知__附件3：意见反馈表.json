@@ -1,0 +1,135 @@
+﻿{
+    "Type":  "xlsx",
+    "Path":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件3：意见反馈表.xlsx",
+    "Sheets":  [
+                   {
+                       "Name":  "Sheet1",
+                       "SheetId":  "1",
+                       "Entry":  "xl/worksheets/sheet1.xml",
+                       "MaxRow":  3,
+                       "MaxColumn":  5,
+                       "Rows":  [
+                                    {
+                                        "RowNumber":  1,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "A1",
+                                                          "Row":  1,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  "意见收集（模板）"
+                                                      },
+                                                      {
+                                                          "Ref":  "D1",
+                                                          "Row":  1,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "E1",
+                                                          "Row":  1,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "B1",
+                                                          "Row":  1,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "C1",
+                                                          "Row":  1,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  2,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "B2",
+                                                          "Row":  2,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "E2",
+                                                          "Row":  2,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "A2",
+                                                          "Row":  2,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  "单位名称：                                      经办人：                              联系电话：          "
+                                                      },
+                                                      {
+                                                          "Ref":  "C2",
+                                                          "Row":  2,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "D2",
+                                                          "Row":  2,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  3,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "C3",
+                                                          "Row":  3,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  "问题描述"
+                                                      },
+                                                      {
+                                                          "Ref":  "E3",
+                                                          "Row":  3,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  "意见提出单位/机构"
+                                                      },
+                                                      {
+                                                          "Ref":  "D3",
+                                                          "Row":  3,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  "修改建议"
+                                                      },
+                                                      {
+                                                          "Ref":  "B3",
+                                                          "Row":  3,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  "数据项名称"
+                                                      },
+                                                      {
+                                                          "Ref":  "A3",
+                                                          "Row":  3,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  "数据表名称"
+                                                      }
+                                                  ]
+                                    }
+                                ]
+                   }
+               ]
+}

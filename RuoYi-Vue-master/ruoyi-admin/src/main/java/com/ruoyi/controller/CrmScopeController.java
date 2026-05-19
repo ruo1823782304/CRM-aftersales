@@ -11,9 +11,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysDept;
 import com.ruoyi.common.core.domain.entity.SysUser;
-import com.ruoyi.common.core.domain.model.LoginUser;
-import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.system.mapper.SysDeptMapper;
+import com.ruoyi.system.utils.CrmDataScopeUtils;
 import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
@@ -31,13 +30,25 @@ public class CrmScopeController
     private SysDeptMapper deptMapper;
 
     /**
+     * 获取当前用户的可见客户经理列表 [{userId, nickName}]
+     */
+    @GetMapping("/managers")
+    public AjaxResult managers()
+    {
+        return AjaxResult.success(CrmDataScopeUtils.resolveVisibleManagers());
+    }
+
+    /**
      * 获取当前用户的角色级别与可选数据范围
      */
     @GetMapping("/info")
     public AjaxResult info()
     {
-        LoginUser loginUser = SecurityUtils.getLoginUser();
-        SysUser user = loginUser.getUser();
+        SysUser user = CrmRoleLevelUtils.getCurrentResolvedUser();
+        if (user == null)
+        {
+            return AjaxResult.success(new HashMap<>());
+        }
         String roleLevel = CrmRoleLevelUtils.getCurrentRoleLevel();
 
         Map<String, Object> data = new HashMap<>();
@@ -48,6 +59,8 @@ public class CrmScopeController
         data.put("canConclude", CrmRoleLevelUtils.canConclude());
         data.put("canImportAnnualTask", CrmRoleLevelUtils.canImportAnnualTask());
         data.put("canSystemSettings", CrmRoleLevelUtils.canSystemSettings());
+        data.put("canViewUserSettings", CrmRoleLevelUtils.canViewUserSettings());
+        data.put("canViewUserRoleSettings", CrmRoleLevelUtils.canViewUserRoleSettings());
         data.put("deptId", user.getDeptId());
 
         // 构建 scopeOptions

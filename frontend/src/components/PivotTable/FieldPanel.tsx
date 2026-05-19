@@ -1,9 +1,8 @@
-import { Tag } from 'antd';
+import { Tag } from '@douyinfe/semi-ui';
 import type { FieldDef, DropZoneType } from './types';
 
 interface FieldPanelProps {
   fields: FieldDef[];
-  /** 已经在其他区域的字段 */
   usedFields: Set<string>;
 }
 
@@ -15,25 +14,32 @@ export default function FieldPanel({ fields, usedFields }: FieldPanelProps) {
     e.dataTransfer.effectAllowed = 'move';
   };
 
+  const colorFor = (type: FieldDef['type']) => {
+    if (type === 'number') return 'blue' as const;
+    if (type === 'date') return 'orange' as const;
+    return 'grey' as const;
+  };
+
   return (
     <div style={{ padding: '8px 0' }}>
-      <div style={{ fontSize: 12, color: '#8c8c8c', marginBottom: 6 }}>
+      <div style={{ fontSize: 12, color: 'var(--semi-color-text-2)', marginBottom: 6 }}>
         可用字段（拖拽到下方区域）
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minHeight: 28 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minHeight: 28 }}>
         {available.map(f => (
-          <Tag
+          <div
             key={f.field}
             draggable
             onDragStart={e => handleDragStart(e, f)}
-            style={{ cursor: 'grab', userSelect: 'none', margin: 0 }}
-            color={f.type === 'number' ? 'blue' : f.type === 'date' ? 'orange' : 'default'}
+            style={{ cursor: 'grab' }}
           >
-            {f.title}
-          </Tag>
+            <Tag color={colorFor(f.type)} size="large" style={{ userSelect: 'none' }}>
+              {f.title}
+            </Tag>
+          </div>
         ))}
         {available.length === 0 && (
-          <span style={{ color: '#bfbfbf', fontSize: 12 }}>所有字段已分配</span>
+          <span style={{ color: 'var(--semi-color-text-2)', fontSize: 12 }}>所有字段已分配</span>
         )}
       </div>
     </div>

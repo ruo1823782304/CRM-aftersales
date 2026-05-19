@@ -1,0 +1,644 @@
+﻿{
+    "Type":  "xlsx",
+    "Path":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\20210622 关于采集辖内财务公司EAST数据的通知(1)\\20210622 关于采集辖内财务公司EAST数据的通知\\附件3：标准化监管数据报送清单.xlsx",
+    "Sheets":  [
+                   {
+                       "Name":  "Sheet1",
+                       "SheetId":  "1",
+                       "Entry":  "xl/worksheets/sheet1.xml",
+                       "MaxRow":  11,
+                       "MaxColumn":  9,
+                       "Rows":  [
+                                    {
+                                        "RowNumber":  1,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "A1",
+                                                          "Row":  1,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  "附件5："
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  2,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "G2",
+                                                          "Row":  2,
+                                                          "Column":  "G",
+                                                          "ColumnNumber":  7,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "E2",
+                                                          "Row":  2,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "B2",
+                                                          "Row":  2,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "F2",
+                                                          "Row":  2,
+                                                          "Column":  "F",
+                                                          "ColumnNumber":  6,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "A2",
+                                                          "Row":  2,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  "XX公司标准化监管数据报送清单"
+                                                      },
+                                                      {
+                                                          "Ref":  "C2",
+                                                          "Row":  2,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "I2",
+                                                          "Row":  2,
+                                                          "Column":  "I",
+                                                          "ColumnNumber":  9,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "D2",
+                                                          "Row":  2,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "H2",
+                                                          "Row":  2,
+                                                          "Column":  "H",
+                                                          "ColumnNumber":  8,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  3,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "A3",
+                                                          "Row":  3,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  "填表人：             填表人联系方式：                   牵头部门负责人（签字）：                部门负责人联系方式：        "
+                                                      },
+                                                      {
+                                                          "Ref":  "C3",
+                                                          "Row":  3,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "B3",
+                                                          "Row":  3,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "I3",
+                                                          "Row":  3,
+                                                          "Column":  "I",
+                                                          "ColumnNumber":  9,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "D3",
+                                                          "Row":  3,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "F3",
+                                                          "Row":  3,
+                                                          "Column":  "F",
+                                                          "ColumnNumber":  6,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "H3",
+                                                          "Row":  3,
+                                                          "Column":  "H",
+                                                          "ColumnNumber":  8,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "G3",
+                                                          "Row":  3,
+                                                          "Column":  "G",
+                                                          "ColumnNumber":  7,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "E3",
+                                                          "Row":  3,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  4,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "E4",
+                                                          "Row":  4,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  "文件名"
+                                                      },
+                                                      {
+                                                          "Ref":  "D4",
+                                                          "Row":  4,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  "是否完整反映业务情况"
+                                                      },
+                                                      {
+                                                          "Ref":  "H4",
+                                                          "Row":  4,
+                                                          "Column":  "H",
+                                                          "ColumnNumber":  8,
+                                                          "Value":  "是否校验"
+                                                      },
+                                                      {
+                                                          "Ref":  "F4",
+                                                          "Row":  4,
+                                                          "Column":  "F",
+                                                          "ColumnNumber":  6,
+                                                          "Value":  "文件特征码"
+                                                      },
+                                                      {
+                                                          "Ref":  "A4",
+                                                          "Row":  4,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  "数据期次"
+                                                      },
+                                                      {
+                                                          "Ref":  "C4",
+                                                          "Row":  4,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  "记录数"
+                                                      },
+                                                      {
+                                                          "Ref":  "I4",
+                                                          "Row":  4,
+                                                          "Column":  "I",
+                                                          "ColumnNumber":  9,
+                                                          "Value":  "备注"
+                                                      },
+                                                      {
+                                                          "Ref":  "B4",
+                                                          "Row":  4,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  "表名"
+                                                      },
+                                                      {
+                                                          "Ref":  "G4",
+                                                          "Row":  4,
+                                                          "Column":  "G",
+                                                          "ColumnNumber":  7,
+                                                          "Value":  "文件大小(M)"
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  5,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "G5",
+                                                          "Row":  5,
+                                                          "Column":  "G",
+                                                          "ColumnNumber":  7,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "D5",
+                                                          "Row":  5,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "H5",
+                                                          "Row":  5,
+                                                          "Column":  "H",
+                                                          "ColumnNumber":  8,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "A5",
+                                                          "Row":  5,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "C5",
+                                                          "Row":  5,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "I5",
+                                                          "Row":  5,
+                                                          "Column":  "I",
+                                                          "ColumnNumber":  9,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "F5",
+                                                          "Row":  5,
+                                                          "Column":  "F",
+                                                          "ColumnNumber":  6,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "E5",
+                                                          "Row":  5,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "B5",
+                                                          "Row":  5,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  6,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "A6",
+                                                          "Row":  6,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "I6",
+                                                          "Row":  6,
+                                                          "Column":  "I",
+                                                          "ColumnNumber":  9,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "H6",
+                                                          "Row":  6,
+                                                          "Column":  "H",
+                                                          "ColumnNumber":  8,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "F6",
+                                                          "Row":  6,
+                                                          "Column":  "F",
+                                                          "ColumnNumber":  6,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "G6",
+                                                          "Row":  6,
+                                                          "Column":  "G",
+                                                          "ColumnNumber":  7,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "C6",
+                                                          "Row":  6,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "D6",
+                                                          "Row":  6,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "E6",
+                                                          "Row":  6,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "B6",
+                                                          "Row":  6,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  7,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "E7",
+                                                          "Row":  7,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "D7",
+                                                          "Row":  7,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "H7",
+                                                          "Row":  7,
+                                                          "Column":  "H",
+                                                          "ColumnNumber":  8,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "F7",
+                                                          "Row":  7,
+                                                          "Column":  "F",
+                                                          "ColumnNumber":  6,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "A7",
+                                                          "Row":  7,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "C7",
+                                                          "Row":  7,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "B7",
+                                                          "Row":  7,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "I7",
+                                                          "Row":  7,
+                                                          "Column":  "I",
+                                                          "ColumnNumber":  9,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "G7",
+                                                          "Row":  7,
+                                                          "Column":  "G",
+                                                          "ColumnNumber":  7,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  8,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "D8",
+                                                          "Row":  8,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "G8",
+                                                          "Row":  8,
+                                                          "Column":  "G",
+                                                          "ColumnNumber":  7,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "A8",
+                                                          "Row":  8,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "C8",
+                                                          "Row":  8,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "H8",
+                                                          "Row":  8,
+                                                          "Column":  "H",
+                                                          "ColumnNumber":  8,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "I8",
+                                                          "Row":  8,
+                                                          "Column":  "I",
+                                                          "ColumnNumber":  9,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "B8",
+                                                          "Row":  8,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "F8",
+                                                          "Row":  8,
+                                                          "Column":  "F",
+                                                          "ColumnNumber":  6,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "E8",
+                                                          "Row":  8,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  9,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "I9",
+                                                          "Row":  9,
+                                                          "Column":  "I",
+                                                          "ColumnNumber":  9,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "E9",
+                                                          "Row":  9,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "G9",
+                                                          "Row":  9,
+                                                          "Column":  "G",
+                                                          "ColumnNumber":  7,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "F9",
+                                                          "Row":  9,
+                                                          "Column":  "F",
+                                                          "ColumnNumber":  6,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "A9",
+                                                          "Row":  9,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  "说明：\n（1）是否完整反映业务情况：对照各接口表记录数认真评估所报数据是否真实、准确反映本机构业务情况。\n（2）文件特征码：该文件的MD5特征值。\n（3）是否校验：是否对所报送数据文件进行格式校验。\n"
+                                                      },
+                                                      {
+                                                          "Ref":  "H9",
+                                                          "Row":  9,
+                                                          "Column":  "H",
+                                                          "ColumnNumber":  8,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "C9",
+                                                          "Row":  9,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "B9",
+                                                          "Row":  9,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "D9",
+                                                          "Row":  9,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  10,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "F10",
+                                                          "Row":  10,
+                                                          "Column":  "F",
+                                                          "ColumnNumber":  6,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "D10",
+                                                          "Row":  10,
+                                                          "Column":  "D",
+                                                          "ColumnNumber":  4,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "G10",
+                                                          "Row":  10,
+                                                          "Column":  "G",
+                                                          "ColumnNumber":  7,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "E10",
+                                                          "Row":  10,
+                                                          "Column":  "E",
+                                                          "ColumnNumber":  5,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "I10",
+                                                          "Row":  10,
+                                                          "Column":  "I",
+                                                          "ColumnNumber":  9,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "B10",
+                                                          "Row":  10,
+                                                          "Column":  "B",
+                                                          "ColumnNumber":  2,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "H10",
+                                                          "Row":  10,
+                                                          "Column":  "H",
+                                                          "ColumnNumber":  8,
+                                                          "Value":  ""
+                                                      },
+                                                      {
+                                                          "Ref":  "C10",
+                                                          "Row":  10,
+                                                          "Column":  "C",
+                                                          "ColumnNumber":  3,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    },
+                                    {
+                                        "RowNumber":  11,
+                                        "Cells":  [
+                                                      {
+                                                          "Ref":  "A11",
+                                                          "Row":  11,
+                                                          "Column":  "A",
+                                                          "ColumnNumber":  1,
+                                                          "Value":  ""
+                                                      }
+                                                  ]
+                                    }
+                                ]
+                   }
+               ]
+}

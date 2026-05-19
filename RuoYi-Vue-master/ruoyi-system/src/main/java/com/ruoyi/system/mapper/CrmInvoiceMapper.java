@@ -17,6 +17,21 @@ public interface CrmInvoiceMapper
 
     public CrmInvoice selectByPaymentRound(@Param("paymentRound") String paymentRound);
 
+    public int countByPaymentRoundsAndScope(@Param("paymentRounds") List<String> paymentRounds,
+                                            @Param("responsibleUserIdScope") List<Long> responsibleUserIdScope);
+
+    public int markCompletedByPaymentRoundsAndScope(@Param("paymentRounds") List<String> paymentRounds,
+                                                     @Param("responsibleUserIdScope") List<Long> responsibleUserIdScope);
+
+    /**
+     * 已完成同步：按 payment_round 定位开票行，全量回写完成态：
+     * invoiced='是', invoice_amount, invoice_date, focus='已完成'。
+     */
+    public int markInvoiceCompletedByPaymentRound(@Param("paymentRound") String paymentRound,
+                                                   @Param("invoiceAmount") java.math.BigDecimal invoiceAmount,
+                                                   @Param("invoiceDate") java.util.Date invoiceDate,
+                                                   @Param("responsibleUserIdScope") List<Long> responsibleUserIdScope);
+
     public int insertCrmInvoice(CrmInvoice crmInvoice);
 
     public int updateCrmInvoice(CrmInvoice crmInvoice);

@@ -33,7 +33,15 @@
 }
 
 /* ---------- 全局基础 ---------- */
+html,
+body,
+#root {
+  width: 100%;
+  min-height: 100%;
+}
+
 body {
+  margin: 0;
   background: #f5f7fa;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -52,21 +60,203 @@ body {
 
 /* 搜索区域卡片（粘性定位）— 去掉下圆角和阴影，与下方卡片无缝衔接 */
 div[style*="sticky"] > .ant-card {
+  border: 1px solid #e6eaf0 !important;
+  border-radius: 8px 8px 0 0 !important;
   border-bottom-left-radius: 0 !important;
   border-bottom-right-radius: 0 !important;
   box-shadow: none !important;
+  margin-bottom: 0 !important;
+}
+
+div[style*="sticky"] > .ant-card > .ant-card-body {
+  padding: 18px 20px 14px !important;
+}
+
+.ant-card[style*="sticky"] {
+  border: 1px solid #e6eaf0 !important;
+  border-radius: 8px 8px 0 0 !important;
+  box-shadow: none !important;
+  margin-bottom: 0 !important;
+}
+
+.ant-card[style*="sticky"] > .ant-card-body {
+  padding: 18px 20px 14px !important;
+}
+
+div[style*="sticky"] > .ant-card .ant-form-inline,
+.ant-card[style*="sticky"] .ant-form-inline {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(150px, 1fr));
+  gap: 12px !important;
+  align-items: end !important;
+}
+
+div[style*="sticky"] > .ant-card .ant-form-inline .ant-form-item,
+.ant-card[style*="sticky"] .ant-form-inline .ant-form-item {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  margin: 0 !important;
+  min-width: 0;
+}
+
+div[style*="sticky"] > .ant-card .ant-form-inline .ant-form-item-label,
+.ant-card[style*="sticky"] .ant-form-inline .ant-form-item-label {
+  padding: 0 !important;
+  text-align: left !important;
+}
+
+div[style*="sticky"] > .ant-card .ant-form-inline .ant-form-item-label > label,
+.ant-card[style*="sticky"] .ant-form-inline .ant-form-item-label > label {
+  height: auto;
+  margin-bottom: 6px;
+  color: #344054;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+div[style*="sticky"] > .ant-card .ant-form-inline .ant-form-item-label > label::after,
+.ant-card[style*="sticky"] .ant-form-inline .ant-form-item-label > label::after {
+  display: none;
+}
+
+div[style*="sticky"] > .ant-card .ant-input,
+div[style*="sticky"] > .ant-card .ant-select-selector,
+.ant-card[style*="sticky"] .ant-input,
+.ant-card[style*="sticky"] .ant-select-selector {
+  min-height: 40px !important;
+  border-radius: 6px !important;
+}
+
+div[style*="sticky"] > .ant-card .ant-form-inline > .ant-form-item:has(.ant-space),
+.ant-card[style*="sticky"] .ant-form-inline > .ant-form-item:has(.ant-space) {
+  grid-column: 1 / -1;
+  flex-direction: row !important;
+}
+
+div[style*="sticky"] > .ant-card .ant-form-inline > .ant-form-item:has(.ant-space) .ant-form-item-control,
+.ant-card[style*="sticky"] .ant-form-inline > .ant-form-item:has(.ant-space) .ant-form-item-control {
+  width: 100%;
+}
+
+div[style*="sticky"] > .ant-card .ant-form-inline > .ant-form-item:has(.ant-space) .ant-space,
+.ant-card[style*="sticky"] .ant-form-inline > .ant-form-item:has(.ant-space) .ant-space {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 8px !important;
+}
+
+div[style*="sticky"] > .ant-card .ant-form-inline > .ant-form-item:has(.ant-space) .ant-space-item:has(.column-freeze-control),
+.ant-card[style*="sticky"] .ant-form-inline > .ant-form-item:has(.ant-space) .ant-space-item:has(.column-freeze-control) {
+  margin-left: auto;
+}
+
+div[style*="sticky"] > .ant-card .ant-btn,
+.ant-card[style*="sticky"] .ant-btn {
+  height: 40px;
+  border-radius: 6px;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(150px, 1fr));
+  gap: 12px !important;
+  align-items: end !important;
+  margin-bottom: 14px !important;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child .ant-form-item {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  margin: 0 !important;
+  min-width: 0;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child .ant-form-item-label {
+  padding: 0 !important;
+  text-align: left !important;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child .ant-form-item-label > label {
+  height: auto;
+  margin-bottom: 6px;
+  color: #344054;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child .ant-form-item-label > label::after {
+  display: none;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child .ant-input,
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child .ant-select-selector,
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child .ant-btn {
+  min-height: 40px !important;
+  border-radius: 6px !important;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child > .ant-form-item:has(.ant-space) {
+  grid-column: 1 / -1;
+  flex-direction: row !important;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child > .ant-form-item:has(.ant-space) .ant-form-item-control {
+  width: 100%;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child > .ant-form-item:has(.ant-space) .ant-space {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 8px !important;
+}
+
+.ant-card:has(.crm-freezable-table) > .ant-card-body > .ant-form-inline:first-child > .ant-form-item:has(.ant-space) .ant-space-item:has(.column-freeze-control) {
+  margin-left: auto;
 }
 
 /* 紧邻 sticky 搜索栏下方的表格卡片 — 去掉上圆角、顶部内边距，抑制悬浮阴影膨胀 */
 div[style*="sticky"] + .ant-card {
+  border: 1px solid #e6eaf0 !important;
+  border-top: none !important;
   border-top-left-radius: 0 !important;
   border-top-right-radius: 0 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.05) !important;
+}
+
+.ant-card[style*="sticky"] + .ant-card {
+  border: 1px solid #e6eaf0 !important;
+  border-top: none !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.05) !important;
 }
 div[style*="sticky"] + .ant-card > .ant-card-body {
-  padding-top: 0 !important;
+  padding: 0 !important;
+}
+.ant-card[style*="sticky"] + .ant-card > .ant-card-body {
+  padding: 0 !important;
+}
+div[style*="sticky"] + .ant-card > .ant-card-body > .ant-space:first-child,
+.ant-card[style*="sticky"] + .ant-card > .ant-card-body > .ant-space:first-child {
+  margin-bottom: 0 !important;
+  padding: 14px 16px 12px !important;
 }
 div[style*="sticky"] + .ant-card:hover {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+}
+
+.ant-card:has(> .ant-card-body > .crm-freezable-table:first-child) {
+  border: 1px solid #e6eaf0 !important;
+  border-radius: 0 0 8px 8px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.05) !important;
+}
+
+.ant-card:has(> .ant-card-body > .crm-freezable-table:first-child) > .ant-card-body {
+  padding: 0 !important;
 }
 
 /* ---------- Ant Design 表格 ---------- */
@@ -147,13 +337,322 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
   background: #fff !important;
 }
 
+/* ---------- Semi Design 新签信息试点 ---------- */
+.semi-contract-page {
+  width: 100%;
+  margin-top: -20px;
+  color: #1f2933;
+}
+
+.semi-contract-sticky-search {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: #f5f7fa;
+  padding-bottom: 0;
+}
+
+.semi-contract-filter-card,
+.semi-contract-table-card {
+  border-radius: 8px !important;
+  border: 1px solid #e6eaf0 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.05) !important;
+}
+
+.semi-contract-filter-card {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+.semi-contract-filter-card .semi-card-body {
+  padding: 14px 16px 12px !important;
+}
+
+.semi-contract-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(150px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.semi-contract-filter-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #4b5563;
+}
+
+.semi-contract-filter-item .semi-input-wrapper,
+.semi-contract-filter-item .semi-select {
+  width: 100%;
+}
+
+.semi-contract-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+}
+
+.semi-contract-action-group,
+.semi-contract-freeze-control,
+.semi-contract-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.semi-contract-freeze-control {
+  justify-content: flex-end;
+  min-width: min(100%, 520px);
+}
+
+.semi-contract-freeze-hint {
+  color: #667085;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.semi-contract-table-card {
+  border-top: none !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+.semi-contract-table-card .semi-card-body {
+  padding: 0 !important;
+}
+
+.semi-contract-top-scroll {
+  position: relative;
+  z-index: 56;
+  height: 14px;
+  overflow-x: scroll;
+  overflow-y: hidden;
+  background: #f8fafc;
+  border-top: 1px solid #e6eaf0;
+  border-bottom: 1px solid #edf1f6;
+  scrollbar-width: thin;
+}
+
+.semi-contract-top-scroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.semi-contract-top-scroll::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
+
+.semi-contract-top-scroll::-webkit-scrollbar-thumb {
+  background: rgba(22, 119, 255, 0.26);
+  border-radius: 4px;
+}
+
+.semi-contract-table-wrap {
+  --semi-contract-body-height: 520px;
+}
+
+.semi-contract-table .semi-table-container {
+  border-radius: 0 0 8px 8px;
+  overflow: visible;
+}
+
+.semi-contract-table .semi-table-body {
+  height: var(--semi-contract-body-height) !important;
+  max-height: var(--semi-contract-body-height) !important;
+  overflow-x: auto !important;
+  overflow-y: auto !important;
+}
+
+.semi-contract-table .semi-table-body::-webkit-scrollbar {
+  width: 6px;
+  height: 10px !important;
+}
+
+.semi-contract-table .semi-table-body::-webkit-scrollbar:horizontal {
+  height: 10px !important;
+}
+
+.semi-contract-table .semi-table-body {
+  scrollbar-width: thin;
+}
+
+.semi-contract-table .semi-table-body > .semi-table .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 120 !important;
+}
+
+.semi-contract-table .semi-table-body > .semi-table .semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-left,
+.semi-contract-table .semi-table-body > .semi-table .semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-right {
+  z-index: 140 !important;
+}
+
+.semi-contract-table .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: #f8fafc !important;
+  color: #344054 !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  border-bottom: 1px solid #e6eaf0 !important;
+  padding: 12px 12px !important;
+  text-align: center !important;
+}
+
+.semi-contract-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  color: #1f2933 !important;
+  font-size: 13px !important;
+  border-bottom: 1px solid #edf1f6 !important;
+  padding: 9px 12px !important;
+  text-align: center !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.semi-contract-table .semi-table-thead > .semi-table-row > .semi-table-row-head .semi-table-column-title {
+  justify-content: center !important;
+}
+
+.semi-contract-table .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell,
+.semi-contract-table .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell.semi-table-cell-fixed-left,
+.semi-contract-table .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell.semi-table-cell-fixed-right {
+  background: #f3f8ff !important;
+  background-image: none !important;
+}
+
+.semi-contract-table .semi-table-cell-fixed-left,
+.semi-contract-table .semi-table-cell-fixed-right,
+.semi-contract-table .semi-table-row-head.semi-table-cell-fixed-left,
+.semi-contract-table .semi-table-row-head.semi-table-cell-fixed-right {
+  background-clip: padding-box !important;
+}
+
+.semi-contract-table .semi-table-tbody > .semi-table-row > .semi-table-cell-fixed-left,
+.semi-contract-table .semi-table-tbody > .semi-table-row > .semi-table-cell-fixed-right {
+  background: #fff !important;
+}
+
+.semi-contract-table .semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-left,
+.semi-contract-table .semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-right {
+  background: #f8fafc !important;
+}
+
+.semi-contract-table .semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-left-last,
+.semi-contract-table .semi-table-tbody > .semi-table-row > .semi-table-cell-fixed-left-last {
+  box-shadow: 6px 0 12px -10px rgba(15, 23, 42, 0.38) !important;
+}
+
+.semi-contract-table .semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-right-first,
+.semi-contract-table .semi-table-tbody > .semi-table-row > .semi-table-cell-fixed-right-first {
+  box-shadow: -6px 0 12px -10px rgba(15, 23, 42, 0.38) !important;
+}
+
+.semi-contract-table .react-resizable-handle {
+  width: 8px !important;
+  right: -4px !important;
+  background: transparent !important;
+}
+
+.semi-contract-table .react-resizable-handle:hover,
+.semi-contract-table .resizing .react-resizable-handle:hover {
+  background: #1677ff !important;
+}
+
+.semi-contract-table .semi-table-pagination-outer {
+  padding: 14px 16px !important;
+  background: #fff;
+}
+
+.crm-pagination-compact .semi-table-pagination-outer,
+.crm-freezable-table--compact .semi-table-pagination-outer,
+.contract-list-table .semi-table-pagination-outer {
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 16px 6px !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+
+.crm-pagination-compact .semi-table-pagination-info,
+.contract-list-table .semi-table-pagination-info {
+  min-width: 0;
+  white-space: nowrap;
+  line-height: 20px;
+}
+
+.crm-pagination-compact .semi-table-pagination-wrapper,
+.contract-list-table .semi-table-pagination-wrapper {
+  min-width: 0;
+  margin-left: auto;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.crm-pagination-compact .semi-pagination,
+.contract-list-table .semi-pagination {
+  margin: 0 !important;
+  white-space: nowrap;
+}
+
+.semi-compat-form-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.semi-compat-form-label {
+  color: #344054;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.semi-compat-form-item .semi-input-wrapper,
+.semi-compat-form-item .semi-input-number,
+.semi-compat-form-item .semi-select,
+.semi-compat-form-item .semi-datepicker {
+  width: 100%;
+}
+
+@media (max-width: 1200px) {
+  .semi-contract-filter-grid {
+    grid-template-columns: repeat(3, minmax(150px, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .semi-contract-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .semi-contract-freeze-control,
+  .semi-contract-freeze-control .semi-select {
+    width: 100% !important;
+  }
+
+  .semi-contract-freeze-hint {
+    white-space: normal;
+  }
+}
+
 /* ---------- 列冻结配置 ---------- */
 .column-freeze-control {
   display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
   max-width: min(420px, calc(100vw - 48px));
 }
 
-.column-freeze-control .ant-select {
+.column-freeze-control .semi-select {
   max-width: min(300px, calc(100vw - 132px));
 }
 
@@ -162,10 +661,126 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
     width: 100%;
   }
 
-  .column-freeze-control .ant-select {
+  .column-freeze-control .semi-select {
     flex: 1;
     min-width: 0 !important;
   }
+}
+
+/* ---------- 复用数据表格组件 ---------- */
+.crm-freezable-table {
+  --crm-data-body-height: auto;
+  width: 100%;
+  overflow: hidden;
+}
+
+.crm-freezable-top-scroll {
+  position: relative;
+  z-index: 56;
+  height: 14px;
+  overflow-x: scroll;
+  overflow-y: hidden;
+  background: #f8fafc;
+  border-top: 1px solid #e6eaf0;
+  border-bottom: 1px solid #edf1f6;
+  scrollbar-width: thin;
+}
+
+.crm-freezable-top-scroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.crm-freezable-top-scroll::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
+
+.crm-freezable-top-scroll::-webkit-scrollbar-thumb {
+  background: rgba(22, 119, 255, 0.26);
+  border-radius: 4px;
+}
+
+.crm-freezable-ant-table .ant-table {
+  border-radius: 0 0 8px 8px !important;
+  overflow: hidden;
+}
+
+.crm-freezable-ant-table .ant-table-container {
+  border-start-start-radius: 0 !important;
+  border-start-end-radius: 0 !important;
+}
+
+.crm-freezable-ant-table .ant-table-thead > tr > th,
+.crm-freezable-ant-table .ant-table-thead > tr > td {
+  background: #f8fafc !important;
+  color: #344054 !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  text-align: center !important;
+  height: 44px !important;
+  padding: 12px 12px !important;
+  border-bottom: 1px solid #e6eaf0 !important;
+  vertical-align: middle !important;
+}
+
+.crm-freezable-ant-table .ant-table-tbody > tr > td {
+  color: #1f2933 !important;
+  font-size: 13px !important;
+  text-align: center !important;
+  vertical-align: middle !important;
+  padding: 9px 12px !important;
+  border-bottom: 1px solid #edf1f6 !important;
+}
+
+.crm-freezable-ant-table .ant-table-tbody > tr:hover > td,
+.crm-freezable-ant-table .ant-table-tbody > tr:hover > td.ant-table-cell-fix-left,
+.crm-freezable-ant-table .ant-table-tbody > tr:hover > td.ant-table-cell-fix-right {
+  background: #f3f8ff !important;
+}
+
+.crm-freezable-ant-table .ant-table-cell-fix-left,
+.crm-freezable-ant-table .ant-table-cell-fix-right {
+  background-clip: padding-box !important;
+}
+
+.crm-freezable-ant-table .ant-table-tbody > tr > td.ant-table-cell-fix-left,
+.crm-freezable-ant-table .ant-table-tbody > tr > td.ant-table-cell-fix-right {
+  background: #fff !important;
+}
+
+.crm-freezable-ant-table .ant-table-thead > tr > th.ant-table-cell-fix-left,
+.crm-freezable-ant-table .ant-table-thead > tr > th.ant-table-cell-fix-right {
+  background: #f8fafc !important;
+}
+
+.crm-freezable-ant-table .ant-table-cell-fix-left-last {
+  box-shadow: 6px 0 12px -10px rgba(15, 23, 42, 0.38) !important;
+}
+
+.crm-freezable-ant-table .ant-table-cell-fix-right-first {
+  box-shadow: -6px 0 12px -10px rgba(15, 23, 42, 0.38) !important;
+}
+
+.crm-freezable-ant-table .ant-table-body {
+  height: var(--crm-data-body-height) !important;
+  max-height: var(--crm-data-body-height) !important;
+  overflow-x: auto !important;
+  overflow-y: auto !important;
+  scrollbar-gutter: stable;
+}
+
+.crm-freezable-ant-table .ant-table-body::-webkit-scrollbar {
+  width: 6px;
+  height: 10px !important;
+}
+
+.crm-freezable-ant-table .ant-table-body::-webkit-scrollbar:horizontal {
+  height: 10px !important;
+}
+
+.crm-freezable-ant-table .ant-table-pagination {
+  margin: 0 !important;
+  padding: 14px 16px !important;
+  background: #fff;
 }
 
 /* ---------- 非连续 / 中间列冻结表格 ---------- */

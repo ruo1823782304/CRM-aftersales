@@ -3,12 +3,11 @@ package com.ruoyi.system.utils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import com.ruoyi.common.core.domain.BaseEntity;
 import com.ruoyi.common.core.domain.entity.SysDept;
 import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.core.domain.entity.SysUser;
-import com.ruoyi.common.core.domain.model.LoginUser;
-import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.spring.SpringUtils;
 import com.ruoyi.system.mapper.SysDeptMapper;
 import com.ruoyi.system.mapper.SysUserMapper;
@@ -49,19 +48,55 @@ public class CrmDataScopeUtils
      */
     public static void setResponsibleScope(BaseEntity entity)
     {
-        LoginUser loginUser = SecurityUtils.getLoginUser();
-        if (loginUser == null)
+        SysUser currentUser = CrmRoleLevelUtils.getCurrentResolvedUser();
+        if (currentUser == null)
         {
             entity.getParams().put("responsibleUserIdScope", Collections.singletonList(-1L));
             entity.getParams().put("responsibleScope", Collections.singletonList("__IMPOSSIBLE__"));
             return;
         }
 
-        SysUser currentUser = loginUser.getUser();
+        // 读取前端传入的 dataScope 参数（提前读取，admin 也需根据它判断是否要过滤）
+        Object earlyDataScopeObj = entity.getParams().get("dataScope");
+        String earlyRequestedScope = (earlyDataScopeObj != null) ? earlyDataScopeObj.toString().trim() : "";
 
-        // 超级管理员（userId=1）不过滤
+        // 超级管理员（userId=1）：仅在请求范围为空或 "all" 时不过滤；
+        // 若显式传入 self / user:<id> / dept:<id>，按请求范围过滤。
         if (currentUser.isAdmin())
         {
+            if (earlyRequestedScope.isEmpty() || "all".equals(earlyRequestedScope))
+            {
+                return;
+            }
+            SysUserMapper adminUserMapper = SpringUtils.getBean(SysUserMapper.class);
+            List<Long> adminUserIds;
+            if ("self".equals(earlyRequestedScope))
+            {
+                adminUserIds = Collections.singletonList(currentUser.getUserId());
+            }
+            else if (earlyRequestedScope.startsWith("user:"))
+            {
+                adminUserIds = Collections.singletonList(Long.parseLong(earlyRequestedScope.substring(5)));
+            }
+            else if (earlyRequestedScope.startsWith("dept:"))
+            {
+                adminUserIds = adminUserMapper.selectUserIdsByDeptIdAndChildren(Long.parseLong(earlyRequestedScope.substring(5)));
+            }
+            else
+            {
+                return;
+            }
+            if (adminUserIds == null || adminUserIds.isEmpty())
+            {
+                adminUserIds = Collections.singletonList(-1L);
+            }
+            entity.getParams().put("responsibleUserIdScope", adminUserIds);
+            List<String> adminNames = adminUserMapper.selectNickNamesByUserIds(adminUserIds);
+            if (adminNames == null || adminNames.isEmpty())
+            {
+                adminNames = Collections.singletonList("__IMPOSSIBLE__");
+            }
+            entity.getParams().put("responsibleScope", adminNames);
             return;
         }
 
@@ -153,16 +188,11 @@ public class CrmDataScopeUtils
         if (userIds != null && !userIds.isEmpty())
         {
             entity.getParams().put("responsibleUserIdScope", userIds);
-            // 兼容旧 Mapper：同时生成昵称列表
-            List<String> names = new ArrayList<>();
-            names.add(currentUser.getNickName());
-            if (userIds.size() > 1 || !userIds.get(0).equals(currentUser.getUserId()))
+            // 兼容旧数据：部分导入记录只有负责人姓名，没有 responsible_user_id。
+            List<String> names = userMapper.selectNickNamesByUserIds(userIds);
+            if (names == null || names.isEmpty())
             {
-                names = userMapper.selectNickNamesByDeptIdAndChildren(deptId != null ? deptId : 0L);
-                if (names == null || names.isEmpty())
-                {
-                    names = Collections.singletonList(currentUser.getNickName());
-                }
+                names = Collections.singletonList(currentUser.getNickName());
             }
             entity.getParams().put("responsibleScope", names);
         }
@@ -200,6 +230,92 @@ public class CrmDataScopeUtils
             default:
                 return Collections.singletonList(currentUser.getUserId());
         }
+    }
+
+    /**
+     * 解析当前登录用户的"可见客户经理"列表（按其角色最宽 data_scope 计算），
+     * 返回 [{userId, nickName}, ...]。前端用于"客户经理"筛选下拉。
+     * <ul>
+     *   <li>admin / data_scope=1 → 全部启用用户</li>
+     *   <li>data_scope=4/2 → 本部门及以下</li>
+     *   <li>data_scope=3 → 本部门</li>
+     *   <li>data_scope=5（仅本人）→ 仅当前用户</li>
+     * </ul>
+     */
+    public static List<Map<String, Object>> resolveVisibleManagers()
+    {
+        SysUser currentUser = CrmRoleLevelUtils.getCurrentResolvedUser();
+        if (currentUser == null)
+        {
+            return Collections.emptyList();
+        }
+
+        SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
+
+        // admin 不过滤，返回全部用户
+        if (currentUser.isAdmin())
+        {
+            return userMapper.selectAllActiveUserBriefs();
+        }
+
+        // 取最宽 data_scope
+        String broadestScope = DATA_SCOPE_SELF;
+        boolean hasAllScope = false;
+        if (currentUser.getRoles() != null)
+        {
+            for (SysRole role : currentUser.getRoles())
+            {
+                if ("0".equals(role.getStatus()) && role.getDataScope() != null)
+                {
+                    if (DATA_SCOPE_ALL.equals(role.getDataScope()))
+                    {
+                        hasAllScope = true;
+                        break;
+                    }
+                    if (role.getDataScope().compareTo(broadestScope) < 0)
+                    {
+                        broadestScope = role.getDataScope();
+                    }
+                }
+            }
+        }
+
+        if (hasAllScope)
+        {
+            return userMapper.selectAllActiveUserBriefs();
+        }
+
+        // 仅本人 / 无角色 → 仅当前用户
+        if (DATA_SCOPE_SELF.equals(broadestScope) || currentUser.getRoles() == null || currentUser.getRoles().isEmpty())
+        {
+            return userMapper.selectUserBriefsByUserIds(Collections.singletonList(currentUser.getUserId()));
+        }
+
+        Long deptId = currentUser.getDeptId();
+        if (deptId == null)
+        {
+            return userMapper.selectUserBriefsByUserIds(Collections.singletonList(currentUser.getUserId()));
+        }
+
+        List<Long> userIds;
+        switch (broadestScope)
+        {
+            case DATA_SCOPE_CUSTOM:
+            case DATA_SCOPE_DEPT_AND_CHILD:
+                userIds = userMapper.selectUserIdsByDeptIdAndChildren(deptId);
+                break;
+            case DATA_SCOPE_DEPT:
+                userIds = userMapper.selectUserIdsByDeptId(deptId);
+                break;
+            default:
+                userIds = Collections.singletonList(currentUser.getUserId());
+        }
+
+        if (userIds == null || userIds.isEmpty())
+        {
+            return Collections.emptyList();
+        }
+        return userMapper.selectUserBriefsByUserIds(userIds);
     }
 
     /**

@@ -52,10 +52,22 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
             <if test="needChange != null and needChange != ''"> and need_change = #{needChange}</if>
             <if test="focus != null and focus != ''"> and focus = #{focus}</if>
+            <if test="(focus == null or focus == '') and params != null and params.hideInactiveCompleted != null and params.hideInactiveCompleted">
+                and (focus is null or focus not in ('未激活', '已完成'))
+            </if>
             <if test="contractNo != null and contractNo != ''"> and contract_no like concat('%', #{contractNo}, '%')</if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and responsible_user_id in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            responsible_user_id is null
+                            and responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
         </where>
         order by create_time desc
@@ -79,6 +91,43 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where payment_round = #{paymentRound}
         limit 1
     </select>
+
+    <select id="countByPaymentRoundsAndScope" resultType="int">
+        select count(*) from crm_invoice
+        where payment_round in
+        <foreach collection="paymentRounds" item="paymentRound" open="(" separator="," close=")">#{paymentRound}</foreach>
+        <if test="responsibleUserIdScope != null">
+            and responsible_user_id in
+            <foreach collection="responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+        </if>
+    </select>
+
+    <update id="markCompletedByPaymentRoundsAndScope">
+        update crm_invoice
+        set focus = '已完成', update_time = now()
+        where payment_round in
+        <foreach collection="paymentRounds" item="paymentRound" open="(" separator="," close=")">#{paymentRound}</foreach>
+        and (focus is null or focus &lt;&gt; '已完成')
+        <if test="responsibleUserIdScope != null">
+            and responsible_user_id in
+            <foreach collection="responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+        </if>
+    </update>
+
+    <!-- 已完成同步：按 payment_round 全量回写完成态 -->
+    <update id="markInvoiceCompletedByPaymentRound">
+        update crm_invoice
+        set invoiced = '是',
+            <if test="invoiceAmount != null">invoice_amount = #{invoiceAmount},</if>
+            <if test="invoiceDate != null">invoice_date = #{invoiceDate},</if>
+            focus = '已完成',
+            update_time = now()
+        where payment_round = #{paymentRound}
+        <if test="responsibleUserIdScope != null">
+            and responsible_user_id in
+            <foreach collection="responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+        </if>
+    </update>
 
     <insert id="insertCrmInvoice" parameterType="CrmInvoice" useGeneratedKeys="true" keyProperty="id">
         insert into crm_invoice

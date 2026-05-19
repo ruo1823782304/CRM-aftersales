@@ -1,0 +1,27 @@
+﻿[
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范正文——中国银保监会集团财务公司监管数据标准化规范.docx",
+        "Output":  ".\\tmp\\east_extract_2021\\2021年EAST__规范正文——中国银保监会集团财务公司监管数据标准化规范.json",
+        "Type":  "docx"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范附件1——中国银保监会集团财务公司监管数据标准化规范报送说明.docx",
+        "Output":  ".\\tmp\\east_extract_2021\\2021年EAST__规范附件1——中国银保监会集团财务公司监管数据标准化规范报送说明.json",
+        "Type":  "docx"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范附件2——中国银保监会集团财务公司监管数据标准化规范采集技术接口说明.doc",
+        "Output":  ".\\tmp\\east_extract_2021\\2021年EAST__规范附件2——中国银保监会集团财务公司监管数据标准化规范采集技术接口说明.json",
+        "Type":  "doc-binary-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范附件3——中国银保监会集团财务公司监管数据标准化规范数据结构表【修订版】.xlsx",
+        "Output":  ".\\tmp\\east_extract_2021\\2021年EAST__规范附件3——中国银保监会集团财务公司监管数据标准化规范数据结构表【修订版】.json",
+        "Type":  "xlsx"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范附件4——中国银保监会集团财务公司监管数据标准化规范E-R图.jpg",
+        "Output":  ".\\tmp\\east_extract_2021\\2021年EAST__规范附件4——中国银保监会集团财务公司监管数据标准化规范E-R图.json",
+        "Type":  "jpg"
+    }
+]

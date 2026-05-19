@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import com.ruoyi.system.domain.CrmCustomerServiceDone;
 import com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper;
 import com.ruoyi.system.service.ICrmCustomerServiceDoneService;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 客户服务已完成Service业务层处理
@@ -38,6 +39,11 @@ public class CrmCustomerServiceDoneServiceImpl implements ICrmCustomerServiceDon
     @Override
     public int insert(CrmCustomerServiceDone done)
     {
+        if (done.getRemainingIssues() != null && done.getRemainingIssues().length() > 1000)
+        {
+            throw new IllegalArgumentException("遗留事项不能超过1000字");
+        }
+        fillResponsibleUserId(done);
         done.setCreateTime(DateUtils.getNowDate());
         return doneMapper.insertDone(done);
     }
@@ -46,5 +52,18 @@ public class CrmCustomerServiceDoneServiceImpl implements ICrmCustomerServiceDon
     public int deleteByIds(Long[] ids)
     {
         return doneMapper.deleteByIds(ids);
+    }
+
+    private void fillResponsibleUserId(CrmCustomerServiceDone done)
+    {
+        if (done == null || done.getResponsibleUserId() != null)
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(done.getResponsible());
+        if (userId != null)
+        {
+            done.setResponsibleUserId(userId);
+        }
     }
 }

@@ -1,34 +1,35 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, Tooltip } from 'antd';
-import { SearchOutlined, CheckOutlined, EditOutlined, StopOutlined, SendOutlined } from '@ant-design/icons';
-import { Resizable } from 'react-resizable';
-import 'react-resizable/css/styles.css';
-import type { ColumnsType } from 'antd/es/table';
+import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, Tooltip } from '../../components/SemiAntCompat';
+import { IconSearch, IconCheckChoiceStroked, IconEdit, IconStop, IconSend } from '@douyinfe/semi-icons';
+import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
+import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
 import {
   listIssueAnomalies, updateIssue, submitIssueProgress, submitIssueNote,
   concludeIssueAnomaly, dispatchIssueAnomaly, getProductSolutions,
 } from '../../api/issue';
+import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import { usePermission } from '../../contexts/PermissionContext';
 import { useHighlightRow } from '../../hooks/useHighlightRow';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
-
-const ResizableTitle = (props: any) => {
-  const { onResize, width, ...restProps } = props;
-  if (!width) return <th {...restProps} />;
-  return (
-    <Resizable width={width} height={0}
-      handle={<span className="react-resizable-handle" onClick={(e) => e.stopPropagation()}
-        style={{ position: 'absolute', right: -4, bottom: 0, zIndex: 1, width: 8, height: '100%', cursor: 'col-resize' }} />}
-      onResize={onResize} draggableOpts={{ enableUserSelectHack: false }}>
-      <th {...restProps} style={{ position: 'relative', ...restProps.style }} />
-    </Resizable>
-  );
-};
+import {
+  normalizeSemiValue,
+  SemiDataPage,
+  SemiFilterGrid,
+  SemiFilterItem,
+  SemiStickyFilter,
+  SemiTableCard,
+  SemiToolbar,
+} from '../../components/SemiDataPage';
+import {
+  ISSUE_ANOMALY_COLOR_MAP,
+  ISSUE_ANOMALY_OPTIONS,
+  ISSUE_ANOMALY_OPTIONS_WITH_NONE,
+} from './anomalyOptions';
 
 const defaultWidths: Record<string, number> = {
-  anomalySituation: 130, situationDesc: 140, issueCategory: 100, followResponsibility: 100,
+  anomalySituation: 130, issueCategory: 100, followResponsibility: 100,
   retainNature: 120, issueStatus: 140, currentProgress: 280, leaderNote: 220,
   submitStatus: 90, primaryResponsible: 110, issueNo: 120, title: 160,
   submitTime: 140, description: 220, assigner: 90, customerName: 160,
@@ -39,17 +40,9 @@ const defaultWidths: Record<string, number> = {
 
 const { TextArea } = Input;
 
-const anomalySituations = ['大批量问题', '补丁引发问题', '售后解决的需求', '承诺补丁未提供', '客诉问题', '迟报漏报错报', '无', '其他'];
 const issueCategories = ['问题', '产品优化', '需求工单'];
 const followResponsibilities = ['技术支持', '客服', '产品'];
-const retainNatures = ['新增问题', '历史问题'];
 const issueStatuses = ['已解决', '技术支持处理中', '研发处理中', '客户验证中', '客服沟通中', '挂起'];
-
-const anomalyColorMap: Record<string, string> = {
-  '大批量问题': 'red', '补丁引发问题': 'volcano', '售后解决的需求': 'orange',
-  '承诺补丁未提供': 'gold', '客诉问题': 'magenta', '迟报漏报错报': 'purple',
-  '无': 'green', '其他': 'default',
-};
 
 const statusColorMap: Record<string, string> = {
   '已解决': 'green', '技术支持处理中': 'orange', '研发处理中': 'purple',
@@ -62,17 +55,39 @@ const submitStatusTagMap: Record<string, { color: string; text: string }> = {
   '已批注': { color: 'success', text: '已批注' },
 };
 
+type IssueAnomalyFilterState = {
+  customerName: string;
+  productSolution?: string;
+  anomalySituation?: string;
+  manager?: string;
+};
+
+const initialFilters: IssueAnomalyFilterState = {
+  customerName: '',
+  productSolution: undefined,
+  anomalySituation: undefined,
+  manager: undefined,
+};
+
 export default function IssueAnomaly() {
   const { rowClassName: highlightRowClassName } = useHighlightRow();
   const { modal, message } = App.useApp();
-  const [form] = Form.useForm();
   const [modalForm] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [filters, setFilters] = useState<IssueAnomalyFilterState>(initialFilters);
+  const [managers, setManagers] = useState<ManagerOption[]>([]);
   const { isLeader } = usePermission();
+
+  useEffect(() => {
+    getVisibleManagers().then((res: any) => {
+      const list = res?.data || res || [];
+      setManagers(Array.isArray(list) ? list : []);
+    }).catch(() => {});
+  }, []);
   const isStaff = true;
   const [productOptions, setProductOptions] = useState<string[]>([]);
 
@@ -143,14 +158,14 @@ export default function IssueAnomaly() {
   const fetchData = useCallback(async (page?: number, size?: number) => {
     setLoading(true);
     try {
-      const values = form.getFieldsValue();
       const params: any = {
-        customerName: values.customerName || undefined,
-        productSolution: values.productSolution || undefined,
-        anomalySituation: values.anomalySituation || undefined,
+        customerName: filters.customerName.trim() || undefined,
+        productSolution: filters.productSolution,
+        anomalySituation: filters.anomalySituation,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
+      if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
       const res = await listIssueAnomalies(params);
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
@@ -160,7 +175,7 @@ export default function IssueAnomaly() {
     } finally {
       setLoading(false);
     }
-  }, [form, pageNum, pageSize]);
+  }, [filters, pageNum, pageSize]);
 
   useEffect(() => { fetchData(); }, [pageNum, pageSize]);
 
@@ -179,10 +194,8 @@ export default function IssueAnomaly() {
       id: record.id,
       currentProgress: progress.trim(),
       anomalySituation: record.anomalySituation,
-      situationDesc: record.situationDesc,
       issueCategory: record.issueCategory,
       followResponsibility: record.followResponsibility,
-      retainNature: record.retainNature,
       issueStatus: record.issueStatus,
     });
     message.success('进度提交成功');
@@ -218,10 +231,8 @@ export default function IssueAnomaly() {
     setEditRecord(record);
     modalForm.setFieldsValue({
       anomalySituation: record.anomalySituation,
-      situationDesc: record.situationDesc,
       issueCategory: record.issueCategory,
       followResponsibility: record.followResponsibility,
-      retainNature: record.retainNature,
       issueStatus: record.issueStatus,
       currentProgress: record.currentProgress,
     });
@@ -242,9 +253,8 @@ export default function IssueAnomaly() {
   const baseCols: ColumnsType<any> = [
     {
       title: '异常情况', dataIndex: 'anomalySituation', width: colWidths.anomalySituation,
-      render: (v: string) => <Tag color={anomalyColorMap[v] || 'default'}>{v || '无'}</Tag>,
+      render: (v: string) => <Tag color={ISSUE_ANOMALY_COLOR_MAP[v] || 'default'}>{v || '无'}</Tag>,
     },
-    { title: '情况说明', dataIndex: 'situationDesc', width: colWidths.situationDesc, ellipsis: true },
     { title: '问题类型', dataIndex: 'issueCategory', width: colWidths.issueCategory },
     { title: '跟进责任', dataIndex: 'followResponsibility', width: colWidths.followResponsibility },
     { title: '问题留存时间', width: 120, render: (_: any, r: any) => calcRetainDays(r.submitTime) },
@@ -308,15 +318,15 @@ export default function IssueAnomaly() {
     {
       title: '操作', width: 160, fixed: 'right',
       render: (_: any, record: any) => (
-        <Space size="small">
-          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEditModal(record)}>修改</Button>
+        <div className="semi-contract-row-actions">
+          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openEditModal(record)}>修改</SemiButton>
           {isStaff && record.submitStatus === '待提交' && (
-            <Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSubmitProgress(record)}>提交</Button>
+            <SemiButton theme="borderless" size="small" type="primary" onClick={() => handleSubmitProgress(record)}>提交</SemiButton>
           )}
           {isLeader && record.submitStatus === '已提交' && (
-            <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleOpenNote(record)}>处理</Button>
+            <SemiButton theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>处理</SemiButton>
           )}
-        </Space>
+        </div>
       ),
     },
   ];
@@ -337,45 +347,67 @@ export default function IssueAnomaly() {
   const totalWidth = Object.values(colWidths).reduce((a, b) => a + b, 0) + 280;
 
   return (
-    <div style={{ width: '100%' }}>
-      <div ref={searchCardRef} style={{ position: 'sticky', top: 0, zIndex: 20, background: '#f5f7fa' }}>
-        <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
-          <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <Form.Item name="customerName" label="客户名称">
-              <Input placeholder="请输入客户名称" allowClear style={{ width: 180 }} />
-            </Form.Item>
-            <Form.Item name="productSolution" label="产品解决方案">
-              <Select placeholder="全部" allowClear showSearch style={{ width: 200 }}
-                filterOption={(input, option) => (option?.children as unknown as string)?.toLowerCase().includes(input.toLowerCase())}>
-                {productOptions.map(p => <Select.Option key={p} value={p}>{p}</Select.Option>)}
-              </Select>
-            </Form.Item>
-            <Form.Item name="anomalySituation" label="异常情况">
-              <Select placeholder="全部" allowClear style={{ width: 160 }}>
-                {anomalySituations.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
-              </Select>
-            </Form.Item>
-            <Form.Item>
-              <Space wrap>
-                <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-                <ColumnFreezeControl
-                  options={freezeOptions}
-                  value={draftFrozenColumnKeys}
-                  appliedCount={frozenColumnKeys.length}
-                  onChange={setDraftFrozenColumnKeys}
-                  onConfirm={confirmFrozenColumns}
-                />
-              </Space>
-            </Form.Item>
-          </Form>
-        </Card>
-      </div>
+    <SemiDataPage>
+      <SemiStickyFilter ref={searchCardRef}>
+        <SemiFilterGrid>
+          <SemiFilterItem label="客户名称">
+            <SemiInput
+              placeholder="请输入客户名称"
+              showClear
+              value={filters.customerName}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="产品解决方案">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              filter
+              value={filters.productSolution}
+              onChange={(value) => setFilters((prev) => ({ ...prev, productSolution: normalizeSemiValue(value) }))}
+              optionList={productOptions.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="异常情况">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.anomalySituation}
+              onChange={(value) => setFilters((prev) => ({ ...prev, anomalySituation: normalizeSemiValue(value) }))}
+              optionList={ISSUE_ANOMALY_OPTIONS_WITH_NONE.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="客户经理">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              filter
+              value={filters.manager}
+              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
+              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
+            />
+          </SemiFilterItem>
+        </SemiFilterGrid>
+        <SemiToolbar
+          actions={
+            <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+          }
+          freeze={
+            <ColumnFreezeControl
+              options={freezeOptions}
+              value={draftFrozenColumnKeys}
+              appliedCount={frozenColumnKeys.length}
+              onChange={setDraftFrozenColumnKeys}
+              onConfirm={confirmFrozenColumns}
+            />
+          }
+        />
+      </SemiStickyFilter>
 
-      <Card style={{ borderTop: 'none', borderTopLeftRadius: 0, borderTopRightRadius: 0 }}>
+      <SemiTableCard>
         <FreezableTable<any>
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
-          components={{ header: { cell: ResizableTitle } }}
           columns={columns}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}
@@ -385,6 +417,7 @@ export default function IssueAnomaly() {
           rowClassName={highlightRowClassName}
           scrollX={totalWidth}
           topOffset={searchBarH}
+          compactBottomArea
           pagination={{
             current: pageNum, pageSize, total, showSizeChanger: true,
             pageSizeOptions: ['20', '50', '100'],
@@ -392,23 +425,18 @@ export default function IssueAnomaly() {
             onChange: (p, s) => { setPageNum(p); setPageSize(s); },
           }}
         />
-      </Card>
+      </SemiTableCard>
 
       {/* 修改弹窗 */}
       <Modal title="修改问题信息" open={editModalOpen} onCancel={closeEditModal} width={760} destroyOnHidden
         footer={<Space><Button type="primary" onClick={handleEditSave}>保存</Button><Button onClick={closeEditModal}>取消</Button></Space>}>
         <Form form={modalForm} layout="vertical" style={{ marginTop: 16 }}>
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="anomalySituation" label="异常情况" style={{ marginBottom: 0, width: 320 }}>
-                <Select allowClear>
-                  {anomalySituations.concat(['无']).map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
-                </Select>
-              </Form.Item>
-              <Form.Item name="situationDesc" label="情况说明" style={{ marginBottom: 0, width: 320 }}>
-                <Input />
-              </Form.Item>
-            </Space>
+            <Form.Item name="anomalySituation" label="异常情况" style={{ marginBottom: 0, width: 320 }}>
+              <Select allowClear>
+                {ISSUE_ANOMALY_OPTIONS_WITH_NONE.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
+              </Select>
+            </Form.Item>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="issueCategory" label="问题类型" style={{ marginBottom: 0, width: 320 }}>
                 <Select allowClear>
@@ -425,10 +453,8 @@ export default function IssueAnomaly() {
               <Form.Item label="问题留存时间" style={{ marginBottom: 0, width: 320 }}>
                 <Input readOnly value={editRecord ? calcRetainDays(editRecord.submitTime) : '-'} />
               </Form.Item>
-              <Form.Item name="retainNature" label="问题留存性质" style={{ marginBottom: 0, width: 320 }}>
-                <Select allowClear>
-                  {retainNatures.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
-                </Select>
+              <Form.Item label="问题留存性质" style={{ marginBottom: 0, width: 320 }}>
+                <Input readOnly value={editRecord?.retainNature || '-'} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
@@ -449,8 +475,8 @@ export default function IssueAnomaly() {
       <Modal title="领导处理" open={noteModalVisible} onCancel={() => setNoteModalVisible(false)}
         footer={[
           <Button key="cancel" onClick={() => setNoteModalVisible(false)}>取消</Button>,
-          <Button key="dispatch" icon={<SendOutlined />} onClick={handleNoteAndDispatch}>批注并下发</Button>,
-          <Button key="conclude" type="primary" danger icon={<StopOutlined />} onClick={handleNoteAndConclude}>批注并办结</Button>,
+          <Button key="dispatch" icon={<IconSend />} onClick={handleNoteAndDispatch}>批注并下发</Button>,
+          <Button key="conclude" type="primary" danger icon={<IconStop />} onClick={handleNoteAndConclude}>批注并办结</Button>,
         ]}
         destroyOnHidden width={640}>
         <div style={{ marginBottom: 8 }}>
@@ -479,6 +505,6 @@ export default function IssueAnomaly() {
             placeholder="请输入批注内容（最多2000字）" />
         </div>
       </Modal>
-    </div>
+    </SemiDataPage>
   );
 }

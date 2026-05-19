@@ -122,18 +122,20 @@ public class CrmIssueController extends BaseController
         headerStyle.setAlignment(HorizontalAlignment.CENTER);
 
         String[] headers = {
-            "异常情况", "情况说明", "问题类型", "跟进责任", "问题留存时间",
-            "问题留存性质", "问题状态", "目前进度", "首要责任人", "问题编号",
-            "标题", "提出时间", "问题描述", "分配人", "客户名称",
-            "产品解决方案", "合同名称", "问题类别", "当前状态", "提出人",
-            "分配人解决方案", "登记时间", "关闭时间", "解决时间", "预估工时"
+            "异常情况", "原因", "后续计划", "问题类型",
+            "跟进责任", "问题留存时间", "问题留存性质", "问题状态", "目前进度",
+            "首要责任人", "问题编号", "标题", "提出时间", "问题描述",
+            "分配人", "客户名称", "产品解决方案", "合同名称", "问题类别",
+            "当前状态", "提出人", "分配人解决方案", "登记时间", "关闭时间",
+            "解决时间", "预估工时"
         };
         int[] colWidths = {
-            3500, 4000, 3000, 3000, 3500,
-            3500, 4000, 4000, 3000, 3500,
-            5000, 4000, 8000, 3000, 5000,
-            5000, 6000, 3500, 3000, 3000,
-            5000, 4000, 4000, 4000, 3000
+            3500, 8000, 8000, 3000,
+            3000, 3500, 4000, 4000, 4000,
+            3000, 3500, 5000, 4000, 8000,
+            3000, 5000, 5000, 6000, 3500,
+            3000, 3000, 5000, 4000, 4000,
+            4000, 3000
         };
 
         Row headerRow = sheet.createRow(0);
@@ -148,15 +150,26 @@ public class CrmIssueController extends BaseController
         int maxRows = 1000;
 
         // 异常情况
-        addDropdown(sheet, dvHelper, new String[]{"大批量问题", "补丁引发问题", "售后解决的需求", "承诺补丁未提供", "客诉问题", "迟报漏报错报", "无", "其他"}, 1, maxRows, 0, 0);
+        addDropdown(sheet, dvHelper, new String[]{
+                "补丁未推送导致",
+                "补丁引发问题",
+                "补丁未按期提供",
+                "大批量问题（同客户同产品一周内问题≥5个）",
+                "售后解决的需求",
+                "一级故障（宕机等）",
+                "迟报漏报错报",
+                "客诉问题",
+                "超期30天未解决",
+                "问题挂起",
+                "验证中问题过多（单人≥10条）",
+                "无"
+        }, 1, maxRows, 0, 0);
         // 问题类型
-        addDropdown(sheet, dvHelper, new String[]{"问题", "产品优化", "需求工单"}, 1, maxRows, 2, 2);
+        addDropdown(sheet, dvHelper, new String[]{"问题", "产品优化", "需求工单"}, 1, maxRows, 3, 3);
         // 跟进责任
-        addDropdown(sheet, dvHelper, new String[]{"技术支持", "客服", "产品"}, 1, maxRows, 3, 3);
-        // 问题留存性质
-        addDropdown(sheet, dvHelper, new String[]{"新增问题", "历史问题"}, 1, maxRows, 5, 5);
+        addDropdown(sheet, dvHelper, new String[]{"技术支持", "客服", "产品"}, 1, maxRows, 4, 4);
         // 问题状态
-        addDropdown(sheet, dvHelper, new String[]{"已解决", "技术支持处理中", "研发处理中", "客户验证中", "客服沟通中", "挂起"}, 1, maxRows, 6, 6);
+        addDropdown(sheet, dvHelper, new String[]{"已解决", "技术支持处理中", "研发处理中", "客户验证中", "客服沟通中", "挂起"}, 1, maxRows, 7, 7);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
@@ -205,10 +218,10 @@ public class CrmIssueController extends BaseController
             try {
                 CrmIssue c = new CrmIssue();
                 c.setAnomalySituation(getByHeaders(row, hMap, "异常情况"));
-                c.setSituationDesc(getByHeaders(row, hMap, "情况说明"));
+                c.setCause(getByHeaders(row, hMap, "原因"));
+                c.setFollowUpPlan(getByHeaders(row, hMap, "后续计划"));
                 c.setIssueCategory(getByHeaders(row, hMap, "问题类型"));
                 c.setFollowResponsibility(getByHeaders(row, hMap, "跟进责任"));
-                c.setRetainNature(getByHeaders(row, hMap, "问题留存性质"));
                 c.setIssueStatus(getByHeaders(row, hMap, "问题状态"));
                 c.setCurrentProgress(getByHeaders(row, hMap, "目前进度"));
                 c.setPrimaryResponsible(getByHeaders(row, hMap, "首要责任人"));

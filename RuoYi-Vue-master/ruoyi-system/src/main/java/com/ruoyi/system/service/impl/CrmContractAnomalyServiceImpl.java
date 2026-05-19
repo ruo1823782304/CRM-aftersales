@@ -89,7 +89,7 @@ public class CrmContractAnomalyServiceImpl implements ICrmContractAnomalyService
     /**
      * 领导办结：
      * 1. 异常记录状态 → 已办结
-     * 2. 关联合同 is_concluded → 已办结，focus → 无需关注
+     * 2. 关联合同 is_concluded → 已办结
      */
     @Override
     @Transactional
@@ -110,7 +110,6 @@ public class CrmContractAnomalyServiceImpl implements ICrmContractAnomalyService
         CrmContract contract = new CrmContract();
         contract.setId(anomaly.getContractId());
         contract.setIsConcluded("已办结");
-        contract.setFocus("无需关注");
         contract.setUpdateTime(DateUtils.getNowDate());
         contractMapper.updateCrmContract(contract);
 
@@ -140,12 +139,12 @@ public class CrmContractAnomalyServiceImpl implements ICrmContractAnomalyService
 
     /**
      * 定时任务：每天凌晨 1:05 自动扫描合同，为满足异常条件且无活跃异常记录的合同创建异常记录。
-     * 异常条件：focus='已超期' 或 diff_amount < 0，且未办结。
      *
      * 执行步骤：
      * 1. 删除孤儿异常记录（关联合同已被删除）
      * 2. 刷新所有合同的 focus 值（确保基于最新数据判断）
-     * 3. 查询满足异常条件的合同并创建异常记录
+     * 3. 反向清理：删除"未填写空壳"且关联合同已不再满足触发条件的异常
+     * 4. 查询满足异常条件的合同并为其创建新异常记录（若不存在活跃记录）
      */
     @Override
     @Scheduled(cron = "0 5 1 * * ?")
@@ -157,7 +156,10 @@ public class CrmContractAnomalyServiceImpl implements ICrmContractAnomalyService
         // 2. 刷新所有合同 focus，确保查询条件基于最新值
         contractService.refreshFocusAll();
 
-        // 3. 查询并生成
+        // 3. 反向清理：合同已不再满足触发条件且异常仍是空壳（未填写）的，自动删除
+        anomalyMapper.deleteStaleShells();
+
+        // 4. 查询并生成
         List<CrmContract> contracts = contractMapper.selectAnomalyContracts();
         List<CrmContractAnomaly> toInsert = new ArrayList<>();
         for (CrmContract c : contracts) {

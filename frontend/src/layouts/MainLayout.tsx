@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { Layout, Menu, Badge, Avatar, Dropdown, Space, Typography, App } from 'antd';
 import {
@@ -12,7 +12,7 @@ import type { MenuProps } from 'antd';
 import { getInfo } from '../api/auth';
 import { listTodos } from '../api/todo';
 import request from '../utils/request';
-import { PermissionProvider } from '../contexts/PermissionContext';
+import { PermissionProvider, usePermission, type PermissionState } from '../contexts/PermissionContext';
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -23,52 +23,70 @@ function getItem(label: string, key: string, icon?: React.ReactNode, children?: 
   return { key, icon, children, label } as MenuItem;
 }
 
-const menuItems: MenuItem[] = [
-  getItem('首页看板', '/dashboard', <HomeOutlined />),
-  getItem('我的待办', '/todo', <UnorderedListOutlined />),
-  getItem('任务汇总', '/task-summary', <BarChartOutlined />, [
-    getItem('周报汇总', '/task-summary/weekly'),
-    getItem('周报分析', '/task-summary/weekly-analysis'),
-    getItem('已完成汇总', '/task-summary/completed'),
-    getItem('已完成分析', '/task-summary/completed-analysis'),
-  ]),
-  getItem('合同新签', '/contract', <FileTextOutlined />, [
-    getItem('新签信息', '/contract/list'),
-    getItem('新签异常', '/contract/anomaly'),
-  ]),
-  getItem('开票管理', '/invoice', <FileProtectOutlined />, [
-    getItem('开票信息', '/invoice/list'),
-    getItem('开票异常', '/invoice/anomaly'),
-    getItem('开票变更', '/invoice/change'),
-  ]),
-  getItem('回款管理', '/payment', <DollarOutlined />, [
-    getItem('回款信息', '/payment/list'),
-    getItem('回款异常', '/payment/anomaly'),
-    getItem('回款变更', '/payment/change'),
-  ]),
-  getItem('售后问题', '/issue', <ToolOutlined />, [
-    getItem('问题清单', '/issue/list'),
-    getItem('问题异常', '/issue/anomaly'),
-  ]),
-  getItem('补丁推送', '/patch', <BuildOutlined />, [
-    getItem('补丁信息', '/patch/list'),
-    getItem('补丁异常', '/patch/anomaly'),
-    getItem('补丁任务', '/patch/task'),
-  ]),
-  getItem('客户关怀', '/care', <HeartOutlined />, [
-    getItem('客户服务', '/care/service'),
-    getItem('客户服务异常', '/care/anomaly'),
-    getItem('客户服务已完成', '/care/done'),
-  ]),
-  getItem('系统设置', '/settings', <SettingOutlined />, [
-    getItem('用户管理', '/settings/users', <UserOutlined />),
-    getItem('角色管理', '/settings/roles', <TeamOutlined />),
-    getItem('客户管理', '/settings/customers', <TeamOutlined />),
-  ]),
-];
+function buildMenuItems(permission: PermissionState): MenuItem[] {
+  const settingsChildren: MenuItem[] = [];
+  if (permission.canViewUserSettings) {
+    settingsChildren.push(getItem('用户管理', '/settings/users', <UserOutlined />));
+  }
+  if (permission.canViewUserRoleSettings) {
+    settingsChildren.push(getItem('角色管理', '/settings/roles', <TeamOutlined />));
+  }
+  if (permission.canSystemSettings) {
+    settingsChildren.push(getItem('客户管理', '/settings/customers', <TeamOutlined />));
+  }
+
+  return [
+    getItem('首页看板', '/dashboard', <HomeOutlined />),
+    getItem('我的待办', '/todo', <UnorderedListOutlined />),
+    permission.isLeader && getItem('任务汇总', '/task-summary', <BarChartOutlined />, [
+      getItem('周报汇总', '/task-summary/weekly'),
+      getItem('周报分析', '/task-summary/weekly-analysis'),
+      getItem('已完成汇总', '/task-summary/completed'),
+      getItem('已完成分析', '/task-summary/completed-analysis'),
+    ]),
+    getItem('合同新签', '/contract', <FileTextOutlined />, [
+      getItem('新签信息', '/contract/list'),
+      getItem('新签异常', '/contract/anomaly'),
+    ]),
+    getItem('开票管理', '/invoice', <FileProtectOutlined />, [
+      getItem('开票信息', '/invoice/list'),
+      getItem('开票异常', '/invoice/anomaly'),
+      getItem('开票变更', '/invoice/change'),
+    ]),
+    getItem('回款管理', '/payment', <DollarOutlined />, [
+      getItem('回款信息', '/payment/list'),
+      getItem('回款异常', '/payment/anomaly'),
+      getItem('回款变更', '/payment/change'),
+    ]),
+    getItem('售后问题', '/issue', <ToolOutlined />, [
+      getItem('问题清单', '/issue/list'),
+      getItem('问题异常', '/issue/anomaly'),
+    ]),
+    getItem('补丁推送', '/patch', <BuildOutlined />, [
+      getItem('补丁信息', '/patch/list'),
+      getItem('补丁异常', '/patch/anomaly'),
+      getItem('补丁任务', '/patch/task'),
+    ]),
+    getItem('客户关怀', '/care', <HeartOutlined />, [
+      getItem('客户服务', '/care/service'),
+      getItem('客户服务异常', '/care/anomaly'),
+      getItem('客户服务已完成', '/care/done'),
+    ]),
+    settingsChildren.length > 0 && getItem('系统设置', '/settings', <SettingOutlined />, settingsChildren),
+  ].filter(Boolean) as MenuItem[];
+}
 
 export default function MainLayout() {
+  return (
+    <PermissionProvider>
+      <MainLayoutContent />
+    </PermissionProvider>
+  );
+}
+
+function MainLayoutContent() {
   const { message } = App.useApp();
+  const permission = usePermission();
   const [collapsed, setCollapsed] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -77,6 +95,7 @@ export default function MainLayout() {
   const [nickName, setNickName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [todoCount, setTodoCount] = useState(0);
+  const menuItems = useMemo(() => buildMenuItems(permission), [permission]);
 
   useEffect(() => {
     getInfo().then(res => {
@@ -160,7 +179,7 @@ export default function MainLayout() {
           borderBottom: '1px solid rgba(255,255,255,0.1)',
         }}>
           <Text strong style={{ color: '#fff', fontSize: collapsed ? 14 : 16, whiteSpace: 'nowrap' }}>
-            {collapsed ? 'CRM' : '售后服务管理系统'}
+            {collapsed ? 'CRM' : '客户服务管理系统'}
           </Text>
         </div>
         <Menu
@@ -213,10 +232,8 @@ export default function MainLayout() {
             />
           </Space>
         </Header>
-        <Content style={{ margin: '0 16px 16px', padding: 20, background: '#f5f7fa', borderRadius: '0 0 10px 10px', flex: 1, overflowY: 'auto' }}>
-          <PermissionProvider>
-            <Outlet />
-          </PermissionProvider>
+        <Content style={{ margin: '0 16px 0', padding: 20, background: '#f5f7fa', borderRadius: '0 0 10px 10px', flex: 1, overflowY: 'auto' }}>
+          <Outlet />
         </Content>
       </Layout>
     </Layout>

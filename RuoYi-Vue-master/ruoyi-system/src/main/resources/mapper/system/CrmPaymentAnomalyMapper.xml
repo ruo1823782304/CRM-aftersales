@@ -49,8 +49,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="responsible != null and responsible != ''"> and p.responsible like concat('%', #{responsible}, '%')</if>
             <if test="status != null and status != ''"> and a.status = #{status}</if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and p.responsible_user_id in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    p.responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            p.responsible_user_id is null
+                            and p.responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
         </where>
         order by a.create_time desc

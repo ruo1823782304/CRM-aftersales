@@ -81,17 +81,20 @@ public class CrmCompletedController extends BaseController
     public AjaxResult getUploads(@RequestParam(required = false) Long deptId)
     {
         LoginUser loginUser = SecurityUtils.getLoginUser();
-        Long userId = loginUser.getUserId();
+        // 管理员查看所有上传记录，不按userId过滤
+        Long userId = loginUser.getUser().isAdmin() ? null : loginUser.getUserId();
         List<CrmCompletedUpload> list = completedService.getUploadList(userId, deptId);
         return success(list);
     }
 
-    /** 获取当前用户最新上传记录 */
+    /** 获取当前用户最新上传记录（管理员可查看所有人的） */
     @PreAuthorize("@ss.hasPermi('system:completed:list')")
     @GetMapping("/latest")
     public AjaxResult getLatest()
     {
-        Long userId = SecurityUtils.getUserId();
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        // 管理员查看所有人的最新上传，普通用户仅看自己的
+        Long userId = loginUser.getUser().isAdmin() ? null : loginUser.getUserId();
         CrmCompletedUpload upload = completedService.getLatestUpload(userId);
         return success(upload);
     }
@@ -123,6 +126,18 @@ public class CrmCompletedController extends BaseController
         String userName = loginUser.getUser().getNickName();
         Long deptId = loginUser.getDeptId();
         CrmCompletedUpload result = completedService.consolidate(userId, userName, deptId);
+        return success(result);
+    }
+
+    /** 同步最新已上传的已完成数据到开票/回款关注标识 */
+    @PreAuthorize("@ss.hasAnyPermi('system:completed:consolidate,system:completed:import')")
+    @PostMapping("/sync")
+    public AjaxResult sync(@RequestBody Map<String, Object> request)
+    {
+        Long userId = SecurityUtils.getUserId();
+        Object typeObj = request == null ? null : request.get("type");
+        String type = typeObj == null ? "" : String.valueOf(typeObj).trim();
+        Map<String, Object> result = completedService.syncCompleted(type, userId);
         return success(result);
     }
 

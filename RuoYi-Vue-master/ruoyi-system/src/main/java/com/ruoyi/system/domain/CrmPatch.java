@@ -44,32 +44,41 @@ public class CrmPatch extends BaseEntity
     @Excel(name = "运维补丁版本号", sort = 6)
     private String opsPatchVersion;
 
+    /** 补丁通知时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "补丁通知时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss", sort = 7)
+    private Date patchNotifyTime;
+
     /** 补丁推送时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "补丁推送时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss", sort = 7)
+    @Excel(name = "补丁推送时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss", sort = 8)
     private Date patchPushTime;
 
     /** 接收人 */
-    @Excel(name = "接收人", sort = 8)
+    @Excel(name = "接收人", sort = 9)
     private String receiver;
 
     /** 接收人是否确认（是/否） */
-    @Excel(name = "接收人是否确认", sort = 9)
+    @Excel(name = "接收人是否确认", sort = 10)
     private String receiverConfirmed;
 
     /** 建议更新时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "建议更新时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 10)
+    @Excel(name = "建议更新时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 11)
     private Date suggestUpdateTime;
 
     /** 客户更新时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "客户更新时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 11)
+    @Excel(name = "客户更新时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 12)
     private Date customerUpdateTime;
 
     /** 是否已更新（是/否） */
-    @Excel(name = "是否已更新", sort = 12)
+    @Excel(name = "是否已更新", sort = 13)
     private String updated;
+
+    /** 备注（覆盖 BaseEntity.remark 以加 @Excel 注解） */
+    @Excel(name = "备注", sort = 14)
+    private String remark;
 
     // ---- 非持久化：时间范围查询参数 ----
     private String beginPatchPushTime;
@@ -98,6 +107,9 @@ public class CrmPatch extends BaseEntity
     public String getOpsPatchVersion() { return opsPatchVersion; }
     public void setOpsPatchVersion(String opsPatchVersion) { this.opsPatchVersion = opsPatchVersion; }
 
+    public Date getPatchNotifyTime() { return patchNotifyTime; }
+    public void setPatchNotifyTime(Date patchNotifyTime) { this.patchNotifyTime = patchNotifyTime; }
+
     public Date getPatchPushTime() { return patchPushTime; }
     public void setPatchPushTime(Date patchPushTime) { this.patchPushTime = patchPushTime; }
 
@@ -116,6 +128,11 @@ public class CrmPatch extends BaseEntity
     public String getUpdated() { return updated; }
     public void setUpdated(String updated) { this.updated = updated; }
 
+    @Override
+    public String getRemark() { return remark; }
+    @Override
+    public void setRemark(String remark) { this.remark = remark; }
+
     public String getBeginPatchPushTime() { return beginPatchPushTime; }
     public void setBeginPatchPushTime(String beginPatchPushTime) { this.beginPatchPushTime = beginPatchPushTime; }
 
@@ -132,12 +149,14 @@ public class CrmPatch extends BaseEntity
             .append("version", getVersion())
             .append("patchVersion", getPatchVersion())
             .append("opsPatchVersion", getOpsPatchVersion())
+            .append("patchNotifyTime", getPatchNotifyTime())
             .append("patchPushTime", getPatchPushTime())
             .append("receiver", getReceiver())
             .append("receiverConfirmed", getReceiverConfirmed())
             .append("suggestUpdateTime", getSuggestUpdateTime())
             .append("customerUpdateTime", getCustomerUpdateTime())
             .append("updated", getUpdated())
+            .append("remark", getRemark())
             .append("createTime", getCreateTime())
             .append("updateTime", getUpdateTime())
             .toString();

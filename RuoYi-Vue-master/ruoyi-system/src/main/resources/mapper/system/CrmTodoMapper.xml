@@ -70,7 +70,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             WHERE a.status != '已办结'
 
             UNION ALL
-            <!-- 8. 客户服务异常 -->
+            <!-- 8. 补丁推送任务 -->
+            SELECT d.id, '补丁' AS category, '推送' AS subType, 'patch_task' AS sourceType,
+                   '待处理' AS todoStatus,
+                   d.customer_name AS customerName, d.service_manager AS responsible, NULL AS responsibleUserId, d.create_time AS createTime
+            FROM crm_patch_task_detail d
+            WHERE d.status = '待确认'
+
+            UNION ALL
+            <!-- 9. 客户服务异常 -->
             SELECT a.id, '客户服务' AS category, '异常' AS subType, 'customer_service_anomaly' AS sourceType,
                    CASE WHEN a.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
                    s.customer_name AS customerName, s.responsible, s.responsible_user_id AS responsibleUserId, a.create_time AS createTime
@@ -98,8 +106,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 AND t.createTime &lt;= #{endTime}
             </if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and t.responsibleUserId in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    t.responsibleUserId in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            t.responsibleUserId is null
+                            and t.responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
         </where>
         ORDER BY t.createTime DESC

@@ -27,11 +27,11 @@ public class CrmPayment extends BaseEntity
     private String paymentType;
 
     /** 回款笔次 */
-    @Excel(name = "回款笔次", sort = 13)
+    @Excel(name = "回款笔次", sort = 14)
     private String paymentRound;
 
     /** 应付金额 */
-    @Excel(name = "应付金额", sort = 15)
+    @Excel(name = "应付金额", sort = 16)
     private BigDecimal amount;
 
     /** 实际回款金额（旧字段，保留兼容） */
@@ -45,7 +45,7 @@ public class CrmPayment extends BaseEntity
     private Date paymentDate;
 
     /** 回款责任人 */
-    @Excel(name = "回款责任人", sort = 16)
+    @Excel(name = "回款责任人", sort = 17)
     private String responsible;
     /** 负责人用户ID */
     private Long responsibleUserId;
@@ -92,21 +92,20 @@ public class CrmPayment extends BaseEntity
     private String contractName;
 
     /** 合同金额 */
-    @Excel(name = "合同金额", sort = 12)
+    @Excel(name = "合同金额", sort = 13)
     private BigDecimal contractAmount;
 
     /** 支付条件 */
-    @Excel(name = "支付条件", sort = 14)
+    @Excel(name = "支付条件", sort = 15)
     private String paymentCondition;
 
-    /** 开票时间 */
+    /** 开票时间（旧字段，保留兼容，不参与导入导出） */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "开票时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 17)
     private Date invoiceTime;
 
-    /** 第一次回款时间 */
+    /** 第一次应回款时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "第一次回款时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 18)
+    @Excel(name = "第一次应回款时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 12)
     private Date firstPaymentTime;
 
     // ===================== getter / setter =====================

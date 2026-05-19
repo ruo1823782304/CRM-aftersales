@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { App, Card, Form, Input, Select, Button, Space, Modal, DatePicker } from 'antd';
-import { SearchOutlined, ExportOutlined, ImportOutlined, DownloadOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Resizable } from 'react-resizable';
-import type { ColumnsType } from 'antd/es/table';
+import { App, Card, Form, Input, Select, Button, Space, Modal, DatePicker } from '../../components/SemiAntCompat';
+import { IconSearch, IconExport, IconImport, IconDownload, IconDelete, IconPlus } from '@douyinfe/semi-icons';
+import { Button as SemiButton, DatePicker as SemiDatePicker, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
+import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
 import {
   listServiceDone, addServiceDone, deleteServiceDone,
@@ -12,34 +12,43 @@ import ImportResultModal, { ImportResult } from '../../components/ImportResultMo
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
-import 'react-resizable/css/styles.css';
+import {
+  normalizeSemiValue,
+  SemiDataPage,
+  SemiFilterGrid,
+  SemiFilterItem,
+  SemiStickyFilter,
+  SemiTableCard,
+  SemiToolbar,
+} from '../../components/SemiDataPage';
 
 type DoneRecord = any;
 
 const SERVICE_TYPES = ['回访', '巡检', '问题追踪记录表', '服务报告'];
 const METHODS = ['现场', '远程'];
 
-const ResizableTitle = (props: any) => {
-  const { onResize, width, ...restProps } = props;
-  if (!width) return <th {...restProps} />;
-  return (
-    <Resizable width={width} height={0}
-      handle={<span className="react-resizable-handle" onClick={e => e.stopPropagation()}
-        style={{ position: 'absolute', right: -4, bottom: 0, zIndex: 1, width: 8, height: '100%', cursor: 'col-resize' }} />}
-      onResize={onResize} draggableOpts={{ enableUserSelectHack: false }}>
-      <th {...restProps} style={{ position: 'relative', ...restProps.style }} />
-    </Resizable>
-  );
-};
-
 const defaultWidths: Record<string, number> = {
   responsible: 100, customerName: 180, serviceType: 130,
   completionMethod: 100, completionTime: 120, contact: 140,
+  visitEmailFeedbackTime: 160, remainingIssues: 240,
+};
+
+type DoneFilterState = {
+  customerName: string;
+  responsible: string;
+  serviceType?: string;
+  dateRange?: any[];
+};
+
+const initialFilters: DoneFilterState = {
+  customerName: '',
+  responsible: '',
+  serviceType: undefined,
+  dateRange: undefined,
 };
 
 export default function ServiceDone() {
   const { modal, message } = App.useApp();
-  const [form] = Form.useForm();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<DoneRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -48,6 +57,7 @@ export default function ServiceDone() {
   const [pageSize, setPageSize] = useState(20);
   const [modalOpen, setModalOpen] = useState(false);
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
+  const [filters, setFilters] = useState<DoneFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
   const [colWidths, setColWidths] = useState<Record<string, number>>(() => {
@@ -89,13 +99,12 @@ export default function ServiceDone() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSearch = () => {
-    const v = form.getFieldsValue();
     const params: Record<string, any> = {};
-    if (v.customerName) params.customerName = v.customerName;
-    if (v.responsible) params.responsible = v.responsible;
-    if (v.serviceType) params.serviceType = v.serviceType;
-    if (v.dateRange && v.dateRange[0]) params.beginCompletionTime = dayjs(v.dateRange[0]).format('YYYY-MM-DD');
-    if (v.dateRange && v.dateRange[1]) params.endCompletionTime = dayjs(v.dateRange[1]).format('YYYY-MM-DD');
+    if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
+    if (filters.responsible.trim()) params.responsible = filters.responsible.trim();
+    if (filters.serviceType) params.serviceType = filters.serviceType;
+    if (filters.dateRange?.[0]) params.beginCompletionTime = dayjs(filters.dateRange[0]).format('YYYY-MM-DD');
+    if (filters.dateRange?.[1]) params.endCompletionTime = dayjs(filters.dateRange[1]).format('YYYY-MM-DD');
     setPageNum(1);
     setSearchParams(params);
   };
@@ -150,6 +159,7 @@ export default function ServiceDone() {
     await addServiceDone({
       ...values,
       completionTime: values.completionTime ? dayjs(values.completionTime).format('YYYY-MM-DD') : null,
+      visitEmailFeedbackTime: values.visitEmailFeedbackTime ? dayjs(values.visitEmailFeedbackTime).format('YYYY-MM-DD') : null,
     });
     message.success('新增成功');
     closeModal();
@@ -186,6 +196,8 @@ export default function ServiceDone() {
     col('completionMethod', '完成方式'),
     col('completionTime', '完成时间'),
     col('contact', '客户对接人'),
+    col('visitEmailFeedbackTime', '回访邮件反馈时间'),
+    col('remainingIssues', '遗留事项'),
   ];
 
   const totalWidth = Object.values(colWidths).reduce((a, b) => a + b, 0);
@@ -198,51 +210,70 @@ export default function ServiceDone() {
   } = useColumnFreeze<DoneRecord>('crm_customer_care_done_freeze_columns', columns);
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+    <SemiDataPage>
       <input ref={fileInputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={handleFileChange} />
 
-      <div ref={searchCardRef} style={{ position: 'sticky', top: 0, zIndex: 20 }}>
-        <Card>
-          <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <Form.Item name="customerName" label="客户名称">
-              <Input placeholder="请输入客户名称" allowClear style={{ width: 180 }} />
-            </Form.Item>
-            <Form.Item name="responsible" label="客户经理">
-              <Input placeholder="请输入客户经理" allowClear style={{ width: 140 }} />
-            </Form.Item>
-            <Form.Item name="serviceType" label="服务类型">
-              <Select placeholder="全部" allowClear style={{ width: 150 }}>
-                {SERVICE_TYPES.map(t => <Select.Option key={t} value={t}>{t}</Select.Option>)}
-              </Select>
-            </Form.Item>
-            <Form.Item name="dateRange" label="完成时间">
-              <DatePicker.RangePicker style={{ width: 240 }} />
-            </Form.Item>
-            <Form.Item>
-              <Space wrap>
-                <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-                <Button icon={<PlusOutlined />} onClick={openAddModal}>新增</Button>
-                <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
-                <Button icon={<DownloadOutlined />} onClick={handleTemplateExport}>模板导出</Button>
-                <Button icon={<ImportOutlined />} onClick={handleImport}>数据导入</Button>
-                <Button danger icon={<DeleteOutlined />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</Button>
-                <ColumnFreezeControl
-                  options={freezeOptions}
-                  value={draftFrozenColumnKeys}
-                  appliedCount={frozenColumnKeys.length}
-                  onChange={setDraftFrozenColumnKeys}
-                  onConfirm={confirmFrozenColumns}
-                />
-              </Space>
-            </Form.Item>
-          </Form>
-        </Card>
-      </div>
+      <SemiStickyFilter ref={searchCardRef}>
+        <SemiFilterGrid>
+          <SemiFilterItem label="客户名称">
+            <SemiInput
+              placeholder="请输入客户名称"
+              showClear
+              value={filters.customerName}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="客户经理">
+            <SemiInput
+              placeholder="请输入客户经理"
+              showClear
+              value={filters.responsible}
+              onChange={(value) => setFilters((prev) => ({ ...prev, responsible: value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="服务类型">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.serviceType}
+              onChange={(value) => setFilters((prev) => ({ ...prev, serviceType: normalizeSemiValue(value) }))}
+              optionList={SERVICE_TYPES.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="完成时间">
+            <SemiDatePicker
+              type="dateRange"
+              value={filters.dateRange}
+              onChange={(value) => setFilters((prev) => ({ ...prev, dateRange: Array.isArray(value) ? value : undefined }))}
+            />
+          </SemiFilterItem>
+        </SemiFilterGrid>
+        <SemiToolbar
+          actions={
+            <>
+              <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openAddModal}>新增</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>数据导入</SemiButton>
+              <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>
+            </>
+          }
+          freeze={
+            <ColumnFreezeControl
+              options={freezeOptions}
+              value={draftFrozenColumnKeys}
+              appliedCount={frozenColumnKeys.length}
+              onChange={setDraftFrozenColumnKeys}
+              onConfirm={confirmFrozenColumns}
+            />
+          }
+        />
+      </SemiStickyFilter>
 
-      <Card>
+      <SemiTableCard>
         <FreezableTable<DoneRecord>
           sticky={{ offsetHeader: searchBarH + 8 }}
-          components={{ header: { cell: ResizableTitle } }}
           rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
           columns={columns}
           freezeOptions={freezeOptions}
@@ -252,6 +283,7 @@ export default function ServiceDone() {
           loading={loading}
           scrollX={totalWidth}
           topOffset={searchBarH}
+          compactBottomArea
           pagination={{
             current: pageNum, pageSize, total, showSizeChanger: true,
             pageSizeOptions: ['20', '50', '100'],
@@ -259,7 +291,7 @@ export default function ServiceDone() {
             onChange: (page, size) => { setPageNum(page); setPageSize(size); },
           }}
         />
-      </Card>
+      </SemiTableCard>
 
       <Modal
         title="新增客户服务已完成"
@@ -299,10 +331,18 @@ export default function ServiceDone() {
                 <Input />
               </Form.Item>
             </Space>
+            <Space size="middle" wrap style={{ width: '100%' }}>
+              <Form.Item name="visitEmailFeedbackTime" label="回访邮件反馈时间" style={{ marginBottom: 0, width: 200 }}>
+                <DatePicker style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item name="remainingIssues" label="遗留事项" style={{ marginBottom: 0, width: 360 }}>
+                <Input.TextArea rows={3} maxLength={1000} placeholder="请输入遗留事项（最多1000字）" />
+              </Form.Item>
+            </Space>
           </Space>
         </Form>
       </Modal>
       <ImportResultModal open={!!importResult} result={importResult} onClose={() => setImportResult(null)} />
-    </Space>
+    </SemiDataPage>
   );
 }

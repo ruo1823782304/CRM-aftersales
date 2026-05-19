@@ -7,6 +7,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
 import com.ruoyi.common.utils.DateUtils;
+import com.ruoyi.common.utils.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,7 @@ import com.ruoyi.system.domain.CrmContract;
 import com.ruoyi.system.service.ICrmContractService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 合同管理Service业务层处理
@@ -33,11 +35,11 @@ public class CrmContractServiceImpl implements ICrmContractService
      * 公式对应 maintainStart - today：
      *   <0  → 已超期 | <14 → 2周 | <28 → 4周 | <42 → 6周
      *   <60 → 60天内 | <90 → 90天内 | >=90 → 大于90天
-     *   已办结 → 无需关注
+     *   已办结 → 保持原值（不再强制覆盖为"无需关注"）
      */
     public static String calcFocus(Date maintainStart, String isConcluded, String currentFocus) {
         if ("已完成".equals(currentFocus)) return "已完成";
-        if ("已办结".equals(isConcluded)) return "无需关注";
+        if ("已办结".equals(isConcluded)) return currentFocus;
         if (maintainStart == null) return null;
         LocalDate start = maintainStart.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
         long days = ChronoUnit.DAYS.between(LocalDate.now(), start);
@@ -74,6 +76,7 @@ public class CrmContractServiceImpl implements ICrmContractService
     @Override
     public int insertCrmContract(CrmContract crmContract)
     {
+        fillResponsibleUserId(crmContract);
         crmContract.setFocus(calcFocus(crmContract.getMaintainStart(), crmContract.getIsConcluded(), crmContract.getFocus()));
         calcDiffAmount(crmContract);
         crmContract.setCreateTime(DateUtils.getNowDate());
@@ -85,6 +88,7 @@ public class CrmContractServiceImpl implements ICrmContractService
     @Override
     public int updateCrmContract(CrmContract crmContract)
     {
+        fillResponsibleUserId(crmContract);
         crmContract.setFocus(calcFocus(crmContract.getMaintainStart(), crmContract.getIsConcluded(), crmContract.getFocus()));
         calcDiffAmount(crmContract);
         crmContract.setUpdateTime(DateUtils.getNowDate());
@@ -139,9 +143,16 @@ public class CrmContractServiceImpl implements ICrmContractService
         query.setIsConcluded("全部");
         List<CrmContract> all = crmContractMapper.selectCrmContractList(query);
         for (CrmContract c : all) {
+            if ("已完成".equals(c.getFocus())) {
+                continue;
+            }
+            String newFocus = calcFocus(c.getMaintainStart(), c.getIsConcluded(), c.getFocus());
+            if (newFocus == null || newFocus.equals(c.getFocus())) {
+                continue;
+            }
             CrmContract upd = new CrmContract();
             upd.setId(c.getId());
-            upd.setFocus(calcFocus(c.getMaintainStart(), c.getIsConcluded(), c.getFocus()));
+            upd.setFocus(newFocus);
             upd.setUpdateTime(DateUtils.getNowDate());
             crmContractMapper.updateCrmContract(upd);
         }
@@ -151,5 +162,18 @@ public class CrmContractServiceImpl implements ICrmContractService
     public List<String> selectDistinctProductModes()
     {
         return crmContractMapper.selectDistinctProductModes();
+    }
+
+    private void fillResponsibleUserId(CrmContract crmContract)
+    {
+        if (crmContract == null || StringUtils.isEmpty(crmContract.getResponsible()))
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(crmContract.getResponsible());
+        if (userId != null)
+        {
+            crmContract.setResponsibleUserId(userId);
+        }
     }
 }

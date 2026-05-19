@@ -268,6 +268,7 @@ public class SysUserServiceImpl implements ISysUserService
     @Transactional
     public int insertUser(SysUser user)
     {
+        encryptPasswordIfPresent(user);
         // 新增用户信息
         int rows = userMapper.insertUser(user);
         // 新增用户岗位关联
@@ -286,6 +287,7 @@ public class SysUserServiceImpl implements ISysUserService
     @Override
     public boolean registerUser(SysUser user)
     {
+        encryptPasswordIfPresent(user);
         return userMapper.insertUser(user) > 0;
     }
 
@@ -299,6 +301,7 @@ public class SysUserServiceImpl implements ISysUserService
     @Transactional
     public int updateUser(SysUser user)
     {
+        encryptPasswordIfPresent(user);
         Long userId = user.getUserId();
         // 删除用户与角色关联
         userRoleMapper.deleteUserRoleByUserId(userId);
@@ -346,6 +349,7 @@ public class SysUserServiceImpl implements ISysUserService
     @Override
     public int updateUserProfile(SysUser user)
     {
+        encryptPasswordIfPresent(user);
         return userMapper.updateUser(user);
     }
 
@@ -384,6 +388,7 @@ public class SysUserServiceImpl implements ISysUserService
     @Override
     public int resetPwd(SysUser user)
     {
+        encryptPasswordIfPresent(user);
         return userMapper.resetUserPwd(user.getUserId(), user.getPassword());
     }
 
@@ -397,7 +402,7 @@ public class SysUserServiceImpl implements ISysUserService
     @Override
     public int resetUserPwd(Long userId, String password)
     {
-        return userMapper.resetUserPwd(userId, password);
+        return userMapper.resetUserPwd(userId, SecurityUtils.encryptPasswordIfNecessary(password));
     }
 
     /**
@@ -525,7 +530,7 @@ public class SysUserServiceImpl implements ISysUserService
                     BeanValidators.validateWithException(validator, user);
                     deptService.checkDeptDataScope(user.getDeptId());
                     String password = configService.selectConfigByKey("sys.user.initPassword");
-                    user.setPassword(SecurityUtils.encryptPassword(password));
+                    user.setPassword(SecurityUtils.encryptPasswordIfNecessary(password));
                     user.setCreateBy(operName);
                     userMapper.insertUser(user);
                     successNum++;
@@ -539,6 +544,7 @@ public class SysUserServiceImpl implements ISysUserService
                     deptService.checkDeptDataScope(user.getDeptId());
                     user.setUserId(u.getUserId());
                     user.setDeptId(u.getDeptId());
+                    encryptPasswordIfPresent(user);
                     user.setUpdateBy(operName);
                     userMapper.updateUser(user);
                     successNum++;
@@ -573,6 +579,15 @@ public class SysUserServiceImpl implements ISysUserService
     @Override
     public int updateUserDataScope(SysUser user)
     {
+        encryptPasswordIfPresent(user);
         return userMapper.updateUser(user);
+    }
+
+    private void encryptPasswordIfPresent(SysUser user)
+    {
+        if (user != null && StringUtils.isNotEmpty(user.getPassword()))
+        {
+            user.setPassword(SecurityUtils.encryptPasswordIfNecessary(user.getPassword()));
+        }
     }
 }

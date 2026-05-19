@@ -7,10 +7,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <resultMap type="com.ruoyi.system.domain.CrmIssue" id="CrmIssueResult">
         <result property="id"                   column="id"                   />
         <result property="anomalySituation"     column="anomaly_situation"    />
-        <result property="situationDesc"        column="situation_desc"       />
+        <result property="cause"                column="cause"                />
+        <result property="followUpPlan"         column="follow_up_plan"       />
         <result property="issueCategory"        column="issue_category"       />
         <result property="followResponsibility" column="follow_responsibility"/>
-        <result property="retainNature"         column="retain_nature"        />
         <result property="issueStatus"          column="issue_status"         />
         <result property="currentProgress"      column="current_progress"     />
         <result property="primaryResponsible"   column="primary_responsible"  />
@@ -38,8 +38,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="selectIssueVo">
-        select id, anomaly_situation, situation_desc, issue_category, follow_responsibility,
-               retain_nature, issue_status, current_progress, primary_responsible, primary_responsible_user_id,
+        select id, anomaly_situation, cause, follow_up_plan, issue_category, follow_responsibility,
+               issue_status, current_progress, primary_responsible, primary_responsible_user_id,
                issue_no, title, submit_time, description, assigner,
                customer_name, product_solution, contract_name, issue_type,
                current_status, submitter, assigner_solution,
@@ -60,8 +60,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="anomalySituation != null and anomalySituation != ''"> and anomaly_situation = #{anomalySituation}</if>
             <if test="primaryResponsible != null and primaryResponsible != ''"> and primary_responsible like concat('%', #{primaryResponsible}, '%')</if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and primary_responsible_user_id in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    primary_responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            primary_responsible_user_id is null
+                            and primary_responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
         </where>
         order by create_time desc
@@ -91,8 +100,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="anomalySituation != null and anomalySituation != ''"> and anomaly_situation = #{anomalySituation}</if>
             <if test="primaryResponsible != null and primaryResponsible != ''"> and primary_responsible like concat('%', #{primaryResponsible}, '%')</if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and primary_responsible_user_id in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    primary_responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            primary_responsible_user_id is null
+                            and primary_responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
         </where>
         order by create_time desc
@@ -102,10 +120,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         insert into crm_issue
         <trim prefix="(" suffix=")" suffixOverrides=",">
             <if test="anomalySituation != null">anomaly_situation,</if>
-            <if test="situationDesc != null">situation_desc,</if>
+            <if test="cause != null">cause,</if>
+            <if test="followUpPlan != null">follow_up_plan,</if>
             <if test="issueCategory != null">issue_category,</if>
             <if test="followResponsibility != null">follow_responsibility,</if>
-            <if test="retainNature != null">retain_nature,</if>
             <if test="issueStatus != null">issue_status,</if>
             <if test="currentProgress != null">current_progress,</if>
             <if test="primaryResponsible != null">primary_responsible,</if>
@@ -132,10 +150,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="anomalySituation != null">#{anomalySituation},</if>
-            <if test="situationDesc != null">#{situationDesc},</if>
+            <if test="cause != null">#{cause},</if>
+            <if test="followUpPlan != null">#{followUpPlan},</if>
             <if test="issueCategory != null">#{issueCategory},</if>
             <if test="followResponsibility != null">#{followResponsibility},</if>
-            <if test="retainNature != null">#{retainNature},</if>
             <if test="issueStatus != null">#{issueStatus},</if>
             <if test="currentProgress != null">#{currentProgress},</if>
             <if test="primaryResponsible != null">#{primaryResponsible},</if>
@@ -165,8 +183,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!-- 批量插入（导入用） -->
     <insert id="batchInsert" parameterType="java.util.List">
         insert into crm_issue (
-            anomaly_situation, situation_desc, issue_category, follow_responsibility,
-            retain_nature, issue_status, current_progress, primary_responsible, primary_responsible_user_id,
+            anomaly_situation, cause, follow_up_plan, issue_category, follow_responsibility,
+            issue_status, current_progress, primary_responsible, primary_responsible_user_id,
             issue_no, title, submit_time, description, assigner,
             customer_name, product_solution, contract_name, issue_type,
             current_status, submitter, assigner_solution,
@@ -175,8 +193,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         ) values
         <foreach collection="list" item="item" separator=",">
             (
-                #{item.anomalySituation}, #{item.situationDesc}, #{item.issueCategory}, #{item.followResponsibility},
-                #{item.retainNature}, #{item.issueStatus}, #{item.currentProgress}, #{item.primaryResponsible}, #{item.primaryResponsibleUserId},
+                #{item.anomalySituation}, #{item.cause}, #{item.followUpPlan}, #{item.issueCategory}, #{item.followResponsibility},
+                #{item.issueStatus}, #{item.currentProgress}, #{item.primaryResponsible}, #{item.primaryResponsibleUserId},
                 #{item.issueNo}, #{item.title}, #{item.submitTime}, #{item.description}, #{item.assigner},
                 #{item.customerName}, #{item.productSolution}, #{item.contractName}, #{item.issueType},
                 #{item.currentStatus}, #{item.submitter}, #{item.assignerSolution},
@@ -190,10 +208,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         update crm_issue
         <trim prefix="SET" suffixOverrides=",">
             <if test="anomalySituation != null">anomaly_situation = #{anomalySituation},</if>
-            <if test="situationDesc != null">situation_desc = #{situationDesc},</if>
+            <if test="cause != null">cause = #{cause},</if>
+            <if test="followUpPlan != null">follow_up_plan = #{followUpPlan},</if>
             <if test="issueCategory != null">issue_category = #{issueCategory},</if>
             <if test="followResponsibility != null">follow_responsibility = #{followResponsibility},</if>
-            <if test="retainNature != null">retain_nature = #{retainNature},</if>
             <if test="issueStatus != null">issue_status = #{issueStatus},</if>
             <if test="currentProgress != null">current_progress = #{currentProgress},</if>
             <if test="primaryResponsible != null">primary_responsible = #{primaryResponsible},</if>

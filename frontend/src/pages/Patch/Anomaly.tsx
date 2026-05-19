@@ -1,17 +1,25 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, Tooltip } from 'antd';
-import { SearchOutlined, CheckOutlined, EditOutlined, StopOutlined, SendOutlined, ExportOutlined } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
-import { Resizable } from 'react-resizable';
-import 'react-resizable/css/styles.css';
+import { App, Input as AntInput, Select as AntSelect, Button as AntButton, Tag, Modal, Tooltip } from '../../components/SemiAntCompat';
+import { IconSearch, IconStop, IconSend, IconExport } from '@douyinfe/semi-icons';
+import { Button, Input, Select } from '@douyinfe/semi-ui';
+import type { ColumnsType } from '../../components/SemiAntCompat';
 import { listPatchAnomalies, submitProgress, submitNote, concludeAnomaly, dispatchPatchAnomaly, generatePatchAnomalies, exportPatchAnomalies } from '../../api/patchAnomaly';
-import { getProductModes } from '../../api/contract';
+import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import { usePermission } from '../../contexts/PermissionContext';
 import { useHighlightRow } from '../../hooks/useHighlightRow';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
+import {
+  normalizeSemiValue,
+  SemiDataPage,
+  SemiFilterGrid,
+  SemiFilterItem,
+  SemiStickyFilter,
+  SemiTableCard,
+  SemiToolbar,
+} from '../../components/SemiDataPage';
 
-const { TextArea } = Input;
+const { TextArea } = AntInput;
 
 const ANOMALY_DETAIL_MAP: Record<string, string[]> = {
   '一类': ['通知补丁推送且在补丁更新截止日前未推送'],
@@ -25,28 +33,6 @@ const statusTagMap: Record<string, { color: string; text: string }> = {
   '已提交': { color: 'processing', text: '已提交' },
 };
 
-const ResizableTitle = (props: any) => {
-  const { onResize, width, ...restProps } = props;
-  if (!width) return <th {...restProps} />;
-  return (
-    <Resizable
-      width={width}
-      height={0}
-      handle={
-        <span
-          className="react-resizable-handle"
-          onClick={(e) => e.stopPropagation()}
-          style={{ position: 'absolute', right: -4, bottom: 0, zIndex: 1, width: 8, height: '100%', cursor: 'col-resize' }}
-        />
-      }
-      onResize={onResize}
-      draggableOpts={{ enableUserSelectHack: false }}
-    >
-      <th {...restProps} style={{ ...restProps.style, position: 'relative' }} />
-    </Resizable>
-  );
-};
-
 const defaultWidths: Record<string, number> = {
   serviceManager: 100,
   customerName: 130,
@@ -56,26 +42,47 @@ const defaultWidths: Record<string, number> = {
   version: 90,
   patchVersion: 130,
   opsPatchVersion: 140,
+  patchNotifyTime: 160,
   patchPushTime: 160,
   receiver: 80,
   receiverConfirmed: 130,
   customerUpdateTime: 120,
+  remark: 220,
   progress: 260,
   leaderNote: 220,
   status: 80,
 };
 
+type PatchAnomalyFilterState = {
+  customerName: string;
+  manager?: string;
+  anomalyCategory?: string;
+};
+
+const initialFilters: PatchAnomalyFilterState = {
+  customerName: '',
+  manager: undefined,
+  anomalyCategory: undefined,
+};
+
 export default function PatchAnomaly() {
   const { rowClassName: highlightRowClassName } = useHighlightRow();
   const { modal, message } = App.useApp();
-  const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const { isLeader } = usePermission();
-  const [productModes, setProductModes] = useState<string[]>([]);
+  const [managers, setManagers] = useState<ManagerOption[]>([]);
+  const [filters, setFilters] = useState<PatchAnomalyFilterState>(initialFilters);
+
+  useEffect(() => {
+    getVisibleManagers().then((res: any) => {
+      const list = res?.data || res || [];
+      setManagers(Array.isArray(list) ? list : []);
+    }).catch(() => {});
+  }, []);
 
   const [editingProgress, setEditingProgress] = useState<Record<number, string>>({});
   const [editingCategory, setEditingCategory] = useState<Record<number, string>>({});
@@ -141,24 +148,19 @@ export default function PatchAnomaly() {
     []
   );
 
-  useEffect(() => {
-    getProductModes().then((res) => setProductModes(res.data || [])).catch(() => {});
-  }, []);
-
   const canProgress = true;
   const canNote = isLeader;
 
   const fetchData = useCallback(async (page?: number, size?: number) => {
     setLoading(true);
     try {
-      const values = form.getFieldsValue();
-      const params = {
-        customerName: values.customerName || undefined,
-        productModule: values.productModule || undefined,
-        anomalyCategory: values.anomalyCategory || undefined,
+      const params: Record<string, any> = {
+        customerName: filters.customerName.trim() || undefined,
+        anomalyCategory: filters.anomalyCategory,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
+      if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
       const res = await listPatchAnomalies(params);
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
@@ -174,7 +176,7 @@ export default function PatchAnomaly() {
       setEditingCategory(cc);
       setEditingDetail(cd);
     } finally { setLoading(false); }
-  }, [form, pageNum, pageSize]);
+  }, [filters, pageNum, pageSize]);
 
   useEffect(() => { fetchData(); }, [pageNum, pageSize]);
   const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
@@ -199,13 +201,11 @@ export default function PatchAnomaly() {
   };
 
   const handleExport = async () => {
-    const values = form.getFieldsValue();
-    const params = {
-      customerName: values.customerName || undefined,
-      productModule: values.productModule || undefined,
-      anomalyCategory: values.anomalyCategory || undefined,
-      serviceManager: values.serviceManager || undefined,
+    const params: Record<string, any> = {
+      customerName: filters.customerName.trim() || undefined,
+      anomalyCategory: filters.anomalyCategory,
     };
+    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
     const blob = await exportPatchAnomalies(params);
     triggerDownload(blob as unknown as Blob, '补丁异常数据.xlsx');
   };
@@ -255,10 +255,10 @@ export default function PatchAnomaly() {
           return v ? <Tag color={levelColorMap[v] || 'default'}>{v}</Tag> : '-';
         }
         return (
-          <Select size="small" style={{ width: 90 }} value={editingCategory[record.id] || undefined}
+          <AntSelect size="small" style={{ width: 90 }} value={editingCategory[record.id] || undefined}
             placeholder="选择" onChange={(v) => handleCategoryChange(record.id, v)}>
-            {['一类', '二类'].map(c => <Select.Option key={c} value={c}>{c}</Select.Option>)}
-          </Select>
+            {['一类', '二类'].map(c => <AntSelect.Option key={c} value={c}>{c}</AntSelect.Option>)}
+          </AntSelect>
         );
       },
     },
@@ -271,11 +271,11 @@ export default function PatchAnomaly() {
         const category = editingCategory[record.id];
         const options = category ? (ANOMALY_DETAIL_MAP[category] || []) : [];
         return (
-          <Select size="small" style={{ width: 240 }} value={editingDetail[record.id] || undefined}
+          <AntSelect size="small" style={{ width: 240 }} value={editingDetail[record.id] || undefined}
             placeholder={category ? '选择明细' : '请先选类别'} disabled={!category}
             onChange={(v) => setEditingDetail(prev => ({ ...prev, [record.id]: v }))}>
-            {options.map(o => <Select.Option key={o} value={o}>{o}</Select.Option>)}
-          </Select>
+            {options.map(o => <AntSelect.Option key={o} value={o}>{o}</AntSelect.Option>)}
+          </AntSelect>
         );
       },
     },
@@ -283,6 +283,7 @@ export default function PatchAnomaly() {
     { title: '版本', dataIndex: 'version', width: 90 },
     { title: '补丁版本编号', dataIndex: 'patchVersion', width: 130 },
     { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 140 },
+    { title: '补丁通知时间', dataIndex: 'patchNotifyTime', width: 160 },
     { title: '补丁推送时间', dataIndex: 'patchPushTime', width: 160 },
     { title: '接收人', dataIndex: 'receiver', width: 80 },
     {
@@ -290,6 +291,10 @@ export default function PatchAnomaly() {
       render: (v: string) => <Tag color={yesNoColor[v] || 'default'}>{v || '-'}</Tag>,
     },
     { title: '客户更新时间', dataIndex: 'customerUpdateTime', width: 120 },
+    {
+      title: '备注', dataIndex: 'remark', width: 220, ellipsis: true,
+      render: (v: string) => v || '-',
+    },
     {
       title: '目前进度', dataIndex: 'progress', width: 260,
       render: (_: any, record: any) => {
@@ -328,14 +333,14 @@ export default function PatchAnomaly() {
     {
       title: '操作', width: 120, fixed: 'right',
       render: (_: any, record: any) => (
-        <Space size="small">
+        <div className="semi-contract-row-actions">
           {canProgress && record.status === '待提交' && (
-            <Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSubmitProgress(record)}>提交</Button>
+            <Button theme="borderless" size="small" type="primary" onClick={() => handleSubmitProgress(record)}>提交</Button>
           )}
           {canNote && record.status === '已提交' && (
-            <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleOpenNote(record)}>处理</Button>
+            <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>处理</Button>
           )}
-        </Space>
+        </div>
       ),
     },
   ];
@@ -360,48 +365,61 @@ export default function PatchAnomaly() {
   } = useColumnFreeze<any>('crm_patch_anomaly_freeze_columns', resizableCols);
 
   return (
-    <div style={{ width: '100%' }}>
-      <div ref={searchCardRef} style={{ position: 'sticky', top: 0, zIndex: 20, background: '#f5f7fa' }}>
-        <Card style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }}>
-          <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <Form.Item name="customerName" label="客户名称">
-              <Input placeholder="请输入客户名称" allowClear style={{ width: 180 }} />
-            </Form.Item>
-            <Form.Item name="productModule" label="产品模块">
-              <Select placeholder="全部" allowClear showSearch
-                filterOption={(input, option) => (option?.children as unknown as string)?.toLowerCase().includes(input.toLowerCase())}
-                style={{ width: 240 }}>
-                {productModes.map(p => <Select.Option key={p} value={p}>{p}</Select.Option>)}
-              </Select>
-            </Form.Item>
-            <Form.Item name="anomalyCategory" label="异常类别">
-              <Select placeholder="全部" allowClear style={{ width: 120 }}>
-                <Select.Option value="一类">一类</Select.Option>
-                <Select.Option value="二类">二类</Select.Option>
-              </Select>
-            </Form.Item>
-            <Form.Item>
-              <Space wrap>
-                <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-                <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
-                <Button onClick={handleGenerate} loading={loading}>生成异常</Button>
-                <ColumnFreezeControl
-                  options={freezeOptions}
-                  value={draftFrozenColumnKeys}
-                  appliedCount={frozenColumnKeys.length}
-                  onChange={setDraftFrozenColumnKeys}
-                  onConfirm={confirmFrozenColumns}
-                />
-              </Space>
-            </Form.Item>
-          </Form>
-        </Card>
-      </div>
-      <Card style={{ borderTop: 'none', borderTopLeftRadius: 0, borderTopRightRadius: 0 }}>
+    <SemiDataPage>
+      <SemiStickyFilter ref={searchCardRef}>
+        <SemiFilterGrid>
+          <SemiFilterItem label="客户名称">
+            <Input
+              placeholder="请输入客户名称"
+              showClear
+              value={filters.customerName}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="客户经理">
+            <Select
+              placeholder="全部"
+              showClear
+              filter
+              value={filters.manager}
+              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
+              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="异常类别">
+            <Select
+              placeholder="全部"
+              showClear
+              value={filters.anomalyCategory}
+              onChange={(value) => setFilters((prev) => ({ ...prev, anomalyCategory: normalizeSemiValue(value) }))}
+              optionList={['一类', '二类'].map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+        </SemiFilterGrid>
+        <SemiToolbar
+          actions={
+            <>
+              <Button theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</Button>
+              <Button theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</Button>
+              <Button theme="light" type="secondary" loading={loading} onClick={handleGenerate}>生成异常</Button>
+            </>
+          }
+          freeze={
+            <ColumnFreezeControl
+              options={freezeOptions}
+              value={draftFrozenColumnKeys}
+              appliedCount={frozenColumnKeys.length}
+              onChange={setDraftFrozenColumnKeys}
+              onConfirm={confirmFrozenColumns}
+            />
+          }
+        />
+      </SemiStickyFilter>
+
+      <SemiTableCard>
         <FreezableTable<any>
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
-          components={{ header: { cell: ResizableTitle } }}
           columns={resizableCols}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}
@@ -411,6 +429,7 @@ export default function PatchAnomaly() {
           rowClassName={highlightRowClassName}
           scrollX={totalWidth}
           topOffset={searchBarH}
+          compactBottomArea
           pagination={{
             current: pageNum, pageSize, total, showSizeChanger: true,
             pageSizeOptions: ['20', '50', '100'],
@@ -418,13 +437,13 @@ export default function PatchAnomaly() {
             onChange: (p, s) => { setPageNum(p); setPageSize(s); },
           }}
         />
-      </Card>
+      </SemiTableCard>
 
       <Modal title="领导处理" open={noteModalVisible} onCancel={() => setNoteModalVisible(false)}
         footer={[
-          <Button key="cancel" onClick={() => setNoteModalVisible(false)}>取消</Button>,
-          <Button key="dispatch" icon={<SendOutlined />} onClick={handleNoteAndDispatch}>批注并下发</Button>,
-          <Button key="conclude" type="primary" danger icon={<StopOutlined />} onClick={handleNoteAndConclude}>批注并办结</Button>,
+          <AntButton key="cancel" onClick={() => setNoteModalVisible(false)}>取消</AntButton>,
+          <AntButton key="dispatch" icon={<IconSend />} onClick={handleNoteAndDispatch}>批注并下发</AntButton>,
+          <AntButton key="conclude" type="primary" danger icon={<IconStop />} onClick={handleNoteAndConclude}>批注并办结</AntButton>,
         ]}
         destroyOnClose width={640}
       >
@@ -454,6 +473,6 @@ export default function PatchAnomaly() {
             placeholder="请输入批注内容（最多2000字）" />
         </div>
       </Modal>
-    </div>
+    </SemiDataPage>
   );
 }

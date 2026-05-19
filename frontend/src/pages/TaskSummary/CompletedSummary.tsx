@@ -6,7 +6,7 @@ import {
 } from '@ant-design/icons';
 import {
   downloadCompletedTemplate, importCompletedData, getLatestUpload,
-  getSheetData, getSheetColumns, consolidateCompleted, exportCompleted,
+  getSheetData, getSheetColumns, consolidateCompleted, exportCompleted, syncCompleted,
 } from '../../api/completed';
 import { getImportErrorMessage } from '../../utils/importError';
 
@@ -35,6 +35,7 @@ export default function CompletedSummary() {
   const [activeSheet, setActiveSheet] = useState(SHEETS[0].key);
   const [uploading, setUploading] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [sheetStates, setSheetStates] = useState<Record<string, SheetState>>(() => {
     const init: Record<string, SheetState> = {};
     SHEETS.forEach(s => {
@@ -194,6 +195,42 @@ export default function CompletedSummary() {
     } catch {}
   };
 
+  const handleRefresh = async () => {
+    if (!uploadId) {
+      // 没有上传记录时仅刷新页面元数据
+      loadLatestUpload();
+      return;
+    }
+    setRefreshing(true);
+    try {
+      const [c, i, p] = await Promise.all([
+        syncCompleted('contract').catch(err => ({ data: { _err: err?.msg || err?.message || '失败' } })),
+        syncCompleted('invoice').catch(err => ({ data: { _err: err?.msg || err?.message || '失败' } })),
+        syncCompleted('payment').catch(err => ({ data: { _err: err?.msg || err?.message || '失败' } })),
+      ]);
+      const summarize = (label: string, res: any) => {
+        const d = res?.data || {};
+        if (d._err) return `${label}失败: ${d._err}`;
+        return `${label} 处理 ${d.totalRows || 0} 行，更新 ${d.updatedRows || 0} 条`;
+      };
+      message.success(
+        `${summarize('新签', c)}；${summarize('开票', i)}；${summarize('回款', p)}`,
+        5,
+      );
+      // 同步完成后重置 sheet 缓存并重新拉取
+      const init: Record<string, SheetState> = {};
+      SHEETS.forEach(s => {
+        init[s.key] = { data: [], columns: [], loading: false, loaded: false };
+      });
+      setSheetStates(init);
+      await loadLatestUpload();
+    } catch (err: any) {
+      message.error(err?.msg || err?.message || '刷新失败');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const currentSheet = sheetStates[activeSheet];
 
   return (
@@ -227,14 +264,14 @@ export default function CompletedSummary() {
             <Button icon={<ExportOutlined />} onClick={handleExport} disabled={!uploadId}>
               导出
             </Button>
-            <Button icon={<ReloadOutlined />} onClick={() => {
-              const init: Record<string, SheetState> = {};
-              SHEETS.forEach(s => {
-                init[s.key] = { data: [], columns: [], loading: false, loaded: false };
-              });
-              setSheetStates(init);
-              loadLatestUpload();
-            }}>
+            <Button
+              icon={<ReloadOutlined />}
+              type="primary"
+              ghost
+              loading={refreshing}
+              onClick={handleRefresh}
+              title="同步新签/开票/回款至主表完成态，并重新拉取本地数据"
+            >
               刷新
             </Button>
           </Space>

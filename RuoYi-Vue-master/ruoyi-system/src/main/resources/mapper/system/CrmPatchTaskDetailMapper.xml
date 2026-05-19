@@ -40,6 +40,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <include refid="selectVo"/>
         <where>
             <if test="serviceManager != null and serviceManager != ''"> and service_manager = #{serviceManager}</if>
+            <if test="params != null and params.responsibleScope != null">
+                and service_manager in
+                <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+            </if>
             <if test="status != null and status != ''"> and status = #{status}</if>
             <if test="productModule != null and productModule != ''"> and product_module = #{productModule}</if>
             <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>

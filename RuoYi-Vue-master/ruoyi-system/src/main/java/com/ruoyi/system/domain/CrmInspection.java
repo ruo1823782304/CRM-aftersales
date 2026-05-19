@@ -144,12 +144,13 @@ public class CrmInspection extends BaseEntity
         this.responsible = responsible;
     }
 
-    public String getResponsible() 
-    public void setResponsibleUserId(Long responsibleUserId) { this.responsibleUserId = responsibleUserId; }
-    public Long getResponsibleUserId() { return responsibleUserId; }
+    public String getResponsible()
     {
         return responsible;
     }
+
+    public void setResponsibleUserId(Long responsibleUserId) { this.responsibleUserId = responsibleUserId; }
+    public Long getResponsibleUserId() { return responsibleUserId; }
 
     public void setWeeklyStatus(String weeklyStatus) 
     {

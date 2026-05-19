@@ -100,13 +100,13 @@ public class CrmPatchController extends BaseController
 
         String[] headers = {
             "客服经理", "客户名称", "产品模块", "版本", "补丁版本编号",
-            "运维补丁版本号", "补丁推送时间", "接收人", "接收人是否确认",
-            "建议更新时间", "客户更新时间", "是否已更新"
+            "运维补丁版本号", "补丁通知时间", "补丁推送时间", "接收人", "接收人是否确认",
+            "建议更新时间", "客户更新时间", "是否已更新", "备注"
         };
         int[] colWidths = {
             3500, 4000, 3500, 3000, 4000,
-            4500, 5000, 3000, 4000,
-            4000, 4000, 3500
+            4500, 5000, 5000, 3000, 4000,
+            4000, 4000, 3500, 8000
         };
 
         Row headerRow = sheet.createRow(0);
@@ -117,7 +117,7 @@ public class CrmPatchController extends BaseController
             sheet.setColumnWidth(i, colWidths[i]);
         }
 
-        // 下拉验证
+        // 下拉验证（列号按 headers 数组的 0-based 索引）
         XSSFDataValidationHelper dvHelper = new XSSFDataValidationHelper(sheet);
         int maxRows = 1000;
 
@@ -128,10 +128,10 @@ public class CrmPatchController extends BaseController
         }
         // 版本 (col 3)
         addDropdown(sheet, dvHelper, new String[]{"UPRR", "UPS", "NUPS", "SUPS", "SUPRR", "其他"}, 1, maxRows, 3, 3);
-        // 接收人是否确认 (col 8)
-        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 8, 8);
-        // 是否已更新 (col 11)
-        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 11, 11);
+        // 接收人是否确认 (col 9)
+        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 9, 9);
+        // 是否已更新 (col 12)
+        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 12, 12);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
@@ -163,8 +163,8 @@ public class CrmPatchController extends BaseController
         // 校验表头
         String[] requiredHeaders = {
             "客服经理", "客户名称", "产品模块", "版本", "补丁版本编号",
-            "运维补丁版本号", "补丁推送时间", "接收人", "接收人是否确认",
-            "建议更新时间", "客户更新时间", "是否已更新"
+            "运维补丁版本号", "补丁通知时间", "补丁推送时间", "接收人", "接收人是否确认",
+            "建议更新时间", "客户更新时间", "是否已更新", "备注"
         };
         for (String rh : requiredHeaders) {
             if (!hMap.containsKey(rh)) {
@@ -191,12 +191,14 @@ public class CrmPatchController extends BaseController
                 p.setVersion(getByHeaders(row, hMap, "版本"));
                 p.setPatchVersion(getByHeaders(row, hMap, "补丁版本编号"));
                 p.setOpsPatchVersion(getByHeaders(row, hMap, "运维补丁版本号"));
+                p.setPatchNotifyTime(getDateByHeaders(row, hMap, "补丁通知时间"));
                 p.setPatchPushTime(getDateByHeaders(row, hMap, "补丁推送时间"));
                 p.setReceiver(getByHeaders(row, hMap, "接收人"));
                 p.setReceiverConfirmed(getByHeaders(row, hMap, "接收人是否确认"));
                 p.setSuggestUpdateTime(getDateByHeaders(row, hMap, "建议更新时间"));
                 p.setCustomerUpdateTime(getDateByHeaders(row, hMap, "客户更新时间"));
                 p.setUpdated(getByHeaders(row, hMap, "是否已更新"));
+                p.setRemark(getByHeaders(row, hMap, "备注"));
 
                 crmPatchService.upsertCrmPatch(p);
                 successCount++;
@@ -284,7 +286,7 @@ public class CrmPatchController extends BaseController
         for (String h : headers) {
             Integer col = hMap.get(h);
             if (col != null) {
-                java.util.Date d = getCellDate(row, col);
+                java.util.Date d = getCellDate(row, col, h);
                 if (d != null) return d;
             }
         }
@@ -307,7 +309,7 @@ public class CrmPatchController extends BaseController
         }
     }
 
-    private java.util.Date getCellDate(Row row, int col)
+    private java.util.Date getCellDate(Row row, int col, String fieldName)
     {
         Cell cell = row.getCell(col);
         if (cell == null) return null;
@@ -316,10 +318,38 @@ public class CrmPatchController extends BaseController
         }
         if (cell.getCellType() == CellType.STRING) {
             String s = cell.getStringCellValue().trim();
-            try { return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse(s); } catch (Exception ignored) {}
-            try { return new SimpleDateFormat("yyyy-MM-dd").parse(s); } catch (Exception ignored) {}
-            try { return new SimpleDateFormat("yyyy/MM/dd").parse(s); } catch (Exception ignored) {}
+            if (s.isEmpty()) return null;
+            java.util.Date parsed = parseStrictDate(s, "yyyy-MM-dd HH:mm:ss");
+            if (parsed != null) return parsed;
+            parsed = parseStrictDate(s, "yyyy-MM-dd");
+            if (parsed != null) return parsed;
+            parsed = parseStrictDate(s, "yyyy/MM/dd");
+            if (parsed != null) return parsed;
+            throw new IllegalArgumentException(fieldName + "日期格式错误：" + s + "，请使用 yyyy-MM-dd 或 yyyy-MM-dd HH:mm:ss");
         }
         return null;
+    }
+
+    private java.util.Date parseStrictDate(String value, String pattern)
+    {
+        if ("yyyy-MM-dd HH:mm:ss".equals(pattern)
+                && !value.matches("\\d{4}-\\d{1,2}-\\d{1,2}\\s+\\d{1,2}:\\d{1,2}:\\d{1,2}")) {
+            return null;
+        }
+        if ("yyyy-MM-dd".equals(pattern)
+                && !value.matches("\\d{4}-\\d{1,2}-\\d{1,2}")) {
+            return null;
+        }
+        if ("yyyy/MM/dd".equals(pattern)
+                && !value.matches("\\d{4}/\\d{1,2}/\\d{1,2}")) {
+            return null;
+        }
+        try {
+            SimpleDateFormat sdf = new SimpleDateFormat(pattern);
+            sdf.setLenient(false);
+            return sdf.parse(value);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 }

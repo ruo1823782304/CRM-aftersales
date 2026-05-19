@@ -12,4 +12,4 @@ export const login = (data: LoginParams) =>
 
 export const logout = () => request.post('/logout');
 
-export const getInfo = () => request.get<any, { user: any; roles: string[]; permissions: string[] }>('/system/user/getInfo');
+export const getInfo = () => request.get<any, { user: any; roles: string[]; permissions: string[] }>('/getInfo');

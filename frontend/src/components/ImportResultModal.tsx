@@ -1,8 +1,6 @@
 import React from 'react';
-import { Modal, Table, Tag, Space, Typography } from 'antd';
-import { CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
-
-const { Text } = Typography;
+import { Modal, Table, Space } from './SemiAntCompat';
+import { IconAlertTriangle, IconCheckCircleStroked } from '@douyinfe/semi-icons';
 
 export interface ImportResult {
   successCount: number;
@@ -51,9 +49,9 @@ export default function ImportResultModal({ open, result, onClose }: ImportResul
       <Space direction="vertical" style={{ width: '100%' }} size="middle">
         <div style={{ textAlign: 'center', padding: '12px 0' }}>
           {allSuccess ? (
-            <CheckCircleOutlined style={{ fontSize: 48, color: '#52c41a' }} />
+            <IconCheckCircleStroked style={{ fontSize: 48, color: '#52c41a' }} />
           ) : (
-            <CloseCircleOutlined style={{ fontSize: 48, color: '#faad14' }} />
+            <IconAlertTriangle style={{ fontSize: 48, color: '#faad14' }} />
           )}
           <div style={{ marginTop: 12, fontSize: 16 }}>
             {allSuccess
@@ -64,9 +62,9 @@ export default function ImportResultModal({ open, result, onClose }: ImportResul
 
         {failCount > 0 && (
           <div>
-            <Text type="secondary" style={{ marginBottom: 8, display: 'block' }}>
+            <span style={{ marginBottom: 8, display: 'block', color: '#667085' }}>
               失败明细（仅显示前 100 条）：
-            </Text>
+            </span>
             <Table
               columns={failColumns}
               dataSource={failDetails.slice(0, 100).map((d, i) => ({ ...d, _key: i }))}

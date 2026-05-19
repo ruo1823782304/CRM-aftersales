@@ -45,10 +45,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="productMode != null and productMode != ''"> and c.product_mode like concat('%', #{productMode}, '%')</if>
             <if test="anomalyCategory != null and anomalyCategory != ''"> and a.anomaly_category = #{anomalyCategory}</if>
             <if test="responsible != null and responsible != ''"> and c.responsible like concat('%', #{responsible}, '%')</if>
+            <if test="focus != null and focus != ''"> and c.focus = #{focus}</if>
             <if test="status != null and status != ''"> and a.status = #{status}</if>
             <if test="params != null and params.responsibleUserIdScope != null">
-                and c.responsible_user_id in
-                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                and (
+                    c.responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            c.responsible_user_id is null
+                            and c.responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
             </if>
         </where>
         order by a.create_time desc
@@ -114,6 +124,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <delete id="deleteOrphaned">
         delete from crm_contract_anomaly
         where contract_id not in (select id from crm_contract)
+    </delete>
+
+    <delete id="deleteStaleShells">
+        delete from crm_contract_anomaly
+        where status = '待提交'
+          and (anomaly_category is null or anomaly_category = '')
+          and (anomaly_detail is null or anomaly_detail = '')
+          and (progress is null or progress = '')
+          and (leader_note is null or leader_note = '')
+          and contract_id not in (
+              select id from crm_contract
+              where <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>
+          )
     </delete>
 
 </mapper>

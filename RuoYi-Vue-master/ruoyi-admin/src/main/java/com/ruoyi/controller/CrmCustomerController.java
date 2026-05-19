@@ -183,13 +183,17 @@ public class CrmCustomerController extends BaseController
             if (customerName == null || customerName.isEmpty()) continue;
 
             try {
+                String productModule = getCellStr(row, hMap.get("产品模块"));
+                if (productModule == null || productModule.isEmpty()) {
+                    throw new IllegalArgumentException("产品模块不能为空，客户管理导入主键为客户名称+产品模块");
+                }
                 CrmCustomer c = new CrmCustomer();
                 c.setCustomerManager(getCellStr(row, hMap.get("客户经理")));
                 c.setCustomerName(customerName);
                 c.setCustomerType(getCellStr(row, hMap.get("客户机构类型")));
                 c.setCustomerLevel(getCellStr(row, hMap.get("客户级别")));
                 c.setCustomerArea(getCellStr(row, hMap.get("客户地区")));
-                c.setProductModule(getCellStr(row, hMap.get("产品模块")));
+                c.setProductModule(productModule);
                 c.setVersion(getCellStr(row, hMap.get("版本")));
                 c.setIsPaidModule(getCellStr(row, hMap.get("是否收费模块")));
                 c.setCurrentPatch(getCellStr(row, hMap.get("目前补丁")));
@@ -211,7 +215,7 @@ public class CrmCustomerController extends BaseController
                 successCount++;
 
                 if (batch.size() >= BATCH_SIZE) {
-                    crmCustomerService.batchInsertCrmCustomer(batch);
+                    crmCustomerService.batchUpsertCrmCustomer(batch);
                     batch.clear();
                 }
             } catch (Exception e) {
@@ -223,7 +227,7 @@ public class CrmCustomerController extends BaseController
         }
         // 插入剩余不足一批的记录
         if (!batch.isEmpty()) {
-            crmCustomerService.batchInsertCrmCustomer(batch);
+            crmCustomerService.batchUpsertCrmCustomer(batch);
             batch.clear();
         }
         wb.close();

@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { App, Card, Form, Input, Select, Button, Tag, Space, Modal, Tabs, TreeSelect, Descriptions } from 'antd';
-import { PlusOutlined, DeleteOutlined, SearchOutlined, EyeOutlined } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { App, Card, Form, Input, Select, Button, Tag, Space, Modal, Tabs, TreeSelect, Descriptions } from '../../components/SemiAntCompat';
+import { IconPlus, IconDelete, IconSearch, IconEyeOpened } from '@douyinfe/semi-icons';
+import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
+import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
+import { useSearchParams } from 'react-router-dom';
 import {
   listPatchTasks, createPatchTask, getPatchTaskDetails,
   getMyPatchTasks, confirmPatchTaskDetails, deletePatchTasks,
@@ -11,6 +13,15 @@ import {
 import { getProductModes } from '../../api/contract';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
+import {
+  normalizeSemiValue,
+  SemiDataPage,
+  SemiFilterGrid,
+  SemiFilterItem,
+  SemiStickyFilter,
+  SemiTableCard,
+  SemiToolbar,
+} from '../../components/SemiDataPage';
 
 const versions = ['UPRR', 'UPS', 'NUPS', 'SUPS', 'SUPRR', '其他'];
 
@@ -21,10 +32,48 @@ const statusColor: Record<string, string> = {
   '已确认': 'success',
 };
 
+type TaskManageFilterState = {
+  productModule?: string;
+  status?: string;
+  patchVersion: string;
+};
+
+const initialTaskManageFilters: TaskManageFilterState = {
+  productModule: undefined,
+  status: undefined,
+  patchVersion: '',
+};
+
+type MyTaskFilterState = {
+  status?: string;
+  customerName: string;
+};
+
+const initialMyTaskFilters: MyTaskFilterState = {
+  status: undefined,
+  customerName: '',
+};
+
+function useStickyFilterHeight(defaultHeight = 72) {
+  const searchCardRef = useRef<HTMLDivElement>(null);
+  const [searchBarH, setSearchBarH] = useState(defaultHeight);
+
+  useEffect(() => {
+    const el = searchCardRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSearchBarH(el.offsetHeight));
+    ro.observe(el);
+    setSearchBarH(el.offsetHeight);
+    return () => ro.disconnect();
+  }, []);
+
+  return { searchCardRef, searchBarH };
+}
+
 /* ========== 任务管理 Tab ========== */
 function TaskManagement() {
   const { modal, message } = App.useApp();
-  const [form] = Form.useForm();
+  const { searchCardRef, searchBarH } = useStickyFilterHeight();
   const [createForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -32,6 +81,7 @@ function TaskManagement() {
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
+  const [filters, setFilters] = useState<TaskManageFilterState>(initialTaskManageFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [productModes, setProductModes] = useState<string[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -60,17 +110,16 @@ function TaskManagement() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSearch = () => {
-    const v = form.getFieldsValue();
     const params: Record<string, any> = {};
-    if (v.productModule) params.productModule = v.productModule;
-    if (v.status) params.status = v.status;
-    if (v.patchVersion) params.patchVersion = v.patchVersion;
+    if (filters.productModule) params.productModule = filters.productModule;
+    if (filters.status) params.status = filters.status;
+    if (filters.patchVersion.trim()) params.patchVersion = filters.patchVersion.trim();
     setPageNum(1);
     setSearchParams(params);
   };
 
   const handleReset = () => {
-    form.resetFields();
+    setFilters(initialTaskManageFilters);
     setPageNum(1);
     setSearchParams({});
   };
@@ -186,9 +235,11 @@ function TaskManagement() {
     {
       title: '操作', width: 100, fixed: 'right' as const,
       render: (_, r) => (
-        <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => openDetail(r)}>
-          详情
-        </Button>
+        <div className="semi-contract-row-actions">
+          <SemiButton theme="borderless" size="small" type="primary" icon={<IconEyeOpened />} onClick={() => openDetail(r)}>
+            详情
+          </SemiButton>
+        </div>
       ),
     },
   ];
@@ -224,65 +275,79 @@ function TaskManagement() {
     confirmFrozenColumns: confirmDetailFrozenColumns,
   } = useColumnFreeze<any>('crm_patch_task_detail_freeze_columns', detailColumns);
 
-  // 转换后端返回的部门-用户树为 TreeSelect 格式
+  // 转换后端返回的部门-用户树为 TreeSelect 格式（递归支持多级部门）
   const convertTree = (nodes: any[]): any[] =>
-    (nodes || []).map((dept) => ({
-      title: dept.label,
-      value: dept.value,
-      key: dept.value,
-      selectable: false,
-      children: (dept.children || []).map((user: any) => ({
-        title: user.label,
-        value: user.value,
-        key: user.value,
-      })),
-    }));
+    (nodes || []).map((n) => {
+      const isDept = typeof n.value === 'string' && String(n.value).startsWith('dept_');
+      return {
+        title: n.label,
+        value: n.value,
+        key: String(n.value),
+        selectable: !isDept,
+        children: n.children && n.children.length ? convertTree(n.children) : undefined,
+      };
+    });
 
   return (
     <>
-      <Card size="small" style={{ position: 'sticky', top: 0, zIndex: 20, marginBottom: 8 }}>
-        <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: '8px 0' }}>
-          <Form.Item name="productModule" label="产品模块">
-            <Select style={{ width: 160 }} allowClear placeholder="全部" showSearch
-              filterOption={(input, opt) => (opt?.children as unknown as string)?.includes(input)}>
-              {productModes.map((m) => <Select.Option key={m} value={m}>{m}</Select.Option>)}
-            </Select>
-          </Form.Item>
-          <Form.Item name="status" label="状态">
-            <Select style={{ width: 120 }} allowClear placeholder="全部">
-              <Select.Option value="已下发">已下发</Select.Option>
-              <Select.Option value="已完成">已完成</Select.Option>
-            </Select>
-          </Form.Item>
-          <Form.Item name="patchVersion" label="补丁版本编号">
-            <Input style={{ width: 160 }} placeholder="模糊搜索" allowClear />
-          </Form.Item>
-          <Form.Item>
-            <Space>
-              <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-              <Button onClick={handleReset}>重置</Button>
-            </Space>
-          </Form.Item>
-        </Form>
-      </Card>
+      <SemiStickyFilter ref={searchCardRef}>
+        <SemiFilterGrid>
+          <SemiFilterItem label="产品模块">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              filter
+              value={filters.productModule}
+              onChange={(value) => setFilters((prev) => ({ ...prev, productModule: normalizeSemiValue(value) }))}
+              optionList={productModes.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="状态">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.status}
+              onChange={(value) => setFilters((prev) => ({ ...prev, status: normalizeSemiValue(value) }))}
+              optionList={['已下发', '已完成'].map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="补丁版本编号">
+            <SemiInput
+              placeholder="模糊搜索"
+              showClear
+              value={filters.patchVersion}
+              onChange={(value) => setFilters((prev) => ({ ...prev, patchVersion: value }))}
+            />
+          </SemiFilterItem>
+        </SemiFilterGrid>
+        <SemiToolbar
+          actions={
+            <>
+              <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="light" type="tertiary" onClick={handleReset}>重置</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openCreateModal}>新建补丁推送任务</SemiButton>
+              <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>
+                删除 {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
+              </SemiButton>
+            </>
+          }
+          freeze={
+            <ColumnFreezeControl
+              options={freezeOptions}
+              value={draftFrozenColumnKeys}
+              appliedCount={frozenColumnKeys.length}
+              onChange={setDraftFrozenColumnKeys}
+              onConfirm={confirmFrozenColumns}
+            />
+          }
+        />
+      </SemiStickyFilter>
 
-      <Card size="small">
-        <Space style={{ marginBottom: 12 }} wrap>
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>新建补丁推送任务</Button>
-          <Button danger icon={<DeleteOutlined />} onClick={handleDelete} disabled={!selectedRowKeys.length}>
-            删除 {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
-          </Button>
-          <ColumnFreezeControl
-            options={freezeOptions}
-            value={draftFrozenColumnKeys}
-            appliedCount={frozenColumnKeys.length}
-            onChange={setDraftFrozenColumnKeys}
-            onConfirm={confirmFrozenColumns}
-          />
-        </Space>
+      <SemiTableCard>
         <FreezableTable<any>
           size="small"
           rowKey="id"
+          sticky={{ offsetHeader: searchBarH + 6 }}
           columns={columns}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}
@@ -290,7 +355,8 @@ function TaskManagement() {
           loading={loading}
           rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
           scrollX={1200}
-          topOffset={0}
+          topOffset={searchBarH}
+          compactBottomArea
           pagination={{
             current: pageNum, pageSize, total,
             showSizeChanger: true, pageSizeOptions: ['20', '50', '100'],
@@ -298,7 +364,7 @@ function TaskManagement() {
             onChange: (p, s) => { setPageNum(p); setPageSize(s); },
           }}
         />
-      </Card>
+      </SemiTableCard>
 
       {/* 新建任务 Modal */}
       <Modal
@@ -403,6 +469,7 @@ function TaskManagement() {
               }}
               scrollX={1100}
               topOffset={0}
+              compactBottomArea
             />
           </>
         )}
@@ -414,13 +481,14 @@ function TaskManagement() {
 /* ========== 我的代办 Tab ========== */
 function MyTasks() {
   const { modal, message } = App.useApp();
-  const [form] = Form.useForm();
+  const { searchCardRef, searchBarH } = useStickyFilterHeight();
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
+  const [filters, setFilters] = useState<MyTaskFilterState>(initialMyTaskFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
@@ -433,16 +501,15 @@ function MyTasks() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSearch = () => {
-    const v = form.getFieldsValue();
     const params: Record<string, any> = {};
-    if (v.status) params.status = v.status;
-    if (v.customerName) params.customerName = v.customerName;
+    if (filters.status) params.status = filters.status;
+    if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
     setPageNum(1);
     setSearchParams(params);
   };
 
   const handleReset = () => {
-    form.resetFields();
+    setFilters(initialMyTaskFilters);
     setPageNum(1);
     setSearchParams({});
   };
@@ -490,42 +557,53 @@ function MyTasks() {
 
   return (
     <>
-      <Card size="small" style={{ position: 'sticky', top: 0, zIndex: 20, marginBottom: 8 }}>
-        <Form form={form} layout="inline" style={{ flexWrap: 'wrap', gap: '8px 0' }}>
-          <Form.Item name="status" label="状态">
-            <Select style={{ width: 120 }} allowClear placeholder="全部">
-              <Select.Option value="待确认">待确认</Select.Option>
-              <Select.Option value="已确认">已确认</Select.Option>
-            </Select>
-          </Form.Item>
-          <Form.Item name="customerName" label="客户名称">
-            <Input style={{ width: 160 }} placeholder="模糊搜索" allowClear />
-          </Form.Item>
-          <Form.Item>
-            <Space>
-              <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-              <Button onClick={handleReset}>重置</Button>
-            </Space>
-          </Form.Item>
-        </Form>
-      </Card>
+      <SemiStickyFilter ref={searchCardRef}>
+        <SemiFilterGrid>
+          <SemiFilterItem label="状态">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.status}
+              onChange={(value) => setFilters((prev) => ({ ...prev, status: normalizeSemiValue(value) }))}
+              optionList={['待确认', '已确认'].map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="客户名称">
+            <SemiInput
+              placeholder="模糊搜索"
+              showClear
+              value={filters.customerName}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+            />
+          </SemiFilterItem>
+        </SemiFilterGrid>
+        <SemiToolbar
+          actions={
+            <>
+              <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="light" type="tertiary" onClick={handleReset}>重置</SemiButton>
+              <SemiButton theme="light" type="secondary" onClick={handleConfirm} disabled={!selectedRowKeys.length}>
+                确认 {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
+              </SemiButton>
+            </>
+          }
+          freeze={
+            <ColumnFreezeControl
+              options={freezeOptions}
+              value={draftFrozenColumnKeys}
+              appliedCount={frozenColumnKeys.length}
+              onChange={setDraftFrozenColumnKeys}
+              onConfirm={confirmFrozenColumns}
+            />
+          }
+        />
+      </SemiStickyFilter>
 
-      <Card size="small">
-        <Space style={{ marginBottom: 12 }} wrap>
-          <Button type="primary" onClick={handleConfirm} disabled={!selectedRowKeys.length}>
-            确认 {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
-          </Button>
-          <ColumnFreezeControl
-            options={freezeOptions}
-            value={draftFrozenColumnKeys}
-            appliedCount={frozenColumnKeys.length}
-            onChange={setDraftFrozenColumnKeys}
-            onConfirm={confirmFrozenColumns}
-          />
-        </Space>
+      <SemiTableCard>
         <FreezableTable<any>
           size="small"
           rowKey="id"
+          sticky={{ offsetHeader: searchBarH + 6 }}
           columns={columns}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}
@@ -537,7 +615,8 @@ function MyTasks() {
             getCheckboxProps: (r) => ({ disabled: r.status === '已确认' }),
           }}
           scrollX={1100}
-          topOffset={0}
+          topOffset={searchBarH}
+          compactBottomArea
           pagination={{
             current: pageNum, pageSize, total,
             showSizeChanger: true, pageSizeOptions: ['20', '50', '100'],
@@ -545,22 +624,25 @@ function MyTasks() {
             onChange: (p, s) => { setPageNum(p); setPageSize(s); },
           }}
         />
-      </Card>
+      </SemiTableCard>
     </>
   );
 }
 
 /* ========== 主组件 ========== */
 export default function PatchTask() {
+  const [searchParams] = useSearchParams();
+  const defaultActiveKey = searchParams.get('tab') === 'myTasks' ? 'myTasks' : 'manage';
+
   return (
-    <div style={{ padding: 0 }}>
+    <SemiDataPage>
       <Tabs
-        defaultActiveKey="manage"
+        defaultActiveKey={defaultActiveKey}
         items={[
           { key: 'manage', label: '任务管理', children: <TaskManagement /> },
           { key: 'myTasks', label: '我的代办', children: <MyTasks /> },
         ]}
       />
-    </div>
+    </SemiDataPage>
   );
 }

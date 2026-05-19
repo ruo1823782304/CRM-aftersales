@@ -28,6 +28,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select * from crm_completed_upload where uploader_id = #{uploaderId} order by create_time desc
     </select>
 
+    <select id="selectLatestByUploaderIdAndStatus" resultMap="CrmCompletedUploadResult">
+        select * from crm_completed_upload
+        where uploader_id = #{uploaderId} and status = #{status}
+        order by create_time desc
+        limit 1
+    </select>
+
     <select id="selectList" parameterType="CrmCompletedUpload" resultMap="CrmCompletedUploadResult">
         select * from crm_completed_upload
         <where>

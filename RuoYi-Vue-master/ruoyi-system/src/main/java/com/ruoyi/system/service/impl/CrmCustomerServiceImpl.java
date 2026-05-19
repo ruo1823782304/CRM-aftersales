@@ -57,6 +57,17 @@ public class CrmCustomerServiceImpl implements ICrmCustomerService
     }
 
     @Override
+    public int batchUpsertCrmCustomer(List<CrmCustomer> list)
+    {
+        if (list == null || list.isEmpty()) return 0;
+        java.util.Date now = DateUtils.getNowDate();
+        for (CrmCustomer c : list) {
+            c.setCreateTime(now);
+        }
+        return crmCustomerMapper.batchUpsertCrmCustomer(list);
+    }
+
+    @Override
     public int updateCrmCustomer(CrmCustomer crmCustomer)
     {
         crmCustomer.setUpdateTime(DateUtils.getNowDate());

@@ -8,16 +8,25 @@
 -- 客户管理
 -- ----------------------------
 CREATE TABLE IF NOT EXISTS `crm_customer` (
-  `id`            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `customer_name` VARCHAR(100) NOT NULL COMMENT '客户名称',
-  `city`          VARCHAR(50)  DEFAULT '' COMMENT '客户城市',
-  `grade`         VARCHAR(20)  DEFAULT '' COMMENT '客户分级（A/B/C）',
-  `industry`      VARCHAR(50)  DEFAULT '' COMMENT '所属行业',
-  `responsible`   VARCHAR(50)  DEFAULT '' COMMENT '负责人',
-  `remark`        VARCHAR(500) DEFAULT '' COMMENT '备注',
-  `create_time`   DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time`   DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  `id`               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `customer_manager` VARCHAR(50)  DEFAULT '' COMMENT '客户经理',
+  `customer_name`    VARCHAR(100) NOT NULL DEFAULT '' COMMENT '客户名称',
+  `customer_type`    VARCHAR(50)  DEFAULT '' COMMENT '客户机构类型',
+  `customer_level`   VARCHAR(20)  DEFAULT '' COMMENT '客户级别',
+  `customer_area`    VARCHAR(50)  DEFAULT '' COMMENT '客户地区',
+  `product_module`   VARCHAR(200) NOT NULL DEFAULT '' COMMENT '产品模块',
+  `version`          VARCHAR(50)  DEFAULT '' COMMENT '版本',
+  `is_paid_module`   VARCHAR(20)  DEFAULT '' COMMENT '是否收费模块',
+  `current_patch`    VARCHAR(100) DEFAULT '' COMMENT '目前补丁',
+  `maintain_start`   DATE         DEFAULT NULL COMMENT '维护开始时间',
+  `maintain_end`     DATE         DEFAULT NULL COMMENT '维护结束时间',
+  `maintain_amount`  DECIMAL(15,2) DEFAULT 0 COMMENT '维护金额',
+  `status`           VARCHAR(10)  DEFAULT '0' COMMENT '状态（0正常 1停用）',
+  `remark`           VARCHAR(500) DEFAULT '' COMMENT '备注',
+  `create_time`      DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time`      DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_crm_customer_name_module` (`customer_name`, `product_module`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户管理';
 
 -- ----------------------------

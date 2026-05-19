@@ -5,8 +5,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.system.domain.CrmCompletedData;
 import com.ruoyi.system.domain.CrmCompletedUpload;
@@ -27,19 +30,43 @@ public class CrmCompletedAnalysisController extends BaseController
     @Autowired
     private ICrmPivotConfigService pivotConfigService;
 
+    private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
+    private static final TypeReference<Map<String, Object>> ROW_TYPE =
+        new TypeReference<Map<String, Object>>() {};
+
     /** 获取某sheet全部数据用于透视 */
     @PreAuthorize("@ss.hasPermi('system:completed:list')")
     @GetMapping("/pivotData/{sheetType}")
     public AjaxResult getPivotData(@PathVariable String sheetType)
     {
-        Long userId = SecurityUtils.getUserId();
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        // 管理员查看全库最新上传（通常是已汇总数据），普通用户仅看自己的最新上传
+        Long userId = loginUser.getUser().isAdmin() ? null : loginUser.getUserId();
         CrmCompletedUpload upload = completedService.getLatestUpload(userId);
         if (upload == null)
         {
             return success(Collections.emptyList());
         }
         List<CrmCompletedData> list = completedService.getSheetData(upload.getId(), sheetType);
-        return success(list);
+        List<Map<String, Object>> rows = new ArrayList<>(list.size());
+        for (CrmCompletedData d : list)
+        {
+            String json = d.getDataJson();
+            if (json == null || json.isEmpty())
+            {
+                rows.add(new LinkedHashMap<>());
+                continue;
+            }
+            try
+            {
+                rows.add(JSON_MAPPER.readValue(json, ROW_TYPE));
+            }
+            catch (Exception e)
+            {
+                rows.add(new LinkedHashMap<>());
+            }
+        }
+        return success(rows);
     }
 
     /** 获取某sheet的字段列表 */

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Card, Form, Input, Select, Button, Table, Tag, Space, DatePicker } from 'antd';
 import { SearchOutlined, ReloadOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { listTodos, type TodoQuery, type TodoItem } from '../../api/todo';
 import dayjs from 'dayjs';
 
@@ -30,11 +30,13 @@ const sourceRouteMap: Record<string, string> = {
   payment_change: '/payment/change',
   issue_anomaly: '/issue/anomaly',
   patch_anomaly: '/patch/anomaly',
+  patch_task: '/patch/task?tab=myTasks',
   customer_service_anomaly: '/care/anomaly',
 };
 
 export default function TodoIndex() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [dataSource, setDataSource] = useState<TodoItem[]>([]);
@@ -67,7 +69,16 @@ export default function TodoIndex() {
   }, [form, pageNum, pageSize]);
 
   useEffect(() => {
+    const category = searchParams.get('category');
+    const todoStatus = searchParams.get('todoStatus');
+    if (category || todoStatus) {
+      form.setFieldsValue({
+        ...(category ? { category } : {}),
+        ...(todoStatus ? { todoStatus } : {}),
+      });
+    }
     fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSearch = () => {
@@ -90,7 +101,8 @@ export default function TodoIndex() {
   const handleProcess = (record: TodoItem) => {
     const route = sourceRouteMap[record.sourceType];
     if (route) {
-      navigate(`${route}?highlightId=${record.id}`);
+      const separator = route.includes('?') ? '&' : '?';
+      navigate(`${route}${separator}highlightId=${record.id}`);
     }
   };
 
@@ -101,7 +113,7 @@ export default function TodoIndex() {
       key: 'category',
       width: 120,
       render: (val: string, record: TodoItem) => {
-        const label = (record.category === '开票' || record.category === '回款')
+        const label = (record.category === '开票' || record.category === '回款' || record.category === '补丁')
           ? `${val}${record.subType || ''}`
           : val;
         return <Tag color={categoryColorMap[val] || 'default'}>{label}</Tag>;

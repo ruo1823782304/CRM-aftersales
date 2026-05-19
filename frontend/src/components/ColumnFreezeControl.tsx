@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Select, Space } from 'antd';
-import { CheckOutlined } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+import { Button, Select } from '@douyinfe/semi-ui';
+import { IconCheckChoiceStroked } from '@douyinfe/semi-icons';
+import type { ColumnsType } from './SemiAntCompat';
 
 const CLEAR_FREEZE_KEY = '__crm_cancel_column_freeze__';
 
@@ -57,7 +57,7 @@ const getColumnTitle = (title: any) => {
 
 const arrayEqual = (a: string[], b: string[]) => a.length === b.length && a.every((item, index) => item === b[index]);
 
-export const getFreezableColumnOptions = <T extends object>(columns: ColumnsType<T>): ColumnOption[] => {
+export const getFreezableColumnOptions = <T extends Record<string, any>>(columns: ColumnsType<T>): ColumnOption[] => {
   return columns
     .map((column: any) => {
       const value = getColumnKey(column);
@@ -75,7 +75,7 @@ export const isLeftPrefixFreeze = (options: ColumnOption[], frozenKeys: string[]
   return prefix.length === frozenKeys.length && prefix.every((option) => frozenSet.has(option.value));
 };
 
-export const applyFrozenColumns = <T extends object>(columns: ColumnsType<T>, frozenKeys: string[]): ColumnsType<T> => {
+export const applyFrozenColumns = <T extends Record<string, any>>(columns: ColumnsType<T>, frozenKeys: string[]): ColumnsType<T> => {
   const frozenSet = new Set(frozenKeys);
   return columns.map((column: any) => {
     const key = getColumnKey(column);
@@ -91,7 +91,7 @@ export const applyFrozenColumns = <T extends object>(columns: ColumnsType<T>, fr
   }) as ColumnsType<T>;
 };
 
-export const useColumnFreeze = <T extends object>(storageKey: string, columns: ColumnsType<T>) => {
+export const useColumnFreeze = <T extends Record<string, any>>(storageKey: string, columns: ColumnsType<T>) => {
   const options = useMemo(() => getFreezableColumnOptions(columns), [columns]);
   const optionKeys = useMemo(() => options.map((option) => option.value), [options]);
   const optionSignature = optionKeys.join('|');
@@ -110,7 +110,7 @@ export const useColumnFreeze = <T extends object>(storageKey: string, columns: C
       const next = prev.filter((key) => available.has(key));
       return arrayEqual(prev, next) ? prev : next;
     });
-  }, [optionSignature, storageKey]);
+  }, [optionSignature, optionKeys, storageKey]);
 
   const handleDraftChange = useCallback((keys: string[]) => {
     if (keys.includes(CLEAR_FREEZE_KEY)) {
@@ -153,25 +153,29 @@ export default function ColumnFreezeControl({
     : selectedCount
       ? `冻结${selectedCount}列`
       : '确认';
+  const normalizeValue = (nextValue: unknown) => {
+    if (!Array.isArray(nextValue)) return [];
+    return nextValue.map((item) => String(item)).filter(Boolean);
+  };
 
   return (
-    <Space.Compact className="column-freeze-control">
+    <div className="column-freeze-control">
       <Select
-        mode="multiple"
-        allowClear
-        maxTagCount="responsive"
+        multiple
+        showClear
+        maxTagCount={1}
         placeholder="冻结列选择"
         value={value}
-        onChange={onChange}
+        onChange={(nextValue) => onChange(normalizeValue(nextValue))}
         style={{ minWidth: 220, width: 300 }}
-        options={[
+        optionList={[
           { label: '取消冻结', value: CLEAR_FREEZE_KEY },
           ...options,
         ]}
       />
-      <Button icon={<CheckOutlined />} onClick={onConfirm}>
+      <Button theme="outline" type="secondary" icon={<IconCheckChoiceStroked />} onClick={onConfirm}>
         {buttonText}
       </Button>
-    </Space.Compact>
+    </div>
   );
 }

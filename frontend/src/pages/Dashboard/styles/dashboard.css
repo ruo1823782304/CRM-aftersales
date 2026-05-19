@@ -1,0 +1,189 @@
+.dashboard-page {
+  padding: 0;
+  min-height: 100vh;
+  background: linear-gradient(135deg, #f5f7fa 0%, #e4e9f2 100%);
+}
+
+.dashboard-glass-card {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 14px;
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.06);
+  padding: 24px;
+  margin-bottom: 20px;
+  transition: box-shadow 0.3s ease, transform 0.2s ease;
+}
+
+.dashboard-glass-card:hover {
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.1);
+}
+
+.dashboard-glass-card .card-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1d1d1f;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dashboard-glass-card .card-title .title-icon {
+  width: 4px;
+  height: 18px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #0071e3 0%, #40a9ff 100%);
+}
+
+/* 模块选择器 macOS segmented control 风格 */
+.module-selector {
+  display: flex;
+  background: rgba(0, 0, 0, 0.04);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+  margin-bottom: 20px;
+}
+
+.module-selector .module-btn {
+  flex: 1;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #666;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  white-space: nowrap;
+}
+
+.module-selector .module-btn:hover {
+  color: #333;
+}
+
+.module-selector .module-btn.active {
+  background: #fff;
+  color: #0071e3;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  font-weight: 600;
+}
+
+/* 统计卡片 */
+.stat-mini-card {
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 10px;
+  padding: 16px;
+  text-align: center;
+  border: 1px solid rgba(0, 0, 0, 0.04);
+  transition: transform 0.2s;
+}
+
+.stat-mini-card:hover {
+  transform: translateY(-2px);
+}
+
+.stat-mini-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: #1d1d1f;
+  line-height: 1.2;
+}
+
+.stat-mini-card .stat-label {
+  font-size: 12px;
+  color: #86868b;
+  margin-top: 4px;
+}
+
+/* 表格样式增强 */
+.dashboard-glass-card .ant-table {
+  background: transparent;
+}
+
+.dashboard-glass-card .ant-table-thead > tr > th {
+  background: rgba(0, 0, 0, 0.02) !important;
+  font-weight: 600;
+  font-size: 12px;
+  color: #86868b;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.dashboard-glass-card .ant-table-tbody > tr > td {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.04);
+  font-size: 13px;
+}
+
+.dashboard-glass-card .ant-table-tbody > tr:hover > td {
+  background: rgba(0, 113, 227, 0.04) !important;
+}
+
+.dashboard-glass-card .ant-table-tbody > tr.subtotal-row > td {
+  font-weight: 700;
+  background: rgba(0, 113, 227, 0.06) !important;
+  color: #0071e3;
+}
+
+/* 图表容器 */
+.chart-container {
+  background: rgba(255, 255, 255, 0.5);
+  border-radius: 10px;
+  padding: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.04);
+}
+
+.chart-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1d1d1f;
+  margin-bottom: 12px;
+}
+
+.chart-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.dashboard-manager-filter {
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.dashboard-manager-filter .ant-select-selector {
+  border-radius: 8px !important;
+}
+
+/* 异常明细表格 */
+.anomaly-detail-table .ant-table-thead > tr > th {
+  font-size: 12px;
+  padding: 8px 12px;
+}
+
+.anomaly-detail-table .ant-table-tbody > tr > td {
+  font-size: 12px;
+  padding: 6px 12px;
+}
+
+/* 加载骨架屏 */
+.dashboard-skeleton {
+  padding: 24px;
+}
+
+.dashboard-skeleton .skeleton-card {
+  background: rgba(255, 255, 255, 0.72);
+  border-radius: 14px;
+  padding: 24px;
+  margin-bottom: 20px;
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}

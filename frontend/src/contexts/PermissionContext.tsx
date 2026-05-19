@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { getScopeInfo, type ScopeOption } from '../api/scope';
 
-interface PermissionState {
+export interface PermissionState {
   roleLevel: string;
   isLeader: boolean;
   canDelete: boolean;
@@ -9,6 +9,8 @@ interface PermissionState {
   canConclude: boolean;
   canImportAnnualTask: boolean;
   canSystemSettings: boolean;
+  canViewUserSettings: boolean;
+  canViewUserRoleSettings: boolean;
   deptId: number | null;
   scopeOptions: ScopeOption[];
   defaultScope: string;
@@ -23,6 +25,8 @@ const defaultState: PermissionState = {
   canConclude: false,
   canImportAnnualTask: false,
   canSystemSettings: false,
+  canViewUserSettings: false,
+  canViewUserRoleSettings: false,
   deptId: null,
   scopeOptions: [],
   defaultScope: 'self',
@@ -46,6 +50,8 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
           canConclude: !!data.canConclude,
           canImportAnnualTask: !!data.canImportAnnualTask,
           canSystemSettings: !!data.canSystemSettings,
+          canViewUserSettings: !!data.canViewUserSettings,
+          canViewUserRoleSettings: !!data.canViewUserRoleSettings,
           deptId: data.deptId ?? null,
           scopeOptions: data.scopeOptions || [],
           defaultScope: data.defaultScope || 'all',

@@ -71,12 +71,12 @@ export default function RoleManagement() {
         <Tag color={val === '0' ? 'green' : 'red'}>{val === '0' ? '正常' : '停用'}</Tag>
       ),
     },
-    {
+    ...(canSystemSettings ? [{
       title: '操作', key: 'action', width: 80,
       render: (_: any, record: any) => (
         <a onClick={() => handleEdit(record)}>修改</a>
       ),
-    },
+    }] : []),
   ];
 
   return (

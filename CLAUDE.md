@@ -222,6 +222,52 @@ ALTER TABLE crm_invoice MODIFY COLUMN payment_round VARCHAR(100) DEFAULT '' COMM
 
 ---
 
+## 迁移包维护规范（强制）
+
+项目根目录的 4 个 SQL 文件 + 前后端打包产物（`frontend/dist/`、`ruoyi-admin/target/ruoyi-admin.jar`）共同构成**完整迁移包**。任何时刻把这 4 个 SQL 顺序执行到空库 + 部署打包产物，必须能得到一个"用户/部门/角色/菜单/权限/字典完全一致、仅业务数据为空"的可用系统。
+
+**4 个 SQL 文件的职责边界**
+
+| 文件 | 内容 | 改动场景 |
+|------|------|---------|
+| `01_ruoyi_base.sql` | 若依框架的标准表结构 + 框架自带初始化数据（来源：`RuoYi-Vue-master/sql/ry_20260320.sql`） | 升级若依版本时才动；日常不改 |
+| `02_crm_schema.sql` | CRM 业务表的**最终结构** + 对若依标准表的项目补丁（如 `sys_user.data_scope`） | 新建/修改 CRM 业务表、给若依表加字段 |
+| `03_crm_init_data.sql` | CRM 菜单、角色、权限、字典等**系统配置**数据 | 新增/修改菜单、权限码、字典项、角色定义 |
+| `04_user_dept_data.sql` | 真实**用户、部门、岗位、用户-角色、用户-岗位**绑定的快照 | 新增/修改用户、部门、用户角色绑定、密码 |
+
+**改动 → SQL 文件的映射规则**
+
+每当代码改动涉及以下场景，Claude 必须在同一次会话内就地更新对应 SQL，不再创建零散补丁：
+
+- **新建/修改 CRM 业务表（DDL）** → 改 [02_crm_schema.sql](02_crm_schema.sql)，直接修改原 `CREATE TABLE` 语句，**不要**追加 `ALTER TABLE` 段
+- **给若依标准表打补丁**（如新增 `sys_user.xxx` 字段） → 改 [02_crm_schema.sql](02_crm_schema.sql) 开头的"项目定制补丁"段，用 `information_schema` 判断后再 `ALTER`
+- **新增/修改菜单、权限码、角色、字典** → 改 [03_crm_init_data.sql](03_crm_init_data.sql)，用 `INSERT ... ON DUPLICATE KEY UPDATE` 或先 `DELETE` 再 `INSERT`
+- **新增/修改用户、部门、岗位、用户-角色绑定、密码** → 改 [04_user_dept_data.sql](04_user_dept_data.sql)，用 `REPLACE INTO`
+- **后端 Java / 前端 React 代码** → 改完后由用户重新 `mvn clean package` + `npm run build`，产物自然进入迁移包
+
+**幂等性约束**（4 个 SQL 必须可重复执行不报错）
+
+- DDL：`CREATE TABLE IF NOT EXISTS`；`ALTER TABLE` 必须用 `information_schema` 包裹判断（参考 [02_crm_schema.sql:15-20](02_crm_schema.sql#L15-L20) `sys_user.data_scope` 的写法）
+- 配置数据（菜单、字典、角色）：用 `INSERT ... ON DUPLICATE KEY UPDATE` 或 `REPLACE INTO`，禁用裸 `INSERT`
+- 用户/部门数据（04）：统一用 `REPLACE INTO`
+- 删除菜单/权限/字典：显式写 `DELETE FROM sys_menu WHERE menu_id = xxx`，不要靠主键冲突回避
+
+**禁止事项**
+
+- ❌ 不再在 `RuoYi-Vue-master/sql/` 下创建新的 `20260XXX_xxx.sql` 增量补丁（历史的不动，仅作归档）
+- ❌ 不创建任何会破坏"重放 01→02→03→04 即得到完整可用系统"的 SQL
+- ❌ 不在 04 中放业务数据（合同、客户、开票、回款等），04 只放系统配置型数据
+
+**已合并的历史补丁记录**（仅供溯源，已全部合并入主 SQL）
+
+- `20260413_remove_customer_service_training.sql` → 已并入 02（去 `training_freq`）
+- `20260415_customer_business_key.sql` → 已并入 02（`uk_crm_customer_name_module` 唯一键）
+- `20260415_customer_service_done_extra_fields.sql` → 已并入 02（`visit_email_feedback_time` + `remaining_issues`）
+- `20260415_restore_crm_role_permissions.sql` → 已并入 03（菜单 3103-3110/3756/3765 + 权限授权）
+- `20260416_backfill_responsible_user_ids.sql` → 一次性数据回填，结构已在 02，无需保留
+
+---
+
 ## 工作方式约定
 
 - **构建重启由用户操作**：代码改完后，SQL 由 Claude 自行执行；前后端构建和重启（`mvn clean package`、`npm run build`、`java -jar`）**不要执行**，列出操作步骤让用户自己来。仅删除大量数据等不可逆操作才需确认。

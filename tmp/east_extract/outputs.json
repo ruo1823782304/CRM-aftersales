@@ -1,0 +1,183 @@
+﻿[
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\20210622 关于采集辖内财务公司EAST数据的通知(1).zip",
+        "Output":  ".\\tmp\\east_extract\\发文__20210622 关于采集辖内财务公司EAST数据的通知(1).json",
+        "Type":  "zip"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\EAST 监管发文差异对比报告 (2021vs2026).md",
+        "Output":  ".\\tmp\\east_extract\\发文__EAST 监管发文差异对比报告 (2021vs2026).json",
+        "Type":  "md"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\关于印发金融租赁公司监管数据标准化规范（2025版）的通知（金办发〔2025〕85号）_8220251202163452(1).zip",
+        "Output":  ".\\tmp\\east_extract\\发文__关于印发金融租赁公司监管数据标准化规范（2025版）的通知（金办发〔2025〕85号）_8220251202163452(1).json",
+        "Type":  "zip"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知.rar",
+        "Output":  ".\\tmp\\east_extract\\发文__北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知.json",
+        "Type":  "rar"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\20210622 关于采集辖内财务公司EAST数据的通知(1)\\20210622 关于采集辖内财务公司EAST数据的通知\\关于采集辖内财务公司EAST数据的通知.docx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\20210622 关于采集辖内财务公司EAST数据的通知(1)\\20210622 关于采集辖内财务公司EAST数据的通知\\附件1：通知：银保监办发〔2020〕107号.rar",
+        "Output":  ".\\tmp\\east_extract\\20210622 关于采集辖内财务公司EAST数据的通知__附件1：通知：银保监办发〔2020〕107号.json",
+        "Type":  "rar"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\20210622 关于采集辖内财务公司EAST数据的通知(1)\\20210622 关于采集辖内财务公司EAST数据的通知\\附件2.中国银保监会集团财务公司监管数据标准化规范.rar",
+        "Output":  ".\\tmp\\east_extract\\20210622 关于采集辖内财务公司EAST数据的通知__附件2.中国银保监会集团财务公司监管数据标准化规范.json",
+        "Type":  "rar"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\20210622 关于采集辖内财务公司EAST数据的通知(1)\\20210622 关于采集辖内财务公司EAST数据的通知\\附件3：标准化监管数据报送清单.xlsx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\20210622 关于采集辖内财务公司EAST数据的通知(1)\\20210622 关于采集辖内财务公司EAST数据的通知\\附件4：标准化监管数据更正申请表.doc",
+        "Output":  ".\\tmp\\east_extract\\20210622 关于采集辖内财务公司EAST数据的通知__附件4：标准化监管数据更正申请表.json",
+        "Type":  "doc-binary-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\20210622 关于采集辖内财务公司EAST数据的通知(1)\\20210622 关于采集辖内财务公司EAST数据的通知\\附件5：标准化监管数据工作联系人名单.doc",
+        "Output":  ".\\tmp\\east_extract\\20210622 关于采集辖内财务公司EAST数据的通知__附件5：标准化监管数据工作联系人名单.json",
+        "Type":  "doc-binary-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范正文——中国银保监会集团财务公司监管数据标准化规范.docx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范附件1——中国银保监会集团财务公司监管数据标准化规范报送说明.docx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范附件2——中国银保监会集团财务公司监管数据标准化规范采集技术接口说明.doc",
+        "Output":  ".\\tmp\\east_extract\\2021年EAST__规范附件2——中国银保监会集团财务公司监管数据标准化规范采集技术接口说明.json",
+        "Type":  "doc-binary-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范附件3——中国银保监会集团财务公司监管数据标准化规范数据结构表【修订版】.xlsx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2021年EAST\\规范附件4——中国银保监会集团财务公司监管数据标准化规范E-R图.jpg",
+        "Output":  ".\\tmp\\east_extract\\2021年EAST__规范附件4——中国银保监会集团财务公司监管数据标准化规范E-R图.json",
+        "Type":  "jpg"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2026年EAST\\规范正文：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）.docx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2026年EAST\\规范附件1：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）报送说明.docx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2026年EAST\\规范附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）采集技术接口说明.docx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2026年EAST\\规范附件3：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）数据结构一览表.xlsx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2026年EAST\\规范附件4：脱敏规则-sm3密码杂凑算法.pdf",
+        "Output":  ".\\tmp\\east_extract\\2026年EAST__规范附件4：脱敏规则-sm3密码杂凑算法.json",
+        "Type":  "pdf-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2026年EAST\\规范附件5：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）ER图.pdf",
+        "Output":  ".\\tmp\\east_extract\\2026年EAST__规范附件5：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）ER图.json",
+        "Type":  "pdf-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\2026年EAST\\规范附件6：金融监管总局企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）业务代码表.xlsx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026版）征求第一轮意见的通知 京金便函〔2026〕177号.pdf",
+        "Output":  ".\\tmp\\east_extract\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知__北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026版）征求第一轮意见的通知 京金便函〔2026〕177号.json",
+        "Type":  "pdf-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\通知.doc",
+        "Output":  ".\\tmp\\east_extract\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知__通知.json",
+        "Type":  "doc-binary-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件1：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）修订说明.doc",
+        "Output":  ".\\tmp\\east_extract\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知__附件1：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）修订说明.json",
+        "Type":  "doc-binary-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件3：意见反馈表.xlsx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）\\规范正文：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）.docx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）\\规范附件1：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）报送说明.docx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）\\规范附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）采集技术接口说明.docx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）\\规范附件3：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）数据结构一览表.xlsx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）\\规范附件4：脱敏规则-sm3密码杂凑算法.pdf",
+        "Output":  ".\\tmp\\east_extract\\附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）__规范附件4：脱敏规则-sm3密码杂凑算法.json",
+        "Type":  "pdf-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）\\规范附件5：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）ER图.pdf",
+        "Output":  ".\\tmp\\east_extract\\附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）__规范附件5：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）ER图.json",
+        "Type":  "pdf-strings"
+    },
+    {
+        "Source":  "C:\\Users\\zhouz\\Desktop\\1售前方案\\发文\\北京金融监管局关于对企业集团财务公司监管数据标准化规范（2026 版）征求第一轮意见的通知\\附件2：企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）\\规范附件6：金融监管总局企业集团财务公司监管数据标准化规范（2026版）（征求意见稿）业务代码表.xlsx",
+        "Output":  "",
+        "Type":  "error",
+        "Error":  "Unable to find type [System.IO.Compression.ZipArchiveMode]."
+    }
+]

@@ -9,6 +9,7 @@ import com.ruoyi.system.mapper.CrmCustomerServiceMapper;
 import com.ruoyi.system.service.ICrmCustomerServiceService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 客户服务要求Service业务层处理
@@ -43,6 +44,7 @@ public class CrmCustomerServiceServiceImpl implements ICrmCustomerServiceService
     @Override
     public int insert(CrmCustomerService service)
     {
+        fillResponsibleUserId(service);
         service.setCreateTime(DateUtils.getNowDate());
         int rows = serviceMapper.insertService(service);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "customer_service", rows); } catch (Exception ignored) {}
@@ -52,6 +54,7 @@ public class CrmCustomerServiceServiceImpl implements ICrmCustomerServiceService
     @Override
     public int update(CrmCustomerService service)
     {
+        fillResponsibleUserId(service);
         service.setUpdateTime(DateUtils.getNowDate());
         int rows = serviceMapper.updateService(service);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "customer_service", rows); } catch (Exception ignored) {}
@@ -70,6 +73,7 @@ public class CrmCustomerServiceServiceImpl implements ICrmCustomerServiceService
     @Override
     public int upsert(CrmCustomerService service)
     {
+        fillResponsibleUserId(service);
         CrmCustomerService existing = serviceMapper.selectByCustomerAndYear(
                 service.getCustomerName(), service.getServiceYear());
         if (existing != null) {
@@ -77,6 +81,19 @@ public class CrmCustomerServiceServiceImpl implements ICrmCustomerServiceService
             return serviceMapper.updateService(service);
         } else {
             return serviceMapper.insertService(service);
+        }
+    }
+
+    private void fillResponsibleUserId(CrmCustomerService service)
+    {
+        if (service == null || service.getResponsibleUserId() != null)
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(service.getResponsible());
+        if (userId != null)
+        {
+            service.setResponsibleUserId(userId);
         }
     }
 }

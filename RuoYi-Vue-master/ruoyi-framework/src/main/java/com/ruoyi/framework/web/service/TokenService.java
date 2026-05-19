@@ -101,27 +101,52 @@ public class TokenService
         if (StringUtils.isNotEmpty(token))
         {
             String userKey = getTokenKey(token);
+            LoginUser loginUser = redisCache.getCacheObject(userKey);
             redisCache.deleteObject(userKey);
+            if (loginUser != null && loginUser.getUserId() != null)
+            {
+                redisCache.deleteObject(getUserIdKey(loginUser.getUserId()));
+            }
         }
     }
 
     /**
-     * 创建令牌
-     * 
+     * 创建令牌（单点登录：同一账号在新设备登录会挤掉旧 session）
+     *
      * @param loginUser 用户信息
      * @return 令牌
      */
     public String createToken(LoginUser loginUser)
     {
+        if (loginUser.getUserId() != null)
+        {
+            String userIdKey = getUserIdKey(loginUser.getUserId());
+            String oldToken = redisCache.getCacheObject(userIdKey);
+            if (StringUtils.isNotEmpty(oldToken))
+            {
+                redisCache.deleteObject(getTokenKey(oldToken));
+            }
+        }
+
         String token = IdUtils.fastUUID();
         loginUser.setToken(token);
         setUserAgent(loginUser);
         refreshToken(loginUser);
 
+        if (loginUser.getUserId() != null)
+        {
+            redisCache.setCacheObject(getUserIdKey(loginUser.getUserId()), token, expireTime, TimeUnit.MINUTES);
+        }
+
         Map<String, Object> claims = new HashMap<>();
         claims.put(Constants.LOGIN_USER_KEY, token);
         claims.put(Constants.JWT_USERNAME, loginUser.getUsername());
         return createToken(claims);
+    }
+
+    private String getUserIdKey(Long userId)
+    {
+        return "login_user_id:" + userId;
     }
 
     /**
@@ -152,6 +177,11 @@ public class TokenService
         // 根据uuid将loginUser缓存
         String userKey = getTokenKey(loginUser.getToken());
         redisCache.setCacheObject(userKey, loginUser, expireTime, TimeUnit.MINUTES);
+        // 同步刷新 userId → token 映射，保持与 token 同寿命（单点登录踢出依赖此映射）
+        if (loginUser.getUserId() != null)
+        {
+            redisCache.setCacheObject(getUserIdKey(loginUser.getUserId()), loginUser.getToken(), expireTime, TimeUnit.MINUTES);
+        }
     }
 
     /**

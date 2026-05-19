@@ -20,7 +20,6 @@ import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysDept;
-import com.ruoyi.common.core.domain.entity.SysMenu;
 import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.page.TableDataInfo;
@@ -29,7 +28,6 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.system.service.ISysDeptService;
-import com.ruoyi.system.service.ISysMenuService;
 import com.ruoyi.system.service.ISysPostService;
 import com.ruoyi.system.service.ISysRoleService;
 import com.ruoyi.system.service.ISysUserService;
@@ -141,7 +139,7 @@ public class SysUserController extends BaseController
             return error("新增用户'" + user.getUserName() + "'失败，邮箱账号已存在");
         }
         user.setCreateBy(getUsername());
-        user.setPassword(SecurityUtils.encryptPassword(user.getPassword()));
+        user.setPassword(SecurityUtils.encryptPasswordIfNecessary(user.getPassword()));
         return toAjax(userService.insertUser(user));
     }
 
@@ -198,7 +196,7 @@ public class SysUserController extends BaseController
     {
         userService.checkUserAllowed(user);
         userService.checkUserDataScope(user.getUserId());
-        user.setPassword(SecurityUtils.encryptPassword(user.getPassword()));
+        user.setPassword(SecurityUtils.encryptPasswordIfNecessary(user.getPassword()));
         user.setUpdateBy(getUsername());
         return toAjax(userService.resetPwd(user));
     }
@@ -256,90 +254,4 @@ public class SysUserController extends BaseController
         return success(deptService.selectDeptTreeList(dept));
     }
 
-    /**
-     * 获取用户菜单权限树 + 已勾选的菜单ID
-     */
-    @PreAuthorize("@ss.hasPermi('system:user:authMenu')")
-    @GetMapping("/authMenu/{userId}")
-    public AjaxResult authMenu(@PathVariable("userId") Long userId)
-    {
-        AjaxResult ajax = AjaxResult.success();
-        List<SysMenu> menus = menuService.selectMenuList(getUserId());
-        ajax.put("menus", menuService.buildMenuTreeSelect(menus));
-        ajax.put("checkedKeys", menuService.selectMenuIdsByUserId(userId));
-        return ajax;
-    }
-
-    /**
-     * 保存用户菜单权限
-     */
-    @PreAuthorize("@ss.hasPermi('system:user:authMenu')")
-    @Log(title = "用户权限分配", businessType = BusinessType.GRANT)
-    @PutMapping("/authMenu")
-    public AjaxResult saveAuthMenu(@RequestBody java.util.Map<String, Object> params)
-    {
-        Long userId = Long.valueOf(params.get("userId").toString());
-        @SuppressWarnings("unchecked")
-        java.util.List<Number> menuIdList = (java.util.List<Number>) params.get("menuIds");
-        Long[] menuIds = menuIdList == null ? new Long[0]
-            : menuIdList.stream().map(Number::longValue).toArray(Long[]::new);
-        userService.checkUserDataScope(userId);
-        userMenuMapper.deleteUserMenuByUserId(userId);
-        if (menuIds.length > 0) {
-            userMenuMapper.batchInsertUserMenu(userId, menuIds);
-        }
-        return success();
-    }
-
-    /**
-     * 获取用户数据分配信息（数据范围 + 已分配客户ID）
-     */
-    @PreAuthorize("@ss.hasPermi('system:user:authData')")
-    @GetMapping("/authData/{userId}")
-    public AjaxResult authData(@PathVariable("userId") Long userId)
-    {
-        AjaxResult ajax = AjaxResult.success();
-        SysUser user = userService.selectUserById(userId);
-        ajax.put("dataScope", user.getDataScope());
-        ajax.put("customerIds", userCustomerMapper.selectCustomerIdsByUserId(userId));
-        return ajax;
-    }
-
-    /**
-     * 保存用户数据分配（数据范围 + 负责客户）
-     */
-    @PreAuthorize("@ss.hasPermi('system:user:authData')")
-    @Log(title = "用户数据分配", businessType = BusinessType.GRANT)
-    @PutMapping("/authData")
-    public AjaxResult saveAuthData(@RequestBody java.util.Map<String, Object> params)
-    {
-        Long userId = Long.valueOf(params.get("userId").toString());
-        String dataScope = params.get("dataScope").toString();
-        @SuppressWarnings("unchecked")
-        java.util.List<Number> customerIdList = (java.util.List<Number>) params.get("customerIds");
-        Long[] customerIds = customerIdList == null ? new Long[0]
-            : customerIdList.stream().map(Number::longValue).toArray(Long[]::new);
-
-        userService.checkUserDataScope(userId);
-        // 更新数据范围
-        SysUser user = new SysUser();
-        user.setUserId(userId);
-        user.setDataScope(dataScope);
-        userService.updateUserDataScope(user);
-        // 更新负责客户
-        userCustomerMapper.deleteByUserId(userId);
-        if (customerIds.length > 0) {
-            userCustomerMapper.batchInsert(userId, customerIds);
-        }
-        return success();
-    }
-
-    @Autowired
-    private com.ruoyi.system.mapper.SysUserMenuMapper userMenuMapper;
-
-    @Autowired
-    private com.ruoyi.system.mapper.CrmUserCustomerMapper userCustomerMapper;
-
-    @Autowired
-    private ISysMenuService menuService;
 }

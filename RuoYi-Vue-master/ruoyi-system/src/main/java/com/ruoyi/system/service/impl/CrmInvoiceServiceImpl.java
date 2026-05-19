@@ -14,6 +14,7 @@ import com.ruoyi.system.domain.CrmInvoice;
 import com.ruoyi.system.service.ICrmInvoiceService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 
 /**
  * 发票管理Service业务层处理
@@ -21,6 +22,9 @@ import com.ruoyi.common.utils.SecurityUtils;
 @Service
 public class CrmInvoiceServiceImpl implements ICrmInvoiceService
 {
+    private static final String FOCUS_INACTIVE = "未激活";
+    private static final String FOCUS_COMPLETED = "已完成";
+
     @Autowired
     private CrmInvoiceMapper crmInvoiceMapper;
 
@@ -30,13 +34,14 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     /**
      * 根据应开票时间计算关注标识。
      * 公式对应 invoiceDueDate - today：
-     *   <0  → 已超期 | <14 → 2周 | <28 → 4周 | <42 → 6周 | >=42 → 6周以上
+     *   >90 → 未激活 | <0 → 已超期 | <14 → 2周 | <28 → 4周 | <42 → 6周 | 其他 → 6周以上
      */
     public static String calcFocus(Date invoiceDueDate)
     {
         if (invoiceDueDate == null) return null;
         LocalDate due = invoiceDueDate.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
         long days = ChronoUnit.DAYS.between(LocalDate.now(), due);
+        if (days > 90) return FOCUS_INACTIVE;
         if (days < 0)  return "已超期";
         if (days < 14) return "2周";
         if (days < 28) return "4周";
@@ -65,6 +70,7 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     @Override
     public int insertCrmInvoice(CrmInvoice crmInvoice)
     {
+        fillResponsibleUserId(crmInvoice);
         crmInvoice.setFocus(calcFocus(crmInvoice.getInvoiceDueDate()));
         crmInvoice.setCreateTime(DateUtils.getNowDate());
         int rows = crmInvoiceMapper.insertCrmInvoice(crmInvoice);
@@ -75,7 +81,13 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     @Override
     public int updateCrmInvoice(CrmInvoice crmInvoice)
     {
-        crmInvoice.setFocus(calcFocus(crmInvoice.getInvoiceDueDate()));
+        fillResponsibleUserId(crmInvoice);
+        CrmInvoice existing = crmInvoice.getId() != null ? crmInvoiceMapper.selectCrmInvoiceById(crmInvoice.getId()) : null;
+        if (existing != null && FOCUS_COMPLETED.equals(existing.getFocus())) {
+            crmInvoice.setFocus(FOCUS_COMPLETED);
+        } else {
+            crmInvoice.setFocus(calcFocus(crmInvoice.getInvoiceDueDate()));
+        }
         crmInvoice.setUpdateTime(DateUtils.getNowDate());
         int rows = crmInvoiceMapper.updateCrmInvoice(crmInvoice);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "invoice", rows); } catch (Exception ignored) {}
@@ -116,6 +128,9 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
         CrmInvoice query = new CrmInvoice();
         List<CrmInvoice> all = crmInvoiceMapper.selectCrmInvoiceList(query);
         for (CrmInvoice inv : all) {
+            if (FOCUS_COMPLETED.equals(inv.getFocus())) {
+                continue;
+            }
             String newFocus = calcFocus(inv.getInvoiceDueDate());
             if (newFocus != null && !newFocus.equals(inv.getFocus())) {
                 CrmInvoice upd = new CrmInvoice();
@@ -132,5 +147,18 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     public void refreshFocusDaily()
     {
         refreshFocusAll();
+    }
+
+    private void fillResponsibleUserId(CrmInvoice crmInvoice)
+    {
+        if (crmInvoice == null || crmInvoice.getResponsibleUserId() != null)
+        {
+            return;
+        }
+        Long userId = CrmResponsibleUserUtils.resolveUserIdByNickName(crmInvoice.getResponsible());
+        if (userId != null)
+        {
+            crmInvoice.setResponsibleUserId(userId);
+        }
     }
 }

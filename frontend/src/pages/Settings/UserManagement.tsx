@@ -1,20 +1,17 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, Switch,
-  Tree, Upload, Transfer, TreeSelect,
+  App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, Upload, TreeSelect,
 } from 'antd';
 import {
   SearchOutlined, ReloadOutlined, PlusOutlined, ExportOutlined, ImportOutlined,
-  DownloadOutlined, DeleteOutlined, UploadOutlined, KeyOutlined, DatabaseOutlined,
+  DownloadOutlined, DeleteOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import {
   listUsers, getUser, addUser, updateUser, deleteUser,
   exportUser, importUser, importTemplate,
-  getDeptTree, getUserAuthMenu, saveUserAuthMenu,
-  getUserAuthData, saveUserAuthData,
+  getDeptTree, getCurrentUserProfile, updateCurrentUserProfile, updateCurrentUserPassword,
 } from '../../api/user';
-import { listAllCustomers } from '../../api/customer';
 import { listRoles } from '../../api/role';
 import { getImportErrorMessage } from '../../utils/importError';
 import { usePermission } from '../../contexts/PermissionContext';
@@ -23,7 +20,8 @@ const { Option } = Select;
 
 export default function UserManagement() {
   const { modal, message } = App.useApp();
-  const { canSystemSettings } = usePermission();
+  const { roleLevel, canSystemSettings } = usePermission();
+  const selfMode = roleLevel === 'staff';
   const [form] = Form.useForm();
   const [editForm] = Form.useForm();
 
@@ -38,27 +36,16 @@ export default function UserManagement() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<any>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
-
-  // 权限分配弹窗
-  const [permModalOpen, setPermModalOpen] = useState(false);
-  const [permUserId, setPermUserId] = useState<number>(0);
-  const [menuTree, setMenuTree] = useState<any[]>([]);
-  const [checkedMenuKeys, setCheckedMenuKeys] = useState<number[]>([]);
-  const [permLoading, setPermLoading] = useState(false);
-
-  // 数据分配弹窗
-  const [dataModalOpen, setDataModalOpen] = useState(false);
-  const [dataUserId, setDataUserId] = useState<number>(0);
-  const [dataScope, setDataScope] = useState<string>('5');
-  const [allCustomers, setAllCustomers] = useState<any[]>([]);
-  const [assignedCustomerIds, setAssignedCustomerIds] = useState<string[]>([]);
-  const [dataLoading, setDataLoading] = useState(false);
+  const [selfProfile, setSelfProfile] = useState<any>(null);
 
   // 下拉数据
   const [deptTree, setDeptTree] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
 
   const fetchData = useCallback(async () => {
+    if (selfMode) {
+      return;
+    }
     setLoading(true);
     try {
       const params = { ...form.getFieldsValue(), pageNum, pageSize };
@@ -68,17 +55,56 @@ export default function UserManagement() {
     } finally {
       setLoading(false);
     }
-  }, [pageNum, pageSize, form]);
+  }, [pageNum, pageSize, form, selfMode]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  const fetchSelfProfile = useCallback(async () => {
+    if (!selfMode) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await getCurrentUserProfile();
+      const user = res.data || {};
+      const row = {
+        ...user,
+        dept: user.dept,
+        roleDisplay: res.roleGroup || '',
+      };
+      setSelfProfile(row);
+      setDataSource([row]);
+      setTotal(1);
+    } finally {
+      setLoading(false);
+    }
+  }, [selfMode]);
 
   useEffect(() => {
+    if (selfMode) {
+      fetchSelfProfile();
+      return;
+    }
+    fetchData();
+  }, [fetchData, fetchSelfProfile, selfMode]);
+
+  useEffect(() => {
+    if (selfMode) {
+      return;
+    }
     getDeptTree().then((res: any) => setDeptTree(res.data || []));
     listRoles({ pageNum: 1, pageSize: 100 }).then((res) => setRoles(res.rows || []));
-  }, []);
+  }, [selfMode]);
 
-  const handleSearch = () => { setPageNum(1); fetchData(); };
-  const handleReset = () => { form.resetFields(); setPageNum(1); setTimeout(fetchData, 0); };
+  const handleSearch = () => {
+    if (selfMode) return;
+    setPageNum(1);
+    fetchData();
+  };
+  const handleReset = () => {
+    if (selfMode) return;
+    form.resetFields();
+    setPageNum(1);
+    setTimeout(fetchData, 0);
+  };
 
   const guardOp = () => {
     if (!canSystemSettings) { message.warning('无操作权限'); return false; }
@@ -94,12 +120,28 @@ export default function UserManagement() {
   };
 
   const handleEdit = async (record: any) => {
+    if (selfMode) {
+      const source = selfProfile || record;
+      setEditingRecord(source);
+      editForm.setFieldsValue({
+        userName: source?.userName,
+        nickName: source?.nickName,
+        phonenumber: source?.phonenumber,
+        email: source?.email,
+        oldPassword: undefined,
+        newPassword: undefined,
+        confirmPassword: undefined,
+      });
+      setModalOpen(true);
+      return;
+    }
     if (!guardOp()) return;
     setEditingRecord(record);
     const res = await getUser(record.userId);
     const user = res.data || record;
     editForm.setFieldsValue({
       ...user,
+      password: undefined,
       deptId: user.deptId,
       roleIds: res.roleIds || [],
     });
@@ -108,8 +150,44 @@ export default function UserManagement() {
 
   const handleModalOk = async () => {
     const values = await editForm.validateFields();
+    if (selfMode) {
+      const profileChanged = values.phonenumber !== (selfProfile?.phonenumber ?? '') || values.email !== (selfProfile?.email ?? '');
+      const passwordFilled = !!(values.oldPassword || values.newPassword || values.confirmPassword);
+      if (passwordFilled) {
+        if (!values.oldPassword || !values.newPassword || !values.confirmPassword) {
+          message.warning('请完整填写密码信息');
+          return;
+        }
+        if (values.newPassword !== values.confirmPassword) {
+          message.warning('两次输入的新密码不一致');
+          return;
+        }
+      }
+      if (!profileChanged && !passwordFilled) {
+        message.info('未检测到变更');
+        setModalOpen(false);
+        return;
+      }
+      if (profileChanged) {
+        await updateCurrentUserProfile({
+          phonenumber: values.phonenumber,
+          email: values.email,
+        });
+      }
+      if (passwordFilled) {
+        await updateCurrentUserPassword(values.oldPassword, values.newPassword);
+      }
+      message.success('修改成功');
+      setModalOpen(false);
+      await fetchSelfProfile();
+      return;
+    }
     if (editingRecord) {
-      await updateUser({ ...values, userId: editingRecord.userId });
+      const payload = { ...values, userId: editingRecord.userId };
+      if (!payload.password) {
+        delete payload.password;
+      }
+      await updateUser(payload);
       message.success('修改成功');
     } else {
       await addUser(values);
@@ -133,7 +211,7 @@ export default function UserManagement() {
   };
 
   const handleExport = async () => {
-    if (!guardOp()) return;
+    if (selfMode) { message.warning('仅可查看并维护本人账号'); return; }
     const params = form.getFieldsValue();
     const res = await exportUser(params);
     const url = window.URL.createObjectURL(new Blob([res as any]));
@@ -166,66 +244,6 @@ export default function UserManagement() {
     return false;
   };
 
-  // ===== 权限分配 =====
-  const openPermModal = async (userId: number) => {
-    if (!guardOp()) return;
-    setPermUserId(userId);
-    setPermLoading(true);
-    setPermModalOpen(true);
-    try {
-      const res = await getUserAuthMenu(userId);
-      setMenuTree(res.menus || []);
-      setCheckedMenuKeys(res.checkedKeys || []);
-    } finally {
-      setPermLoading(false);
-    }
-  };
-
-  const handlePermSave = async () => {
-    setPermLoading(true);
-    try {
-      await saveUserAuthMenu(permUserId, checkedMenuKeys);
-      message.success('权限分配成功');
-      setPermModalOpen(false);
-    } finally {
-      setPermLoading(false);
-    }
-  };
-
-  // ===== 数据分配 =====
-  const openDataModal = async (userId: number) => {
-    if (!guardOp()) return;
-    setDataUserId(userId);
-    setDataLoading(true);
-    setDataModalOpen(true);
-    try {
-      const [authRes, custRes] = await Promise.all([
-        getUserAuthData(userId),
-        listAllCustomers(),
-      ]);
-      setDataScope(authRes.dataScope || '5');
-      setAssignedCustomerIds((authRes.customerIds || []).map(String));
-      setAllCustomers(custRes.rows || []);
-    } finally {
-      setDataLoading(false);
-    }
-  };
-
-  const handleDataSave = async () => {
-    setDataLoading(true);
-    try {
-      await saveUserAuthData(
-        dataUserId,
-        dataScope,
-        assignedCustomerIds.map(Number),
-      );
-      message.success('数据分配成功');
-      setDataModalOpen(false);
-    } finally {
-      setDataLoading(false);
-    }
-  };
-
   // 将部门树扁平化为 id → {label, id, parentId} 的映射
   const flattenDeptTree = useCallback((nodes: any[], parentId?: number): Map<number, any> => {
     const map = new Map<number, any>();
@@ -245,7 +263,34 @@ export default function UserManagement() {
     '总监': 'red', '经理': 'blue', '组长': 'green', '下属': 'default', '系统管理员': 'purple',
   };
 
-  const columns: ColumnsType<any> = [
+  const columns: ColumnsType<any> = selfMode ? [
+    {
+      title: '登录名', dataIndex: 'userName', key: 'userName', width: 120,
+    },
+    {
+      title: '姓名', dataIndex: 'nickName', key: 'nickName', width: 100,
+    },
+    {
+      title: '角色', dataIndex: 'roleDisplay', key: 'roleDisplay', width: 140,
+      render: (val: string) => val || '-',
+    },
+    {
+      title: '是否有效', dataIndex: 'status', key: 'status', width: 90,
+      render: (val: string) => (
+        <Tag color={val === '0' ? 'green' : 'red'}>{val === '0' ? '有效' : '无效'}</Tag>
+      ),
+    },
+    { title: '手机', dataIndex: 'phonenumber', key: 'phonenumber', width: 140 },
+    { title: '邮箱', dataIndex: 'email', key: 'email', width: 180 },
+    {
+      title: '操作', key: 'action', width: 120, fixed: 'right' as const,
+      render: (_: any, record: any) => (
+        <Space>
+          <a onClick={() => handleEdit(record)}>修改资料</a>
+        </Space>
+      ),
+    },
+  ] : [
     {
       title: '归属部门', key: 'deptName', width: 120,
       render: (_: any, r: any) => {
@@ -299,17 +344,15 @@ export default function UserManagement() {
     },
     { title: '手机', dataIndex: 'phonenumber', key: 'phonenumber', width: 120 },
     { title: '邮箱', dataIndex: 'email', key: 'email', width: 160 },
-    {
-      title: '操作', key: 'action', width: 260, fixed: 'right',
+    ...(canSystemSettings ? [{
+      title: '操作', key: 'action', width: 150, fixed: 'right' as const,
       render: (_: any, record: any) => (
         <Space>
           <a onClick={() => handleEdit(record)}>修改</a>
           <a style={{ color: '#FF4D4F' }} onClick={() => handleDelete([record.userId])}>删除</a>
-          <a onClick={() => openPermModal(record.userId)}><KeyOutlined /> 权限</a>
-          <a onClick={() => openDataModal(record.userId)}><DatabaseOutlined /> 数据</a>
         </Space>
       ),
-    },
+    }] : []),
   ];
 
   // 将部门树转换为 TreeSelect 数据
@@ -323,50 +366,56 @@ export default function UserManagement() {
 
   return (
     <Card title="用户管理">
-      {/* 搜索栏 */}
-      <Form form={form} layout="inline" style={{ marginBottom: 16, flexWrap: 'wrap', gap: '8px 0' }}>
-        <Form.Item name="deptId" label="归属部门">
-          <TreeSelect
-            treeData={convertDeptTree(deptTree)}
-            placeholder="请选择"
-            allowClear
-            style={{ width: 160 }}
-            treeDefaultExpandAll
-          />
-        </Form.Item>
-        <Form.Item name="userName" label="登录名">
-          <Input placeholder="请输入" allowClear style={{ width: 120 }} />
-        </Form.Item>
-        <Form.Item name="nickName" label="姓名">
-          <Input placeholder="请输入" allowClear style={{ width: 120 }} />
-        </Form.Item>
-        <Form.Item name="status" label="是否有效">
-          <Select placeholder="全部" allowClear style={{ width: 100 }}>
-            <Option value="0">有效</Option>
-            <Option value="1">无效</Option>
-          </Select>
-        </Form.Item>
-        <Form.Item>
-          <Space>
-            <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
-            <Button icon={<ReloadOutlined />} onClick={handleReset}>重置</Button>
-          </Space>
-        </Form.Item>
-      </Form>
+      {!selfMode && (
+        <>
+          {/* 搜索栏 */}
+          <Form form={form} layout="inline" style={{ marginBottom: 16, flexWrap: 'wrap', gap: '8px 0' }}>
+            <Form.Item name="deptId" label="归属部门">
+              <TreeSelect
+                treeData={convertDeptTree(deptTree)}
+                placeholder="请选择"
+                allowClear
+                style={{ width: 160 }}
+                treeDefaultExpandAll
+              />
+            </Form.Item>
+            <Form.Item name="userName" label="登录名">
+              <Input placeholder="请输入" allowClear style={{ width: 120 }} />
+            </Form.Item>
+            <Form.Item name="nickName" label="姓名">
+              <Input placeholder="请输入" allowClear style={{ width: 120 }} />
+            </Form.Item>
+            <Form.Item name="status" label="是否有效">
+              <Select placeholder="全部" allowClear style={{ width: 100 }}>
+                <Option value="0">有效</Option>
+                <Option value="1">无效</Option>
+              </Select>
+            </Form.Item>
+            <Form.Item>
+              <Space>
+                <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch}>查询</Button>
+                <Button icon={<ReloadOutlined />} onClick={handleReset}>重置</Button>
+              </Space>
+            </Form.Item>
+          </Form>
 
-      {/* 操作按钮 */}
-      <Space style={{ marginBottom: 12 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新增</Button>
-        <Button icon={<ImportOutlined />} onClick={() => setImportModalOpen(true)}>导入</Button>
-        <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
-        <Button
-          danger icon={<DeleteOutlined />}
-          disabled={!selectedRowKeys.length}
-          onClick={() => handleDelete(selectedRowKeys as number[])}
-        >
-          删除
-        </Button>
-      </Space>
+          {/* 操作按钮 */}
+          <Space style={{ marginBottom: 12 }}>
+            {canSystemSettings && <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新增</Button>}
+            {canSystemSettings && <Button icon={<ImportOutlined />} onClick={() => setImportModalOpen(true)}>导入</Button>}
+            <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
+            {canSystemSettings && (
+              <Button
+                danger icon={<DeleteOutlined />}
+                disabled={!selectedRowKeys.length}
+                onClick={() => handleDelete(selectedRowKeys as number[])}
+              >
+                删除
+              </Button>
+            )}
+          </Space>
+        </>
+      )}
 
       {/* 用户表格 */}
       <Table
@@ -374,9 +423,9 @@ export default function UserManagement() {
         dataSource={dataSource}
         rowKey="userId"
         loading={loading}
-        scroll={{ x: 1300 }}
-        rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
-        pagination={{
+        scroll={{ x: selfMode ? 760 : 1300 }}
+        rowSelection={!selfMode && canSystemSettings ? { selectedRowKeys, onChange: setSelectedRowKeys } : undefined}
+        pagination={selfMode ? false : {
           current: pageNum,
           pageSize,
           total,
@@ -389,7 +438,7 @@ export default function UserManagement() {
 
       {/* 新增/修改弹窗 */}
       <Modal
-        title={editingRecord ? '修改用户' : '新增用户'}
+        title={selfMode ? '修改本人账号' : (editingRecord ? '修改用户' : '新增用户')}
         open={modalOpen}
         onOk={handleModalOk}
         onCancel={() => setModalOpen(false)}
@@ -397,50 +446,92 @@ export default function UserManagement() {
         width={550}
       >
         <Form form={editForm} labelCol={{ span: 6 }} wrapperCol={{ span: 16 }} style={{ marginTop: 16 }}>
-          <Form.Item label="归属部门" name="deptId" rules={[{ required: true, message: '请选择部门' }]}>
-            <TreeSelect
-              treeData={convertDeptTree(deptTree)}
-              placeholder="请选择部门/组别"
-              allowClear
-              treeDefaultExpandAll
-            />
-          </Form.Item>
-          <Form.Item label="登录名" name="userName" rules={[{ required: true, message: '请输入登录名' }]}>
-            <Input placeholder="请输入登录名" disabled={!!editingRecord} />
-          </Form.Item>
-          <Form.Item label="姓名" name="nickName" rules={[{ required: true, message: '请输入姓名' }]}>
-            <Input placeholder="请输入姓名" />
-          </Form.Item>
-          <Form.Item
-            label="密码" name="password"
-            rules={editingRecord ? [] : [{ required: true, message: '请输入密码' }]}
-          >
-            <Input.Password placeholder={editingRecord ? '留空则不修改密码' : '请输入密码'} />
-          </Form.Item>
-          <Form.Item label="角色" name="roleIds" rules={[{ required: true, message: '请选择角色' }]}>
-            <Select mode="multiple" placeholder="请选择角色">
-              {roles.map((r: any) => (
-                <Option key={r.roleId} value={r.roleId}>{r.roleName}</Option>
-              ))}
-            </Select>
-          </Form.Item>
-          <Form.Item label="手机" name="phonenumber">
-            <Input placeholder="请输入手机号" />
-          </Form.Item>
-          <Form.Item label="邮箱" name="email">
-            <Input placeholder="请输入邮箱" />
-          </Form.Item>
-          <Form.Item label="是否有效" name="status" rules={[{ required: true }]}>
-            <Select>
-              <Option value="0">有效</Option>
-              <Option value="1">无效</Option>
-            </Select>
-          </Form.Item>
+          {selfMode ? (
+            <>
+              <Form.Item label="登录名" name="userName">
+                <Input disabled />
+              </Form.Item>
+              <Form.Item label="姓名" name="nickName">
+                <Input disabled />
+              </Form.Item>
+              <Form.Item label="手机" name="phonenumber">
+                <Input placeholder="请输入手机号" />
+              </Form.Item>
+              <Form.Item label="邮箱" name="email">
+                <Input placeholder="请输入邮箱" />
+              </Form.Item>
+              <Form.Item label="旧密码" name="oldPassword">
+                <Input.Password placeholder="如需改密请填写旧密码" />
+              </Form.Item>
+              <Form.Item label="新密码" name="newPassword">
+                <Input.Password placeholder="请输入新密码" />
+              </Form.Item>
+              <Form.Item
+                label="确认密码"
+                name="confirmPassword"
+                dependencies={['newPassword']}
+                rules={[
+                  ({ getFieldValue }) => ({
+                    validator(_, value) {
+                      if (!value || !getFieldValue('newPassword') || value === getFieldValue('newPassword')) {
+                        return Promise.resolve();
+                      }
+                      return Promise.reject(new Error('两次输入的新密码不一致'));
+                    },
+                  }),
+                ]}
+              >
+                <Input.Password placeholder="请再次输入新密码" />
+              </Form.Item>
+            </>
+          ) : (
+            <>
+              <Form.Item label="归属部门" name="deptId" rules={[{ required: true, message: '请选择部门' }]}>
+                <TreeSelect
+                  treeData={convertDeptTree(deptTree)}
+                  placeholder="请选择部门/组别"
+                  allowClear
+                  treeDefaultExpandAll
+                />
+              </Form.Item>
+              <Form.Item label="登录名" name="userName" rules={[{ required: true, message: '请输入登录名' }]}>
+                <Input placeholder="请输入登录名" disabled={!!editingRecord} />
+              </Form.Item>
+              <Form.Item label="姓名" name="nickName" rules={[{ required: true, message: '请输入姓名' }]}>
+                <Input placeholder="请输入姓名" />
+              </Form.Item>
+              <Form.Item
+                label="密码" name="password"
+                rules={editingRecord ? [] : [{ required: true, message: '请输入密码' }]}
+              >
+                <Input.Password placeholder={editingRecord ? '留空则不修改密码' : '请输入密码'} />
+              </Form.Item>
+              <Form.Item label="角色" name="roleIds" rules={[{ required: true, message: '请选择角色' }]}>
+                <Select mode="multiple" placeholder="请选择角色">
+                  {roles.map((r: any) => (
+                    <Option key={r.roleId} value={r.roleId}>{r.roleName}</Option>
+                  ))}
+                </Select>
+              </Form.Item>
+              <Form.Item label="手机" name="phonenumber">
+                <Input placeholder="请输入手机号" />
+              </Form.Item>
+              <Form.Item label="邮箱" name="email">
+                <Input placeholder="请输入邮箱" />
+              </Form.Item>
+              <Form.Item label="是否有效" name="status" rules={[{ required: true }]}>
+                <Select>
+                  <Option value="0">有效</Option>
+                  <Option value="1">无效</Option>
+                </Select>
+              </Form.Item>
+            </>
+          )}
         </Form>
       </Modal>
 
       {/* 导入弹窗 */}
-      <Modal
+      {!selfMode && <Modal
         title="导入用户"
         open={importModalOpen}
         onCancel={() => setImportModalOpen(false)}
@@ -455,72 +546,8 @@ export default function UserManagement() {
             <Button type="primary" icon={<UploadOutlined />}>选择文件并导入</Button>
           </Upload>
         </Space>
-      </Modal>
+      </Modal>}
 
-      {/* 权限分配弹窗 */}
-      <Modal
-        title="功能权限设置"
-        open={permModalOpen}
-        onOk={handlePermSave}
-        onCancel={() => setPermModalOpen(false)}
-        confirmLoading={permLoading}
-        destroyOnHidden
-        width={500}
-      >
-        <div style={{ maxHeight: 400, overflow: 'auto', border: '1px solid #d9d9d9', borderRadius: 6, padding: 8 }}>
-          {menuTree.length > 0 && (
-            <Tree
-              checkable
-              defaultExpandAll
-              checkedKeys={checkedMenuKeys}
-              onCheck={(checked: any) => {
-                setCheckedMenuKeys(checked as number[]);
-              }}
-              treeData={menuTree}
-              fieldNames={{ title: 'label', key: 'id', children: 'children' }}
-            />
-          )}
-        </div>
-      </Modal>
-
-      {/* 数据分配弹窗 */}
-      <Modal
-        title="数据权限设置"
-        open={dataModalOpen}
-        onOk={handleDataSave}
-        onCancel={() => setDataModalOpen(false)}
-        confirmLoading={dataLoading}
-        destroyOnHidden
-        width={700}
-      >
-        <Form layout="vertical" style={{ marginTop: 8 }}>
-          <Form.Item label="数据范围">
-            <Select value={dataScope} onChange={setDataScope} style={{ width: 200 }}>
-              <Option value="1">全部数据</Option>
-              <Option value="3">本部门数据</Option>
-              <Option value="4">本部门及下属数据</Option>
-              <Option value="5">仅本人数据</Option>
-            </Select>
-          </Form.Item>
-          <Form.Item label="负责客户分配">
-            <Transfer
-              dataSource={allCustomers.map((c: any) => ({
-                key: String(c.id),
-                title: c.customerName,
-              }))}
-              titles={['全部客户', '已分配']}
-              targetKeys={assignedCustomerIds}
-              onChange={(targetKeys) => setAssignedCustomerIds(targetKeys as string[])}
-              render={(item) => item.title || ''}
-              showSearch
-              filterOption={(input, item) =>
-                (item.title || '').toLowerCase().includes(input.toLowerCase())
-              }
-              listStyle={{ width: 280, height: 300 }}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
     </Card>
   );
 }

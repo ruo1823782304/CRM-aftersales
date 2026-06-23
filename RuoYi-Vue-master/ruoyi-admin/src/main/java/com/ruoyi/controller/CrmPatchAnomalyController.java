@@ -58,14 +58,6 @@ public class CrmPatchAnomalyController extends BaseController
         return toAjax(anomalyService.submitNote(anomaly));
     }
 
-    /** 领导办结 */
-    @PreAuthorize("@ss.hasPermi('system:patchAnomaly:conclude')")
-    @PutMapping("/conclude/{id}")
-    public AjaxResult conclude(@PathVariable Long id)
-    {
-        return toAjax(anomalyService.conclude(id));
-    }
-
     /** 领导下发 */
     @PreAuthorize("@ss.hasPermi('system:patchAnomaly:note')")
     @PutMapping("/dispatch/{id}")

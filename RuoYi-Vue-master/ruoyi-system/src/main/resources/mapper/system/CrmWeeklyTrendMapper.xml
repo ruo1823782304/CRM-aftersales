@@ -45,6 +45,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="countCustomerServiceTotal" resultType="int">
         select count(*) from crm_customer_service
     </select>
+    <select id="countHandoverTotal" resultType="int">
+        select count(*) from crm_project_handover
+    </select>
+    <select id="countMojiadiTotal" resultType="int">
+        select count(*) from crm_mojiadi
+    </select>
+    <!-- 摸家底周报仅统计「本周调整」 -->
+    <select id="countMojiadiThisWeekAdjust" resultType="int">
+        select count(*) from crm_mojiadi where focus_type = '本周调整'
+    </select>
 
     <!-- 各模块本周新增（按 create_time） -->
     <select id="countContractNewByWeek" resultType="int">
@@ -65,6 +75,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="countCustomerServiceNewByWeek" resultType="int">
         select count(*) from crm_customer_service where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
     </select>
+    <select id="countHandoverNewByWeek" resultType="int">
+        select count(*) from crm_project_handover where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
 
     <!-- 各模块本周变更（按 update_time，且 update_time != create_time） -->
     <select id="countContractChangedByWeek" resultType="int">
@@ -84,6 +97,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
     <select id="countCustomerServiceChangedByWeek" resultType="int">
         select count(*) from crm_customer_service where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+    </select>
+    <select id="countHandoverChangedByWeek" resultType="int">
+        select count(*) from crm_project_handover where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
     </select>
 
     <insert id="insertCrmWeeklyTrend" parameterType="CrmWeeklyTrend" useGeneratedKeys="true" keyProperty="id">

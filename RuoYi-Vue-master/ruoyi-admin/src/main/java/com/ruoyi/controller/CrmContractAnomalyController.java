@@ -67,16 +67,6 @@ public class CrmContractAnomalyController extends BaseController
     }
 
     /**
-     * 领导办结（同时办结关联合同）
-     */
-    @PreAuthorize("@ss.hasPermi('system:contractAnomaly:conclude')")
-    @PutMapping("/conclude/{id}")
-    public AjaxResult conclude(@PathVariable Long id)
-    {
-        return toAjax(anomalyService.conclude(id));
-    }
-
-    /**
      * 领导下发（状态回到待提交，用户继续处理）
      */
     @PreAuthorize("@ss.hasPermi('system:contractAnomaly:note')")
@@ -84,6 +74,16 @@ public class CrmContractAnomalyController extends BaseController
     public AjaxResult dispatch(@PathVariable Long id, @RequestBody CrmContractAnomaly anomaly)
     {
         return toAjax(anomalyService.dispatch(id, anomaly.getLeaderNote()));
+    }
+
+    /**
+     * 领导确认特殊异常（C-2 选项 b）：合同「特殊异常确认」置已确认，当前异常收口为已办结
+     */
+    @PreAuthorize("@ss.hasPermi('system:contractAnomaly:note')")
+    @PutMapping("/confirmSpecial/{id}")
+    public AjaxResult confirmSpecial(@PathVariable Long id)
+    {
+        return toAjax(anomalyService.confirmSpecial(id));
     }
 
     /**

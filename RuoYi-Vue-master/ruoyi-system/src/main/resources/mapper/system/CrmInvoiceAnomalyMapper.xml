@@ -43,9 +43,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectAnomalyList" parameterType="com.ruoyi.system.domain.CrmInvoiceAnomaly" resultMap="InvoiceAnomalyResult">
         <include refid="selectAnomalyVo"/>
         <where>
-            and a.status != '已办结'
+            <!-- 实时过滤：仅显示源发票当前仍满足异常触发条件的记录；源数据修好后自动从列表消失 -->
+            and a.invoice_id in (
+                select id from crm_invoice
+                where <include refid="com.ruoyi.system.mapper.CrmInvoiceMapper.invoiceAnomalyConditions"/>
+            )
             <if test="customerName != null and customerName != ''"> and i.customer_name like concat('%', #{customerName}, '%')</if>
             <if test="anomalyCategory != null and anomalyCategory != ''"> and a.anomaly_category = #{anomalyCategory}</if>
+            <if test="anomalyDetail != null and anomalyDetail != ''">
+                <choose>
+                    <when test="anomalyDetail == '未分类'"> and (a.anomaly_detail is null or a.anomaly_detail = '')</when>
+                    <otherwise> and a.anomaly_detail = #{anomalyDetail}</otherwise>
+                </choose>
+            </if>
             <if test="responsible != null and responsible != ''"> and i.responsible like concat('%', #{responsible}, '%')</if>
             <if test="paymentType != null and paymentType != ''"> and i.payment_type = #{paymentType}</if>
             <if test="status != null and status != ''"> and a.status = #{status}</if>
@@ -74,7 +84,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectActiveByInvoiceId" parameterType="Long" resultMap="InvoiceAnomalyResult">
         select id, invoice_id, anomaly_category, anomaly_detail, progress, leader_note, status, create_time, update_time
         from crm_invoice_anomaly
-        where invoice_id = #{invoiceId} and status != '已办结'
+        where invoice_id = #{invoiceId}
         limit 1
     </select>
 
@@ -116,10 +126,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </update>
 
     <insert id="batchInsert" parameterType="java.util.List">
-        insert into crm_invoice_anomaly (invoice_id, status, create_time)
+        insert into crm_invoice_anomaly (invoice_id, anomaly_category, anomaly_detail, status, create_time)
         values
         <foreach collection="list" item="item" separator=",">
-            (#{item.invoiceId}, '待提交', NOW())
+            (#{item.invoiceId}, #{item.anomalyCategory}, #{item.anomalyDetail}, '待提交', NOW())
         </foreach>
     </insert>
 

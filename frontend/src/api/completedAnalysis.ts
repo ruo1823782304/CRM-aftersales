@@ -1,5 +1,26 @@
 import request from '../utils/request';
 
+export type CompletedAnalysisParams = {
+  moduleType?: string;
+  range?: string;
+  year?: number;
+  manager?: string;
+  customerName?: string;
+  metricKey?: string;
+};
+
+/** 获取老板视图聚合数据 */
+export const getOverview = (params: CompletedAnalysisParams) =>
+  request.get<any, { data: any }>('/crm/completedAnalysis/overview', { params });
+
+/** 获取关键数字下钻明细 */
+export const getDetail = (params: CompletedAnalysisParams) =>
+  request.get<any, { data: { rows: any[]; total: number; generatedAt: string } }>('/crm/completedAnalysis/detail', { params });
+
+/** 导出当前下钻明细 */
+export const exportDetail = (params: CompletedAnalysisParams) =>
+  request.get('/crm/completedAnalysis/export', { params, responseType: 'blob' });
+
 /** 获取某sheet全部数据用于透视 */
 export const getPivotData = (sheetType: string) =>
   request.get<any, { data: any[] }>(`/crm/completedAnalysis/pivotData/${sheetType}`);

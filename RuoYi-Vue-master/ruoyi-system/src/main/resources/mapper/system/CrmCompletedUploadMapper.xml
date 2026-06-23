@@ -63,4 +63,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <delete id="deleteByUploaderId">
         delete from crm_completed_upload where uploader_id = #{uploaderId}
     </delete>
+
+    <delete id="deleteCurrentByUploaderId">
+        delete from crm_completed_upload
+        where uploader_id = #{uploaderId}
+          and (status is null or status not like '历史导入-%')
+    </delete>
+
+    <delete id="deleteByUploaderIdAndStatus">
+        delete from crm_completed_upload
+        where uploader_id = #{uploaderId} and status = #{status}
+    </delete>
 </mapper>

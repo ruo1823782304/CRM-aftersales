@@ -46,12 +46,12 @@ public class CrmPatch extends BaseEntity
 
     /** 补丁通知时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "补丁通知时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss", sort = 7)
+    @Excel(name = "补丁通知时间", width = 30, dateFormat = "yyyy/MM/dd", sort = 7)
     private Date patchNotifyTime;
 
     /** 补丁推送时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "补丁推送时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss", sort = 8)
+    @Excel(name = "补丁推送时间", width = 30, dateFormat = "yyyy/MM/dd", sort = 8)
     private Date patchPushTime;
 
     /** 接收人 */
@@ -83,6 +83,8 @@ public class CrmPatch extends BaseEntity
     // ---- 非持久化：时间范围查询参数 ----
     private String beginPatchPushTime;
     private String endPatchPushTime;
+    private String patchPushStatus;
+    private String updatedStatus;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -138,6 +140,12 @@ public class CrmPatch extends BaseEntity
 
     public String getEndPatchPushTime() { return endPatchPushTime; }
     public void setEndPatchPushTime(String endPatchPushTime) { this.endPatchPushTime = endPatchPushTime; }
+
+    public String getPatchPushStatus() { return patchPushStatus; }
+    public void setPatchPushStatus(String patchPushStatus) { this.patchPushStatus = patchPushStatus; }
+
+    public String getUpdatedStatus() { return updatedStatus; }
+    public void setUpdatedStatus(String updatedStatus) { this.updatedStatus = updatedStatus; }
 
     @Override
     public String toString() {

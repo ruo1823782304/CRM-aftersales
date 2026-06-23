@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmDispatchAlertSnoozeMapper">
+
+    <resultMap type="com.ruoyi.system.domain.CrmDispatchAlertSnooze" id="SnoozeResult">
+        <id     property="id"          column="id"/>
+        <result property="userId"      column="user_id"/>
+        <result property="source"      column="source"/>
+        <result property="snoozeUntil" column="snooze_until"/>
+        <result property="createTime"  column="create_time"/>
+        <result property="updateTime"  column="update_time"/>
+    </resultMap>
+
+    <select id="selectByUserSource" resultMap="SnoozeResult">
+        select id, user_id, source, snooze_until, create_time, update_time
+        from crm_dispatch_alert_snooze
+        where user_id = #{userId} and source = #{source}
+        limit 1
+    </select>
+
+    <select id="selectByUser" resultMap="SnoozeResult">
+        select id, user_id, source, snooze_until, create_time, update_time
+        from crm_dispatch_alert_snooze
+        where user_id = #{userId}
+    </select>
+
+    <insert id="upsert" parameterType="com.ruoyi.system.domain.CrmDispatchAlertSnooze">
+        insert into crm_dispatch_alert_snooze (user_id, source, snooze_until)
+        values (#{userId}, #{source}, #{snoozeUntil})
+        on duplicate key update snooze_until = #{snoozeUntil}, update_time = now()
+    </insert>
+
+</mapper>

@@ -11,7 +11,7 @@ import { usePermission } from '../../../contexts/PermissionContext';
 type ModuleKey = 'invoice' | 'payment';
 
 interface ChangeStats {
-  statusCount: { '待处理'?: number; '处理中'?: number; '已办结'?: number };
+  statusCount: { '待处理'?: number; '处理中'?: number };
   total: number;
   monthly: Array<{ month: string; count: number }>;
 }
@@ -39,7 +39,6 @@ const ChangeStatsCard: React.FC = () => {
 
   const pending = data?.statusCount?.['待处理'] ?? 0;
   const processing = data?.statusCount?.['处理中'] ?? 0;
-  const concluded = data?.statusCount?.['已办结'] ?? 0;
   const total = data?.total ?? 0;
 
   const handlePendingClick = () => {
@@ -72,26 +71,20 @@ const ChangeStatsCard: React.FC = () => {
       ) : (
         <>
           <Row gutter={16} style={{ marginBottom: 16 }}>
-            <Col span={isLeader ? 6 : 8}>
+            <Col span={isLeader ? 8 : 12}>
               <div className="stat-mini-card">
                 <div className="stat-value" style={{ color: '#0071e3' }}>{total}</div>
                 <div className="stat-label">总变更次数</div>
               </div>
             </Col>
-            <Col span={isLeader ? 6 : 8}>
-              <div className="stat-mini-card">
-                <div className="stat-value" style={{ color: '#52C41A' }}>{concluded}</div>
-                <div className="stat-label">已办结</div>
-              </div>
-            </Col>
-            <Col span={isLeader ? 6 : 8}>
+            <Col span={isLeader ? 8 : 12}>
               <div className="stat-mini-card">
                 <div className="stat-value" style={{ color: '#1890FF' }}>{processing}</div>
                 <div className="stat-label">处理中</div>
               </div>
             </Col>
             {isLeader && (
-              <Col span={6}>
+              <Col span={8}>
                 <div
                   className="stat-mini-card"
                   style={{ cursor: 'pointer' }}

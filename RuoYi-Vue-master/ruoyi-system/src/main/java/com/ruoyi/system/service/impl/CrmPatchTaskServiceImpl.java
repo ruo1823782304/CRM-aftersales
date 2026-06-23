@@ -121,6 +121,7 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
                 detail.setVersion(task.getVersion());
                 detail.setPatchVersion(task.getPatchVersion());
                 detail.setOpsPatchVersion(task.getOpsPatchVersion());
+                detail.setSuggestUpdateTime(task.getSuggestUpdateTime());
                 details.add(detail);
             }
         }
@@ -185,6 +186,7 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
             patch.setVersion(detail.getVersion());
             patch.setPatchVersion(detail.getPatchVersion());
             patch.setOpsPatchVersion(detail.getOpsPatchVersion());
+            patch.setSuggestUpdateTime(detail.getSuggestUpdateTime());
             patch.setPatchPushTime(now);
             crmPatchService.upsertCrmPatch(patch);
 

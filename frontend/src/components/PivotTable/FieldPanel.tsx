@@ -7,8 +7,6 @@ interface FieldPanelProps {
 }
 
 export default function FieldPanel({ fields, usedFields }: FieldPanelProps) {
-  const available = fields.filter(f => !usedFields.has(f.field));
-
   const handleDragStart = (e: React.DragEvent, field: FieldDef) => {
     e.dataTransfer.setData('application/json', JSON.stringify({ ...field, from: 'available' as DropZoneType }));
     e.dataTransfer.effectAllowed = 'move';
@@ -23,10 +21,10 @@ export default function FieldPanel({ fields, usedFields }: FieldPanelProps) {
   return (
     <div style={{ padding: '8px 0' }}>
       <div style={{ fontSize: 12, color: 'var(--semi-color-text-2)', marginBottom: 6 }}>
-        可用字段（拖拽到下方区域）
+        字段列表（可重复拖到行/列/值/筛选）
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minHeight: 28 }}>
-        {available.map(f => (
+        {fields.map(f => (
           <div
             key={f.field}
             draggable
@@ -38,8 +36,8 @@ export default function FieldPanel({ fields, usedFields }: FieldPanelProps) {
             </Tag>
           </div>
         ))}
-        {available.length === 0 && (
-          <span style={{ color: 'var(--semi-color-text-2)', fontSize: 12 }}>所有字段已分配</span>
+        {fields.length === 0 && (
+          <span style={{ color: 'var(--semi-color-text-2)', fontSize: 12 }}>暂无字段</span>
         )}
       </div>
     </div>

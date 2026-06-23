@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmDispatchContractMapper">
+
+    <resultMap type="com.ruoyi.system.domain.CrmDispatchContract" id="CrmDispatchContractResult">
+        <id     property="id"                column="id"/>
+        <result property="taskName"          column="task_name"/>
+        <result property="focus"             column="focus"/>
+        <result property="responsible"       column="responsible"/>
+        <result property="responsibleUserId" column="responsible_user_id"/>
+        <result property="customerName"      column="customer_name"/>
+        <result property="productMode"       column="product_mode"/>
+        <result property="contractNo"        column="contract_no"/>
+        <result property="canSign"           column="can_sign"/>
+        <result property="signDate"          column="sign_date"/>
+        <result property="estimatedAmount"   column="estimated_amount"/>
+        <result property="actualAmount"      column="actual_amount"/>
+        <result property="diffAmount"        column="diff_amount"/>
+        <result property="maintainStart"     column="maintain_start"/>
+        <result property="maintainEnd"       column="maintain_end"/>
+        <result property="task90d"           column="task90d"/>
+        <result property="task60d"           column="task60d"/>
+        <result property="task30d"           column="task30d"/>
+        <result property="task0d"            column="task0d"/>
+        <result property="currentStatus"     column="current_status"/>
+        <result property="taskYear"          column="task_year"/>
+        <result property="createTime"        column="create_time"/>
+        <result property="updateTime"        column="update_time"/>
+    </resultMap>
+
+    <sql id="cols">
+        id, task_name, focus, responsible, responsible_user_id, customer_name, product_mode,
+        contract_no, can_sign, sign_date, estimated_amount, actual_amount, diff_amount,
+        maintain_start, maintain_end, task90d, task60d, task30d, task0d, current_status,
+        task_year, create_time, update_time
+    </sql>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmDispatchContract" resultMap="CrmDispatchContractResult">
+        select <include refid="cols"/> from crm_dispatch_contract
+        <where>
+            <if test="taskName != null and taskName != ''"> and task_name like concat('%', #{taskName}, '%')</if>
+            <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="productMode != null and productMode != ''"> and product_mode like concat('%', #{productMode}, '%')</if>
+            <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
+            <if test="taskYear != null"> and task_year = #{taskYear}</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and (
+                    responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            responsible_user_id is null
+                            and responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
+            </if>
+        </where>
+        order by task_name, product_mode
+    </select>
+
+    <select id="selectByUk" resultMap="CrmDispatchContractResult">
+        select <include refid="cols"/> from crm_dispatch_contract
+        where task_name = #{taskName} and product_mode = #{productMode} and contract_no = #{contractNo}
+        limit 1
+    </select>
+
+    <select id="selectDistinctTaskNames" resultType="String">
+        select distinct task_name from crm_dispatch_contract
+        where task_name is not null and task_name != ''
+        <if test="year != null"> and task_year = #{year}</if>
+        order by task_name
+    </select>
+
+    <select id="selectByTaskName" resultMap="CrmDispatchContractResult">
+        select <include refid="cols"/> from crm_dispatch_contract
+        where task_name = #{taskName}
+        <if test="year != null"> and task_year = #{year}</if>
+    </select>
+
+    <insert id="insert" parameterType="com.ruoyi.system.domain.CrmDispatchContract" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_dispatch_contract (
+            task_name, focus, responsible, responsible_user_id, customer_name, product_mode,
+            contract_no, can_sign, sign_date, estimated_amount, actual_amount, diff_amount,
+            maintain_start, maintain_end, task90d, task60d, task30d, task0d, current_status, task_year
+        ) values (
+            #{taskName}, #{focus}, #{responsible}, #{responsibleUserId}, #{customerName}, #{productMode},
+            #{contractNo}, #{canSign}, #{signDate}, #{estimatedAmount}, #{actualAmount}, #{diffAmount},
+            #{maintainStart}, #{maintainEnd}, #{task90d}, #{task60d}, #{task30d}, #{task0d}, #{currentStatus}, #{taskYear}
+        )
+    </insert>
+
+    <update id="update" parameterType="com.ruoyi.system.domain.CrmDispatchContract">
+        update crm_dispatch_contract
+        <set>
+            <if test="focus != null"> focus = #{focus},</if>
+            <if test="responsible != null"> responsible = #{responsible},</if>
+            <if test="responsibleUserId != null"> responsible_user_id = #{responsibleUserId},</if>
+            <if test="customerName != null"> customer_name = #{customerName},</if>
+            <if test="canSign != null"> can_sign = #{canSign},</if>
+            <if test="signDate != null"> sign_date = #{signDate},</if>
+            <if test="estimatedAmount != null"> estimated_amount = #{estimatedAmount},</if>
+            <if test="actualAmount != null"> actual_amount = #{actualAmount},</if>
+            <if test="diffAmount != null"> diff_amount = #{diffAmount},</if>
+            <if test="maintainStart != null"> maintain_start = #{maintainStart},</if>
+            <if test="maintainEnd != null"> maintain_end = #{maintainEnd},</if>
+            <if test="currentStatus != null"> current_status = #{currentStatus},</if>
+            <if test="taskYear != null"> task_year = #{taskYear},</if>
+            update_time = now()
+        </set>
+        where id = #{id}
+    </update>
+
+    <update id="updateGroupTaskFlag">
+        update crm_dispatch_contract
+        set
+        <choose>
+            <when test="node == '90D'">task90d = #{flag}</when>
+            <when test="node == '60D'">task60d = #{flag}</when>
+            <when test="node == '30D'">task30d = #{flag}</when>
+            <otherwise>task0d = #{flag}</otherwise>
+        </choose>
+        where task_name = #{taskName}
+    </update>
+
+    <update id="updateContractTaskFlagByKey">
+        update crm_contract
+        set
+        <choose>
+            <when test="node == '90D'">task90d = #{flag}</when>
+            <when test="node == '60D'">task60d = #{flag}</when>
+            <when test="node == '30D'">task30d = #{flag}</when>
+            <otherwise>task0d = #{flag}</otherwise>
+        </choose>
+        where customer_name = #{customerName}
+          and product_mode = #{productMode}
+          <if test="contractNo != null and contractNo != ''"> and contract_no = #{contractNo}</if>
+    </update>
+
+</mapper>

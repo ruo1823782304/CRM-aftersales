@@ -7,6 +7,8 @@ import PaymentPanel from './PaymentPanel';
 import IssuePanel from './IssuePanel';
 import PatchPanel from './PatchPanel';
 import ServicePanel from './ServicePanel';
+import HandoverPanel from './HandoverPanel';
+import MojiadiPanel from './MojiadiPanel';
 
 const panelMap: Record<ModuleKey, React.FC> = {
   contract: ContractPanel,
@@ -15,6 +17,8 @@ const panelMap: Record<ModuleKey, React.FC> = {
   issue: IssuePanel,
   patch: PatchPanel,
   service: ServicePanel,
+  handover: HandoverPanel,
+  mojiadi: MojiadiPanel,
 };
 
 const ModuleStatsCard: React.FC = () => {

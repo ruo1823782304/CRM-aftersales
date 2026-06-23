@@ -1,6 +1,9 @@
 package com.ruoyi.system.service.impl;
 
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -79,18 +82,6 @@ public class CrmPaymentAnomalyServiceImpl implements ICrmPaymentAnomalyService
     }
 
     @Override
-    public int conclude(Long id)
-    {
-        CrmPaymentAnomaly anomaly = anomalyMapper.selectAnomalyById(id);
-        if (anomaly == null) return 0;
-        CrmPaymentAnomaly upd = new CrmPaymentAnomaly();
-        upd.setId(id);
-        upd.setStatus("已办结");
-        upd.setUpdateTime(DateUtils.getNowDate());
-        return anomalyMapper.updateAnomaly(upd);
-    }
-
-    @Override
     public int dispatch(Long id, String leaderNote)
     {
         CrmPaymentAnomaly existing = anomalyMapper.selectAnomalyById(id);
@@ -119,19 +110,49 @@ public class CrmPaymentAnomalyServiceImpl implements ICrmPaymentAnomalyService
         // 2. 刷新所有回款 focus，确保查询条件基于最新值
         paymentService.refreshFocusAll();
 
-        // 3. 查询并生成
+        // 3. 查询并生成（C-4：生成时按字段自动判定异常类别/明细，用户后续仍可手动改）
         List<CrmPayment> payments = paymentMapper.selectAnomalyPayments();
         List<CrmPaymentAnomaly> toInsert = new ArrayList<>();
         for (CrmPayment pay : payments) {
+            String[] cls = classifyPayment(pay);
             CrmPaymentAnomaly existing = anomalyMapper.selectActiveByPaymentId(pay.getId());
             if (existing == null) {
                 CrmPaymentAnomaly a = new CrmPaymentAnomaly();
                 a.setPaymentId(pay.getId());
+                if (cls != null) { a.setAnomalyCategory(cls[0]); a.setAnomalyDetail(cls[1]); }
                 toInsert.add(a);
+            } else if (cls != null && "待提交".equals(existing.getStatus())
+                    && (existing.getAnomalyCategory() == null || existing.getAnomalyCategory().isEmpty())) {
+                CrmPaymentAnomaly upd = new CrmPaymentAnomaly();
+                upd.setId(existing.getId());
+                upd.setAnomalyCategory(cls[0]);
+                upd.setAnomalyDetail(cls[1]);
+                anomalyMapper.updateAnomaly(upd);
             }
         }
         if (!toInsert.isEmpty()) {
             anomalyMapper.batchInsert(toInsert);
         }
+    }
+
+    /**
+     * C-4：按回款现有字段自动判定异常「类别 + 明细」。优先级 一类 &gt; 二类 &gt; 三类。
+     * 触发条件（见 paymentAnomalyConditions）：已超期 / 距到期&lt;7天 / 变更次数&gt;=3。
+     */
+    private String[] classifyPayment(CrmPayment pay)
+    {
+        if ("已超期".equals(pay.getFocus())) {
+            return new String[]{"一类", "已超期且未回款"};
+        }
+        if (pay.getChangeCount() != null && pay.getChangeCount() >= 3) {
+            return new String[]{"一类", "变更次数≥3次"};
+        }
+        if (pay.getPaymentDueDate() != null) {
+            LocalDate due = pay.getPaymentDueDate().toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+            if (ChronoUnit.DAYS.between(LocalDate.now(), due) < 7) {
+                return new String[]{"二类", "到期前一周且需要变更回款"};
+            }
+        }
+        return null;
     }
 }

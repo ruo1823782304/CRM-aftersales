@@ -1,12 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Row, Col, Table, Spin, Empty } from 'antd';
-import {
-  PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
-} from 'recharts';
-import AnomalyDetailSection from './AnomalyDetailSection';
+import { Table, Spin, Empty } from 'antd';
+import AnomalyStatsTable from './AnomalyStatsTable';
+import SectionHeader from './SectionHeader';
+import { exportTableToCsv } from '../utils/exportTable';
 import { getIssueStats } from '../../../api/dashboard';
 
-const COLORS = ['#FF4D4F', '#FAAD14', '#0071e3', '#52C41A', '#722ED1', '#13C2C2'];
+/** 问题状态固定顺序 */
+const STATUS_ORDER = ['技术支持处理中', '客户验证中', '研发处理中', '客服沟通中', '已解决', '挂起'];
+/** byManager 返回的状态列 key（与后端 SUM(CASE...) 别名一致） */
+const STATUS_COLS: { key: string; label: string }[] = [
+  { key: 'techSupport', label: '技术支持处理中' },
+  { key: 'customerVerify', label: '客户验证中' },
+  { key: 'rdProcessing', label: '研发处理中' },
+  { key: 'serviceComm', label: '客服沟通中' },
+  { key: 'resolved', label: '已解决' },
+  { key: 'suspended', label: '挂起' },
+];
 
 const IssuePanel: React.FC = () => {
   const [data, setData] = useState<any>(null);
@@ -23,99 +32,75 @@ const IssuePanel: React.FC = () => {
   if (loading) return <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>;
   if (!data) return <Empty />;
 
-  const { anomalyStats = [], anomalyDetails = [] } = data;
-  const totalCount = anomalyStats.reduce((s: number, r: any) => s + (Number(r.count) || 0), 0);
-    const anomalyDetailColumns = [
-    { title: '\u8d1f\u8d23\u4eba', dataIndex: 'responsible', width: 80 },
-    { title: '\u5ba2\u6237\u540d\u79f0', dataIndex: 'customerName', width: 150, ellipsis: true },
-    { title: '\u95ee\u9898\u7f16\u53f7', dataIndex: 'issueNo', width: 120, ellipsis: true },
-    { title: '\u6807\u9898', dataIndex: 'title', ellipsis: true },
-    { title: '\u5f02\u5e38\u7c7b\u578b', dataIndex: 'anomalyType', width: 100, ellipsis: true },
-  ];
+  const { statusSummary = [], byManager = [] } = data;
 
-  const pieData = anomalyStats.map((r: any) => ({
-    name: r.category,
-    value: Number(r.count) || 0,
+  // 问题汇总：按固定状态顺序补齐，缺档补 0
+  const summaryMap: Record<string, number> = {};
+  statusSummary.forEach((r: any) => { summaryMap[r.status] = Number(r.count) || 0; });
+  const summaryRows = STATUS_ORDER.map((status, i) => ({
+    key: i,
+    status,
+    count: summaryMap[status] || 0,
   }));
+
+  const managerRows = byManager.map((r: any, i: number) => ({ ...r, key: i }));
 
   return (
     <div>
-      <Row gutter={16} style={{ marginBottom: 16 }}>
-        <Col span={8}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#FF4D4F' }}>
-              {totalCount}
-            </div>
-            <div className="stat-label">异常问题总数</div>
-          </div>
-        </Col>
-        <Col span={8}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#0071e3' }}>
-              {anomalyStats.length}
-            </div>
-            <div className="stat-label">异常类型数</div>
-          </div>
-        </Col>
-        <Col span={8}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#FAAD14' }}>
-              {anomalyDetails.length}
-            </div>
-            <div className="stat-label">异常明细条数</div>
-          </div>
-        </Col>
-      </Row>
+      {/* ① 异常统计 */}
+      <AnomalyStatsTable module="issue" />
 
-      <Row gutter={16} style={{ marginBottom: 16 }}>
-        <Col span={12}>
-          <div className="chart-container">
-            <div className="chart-title">按异常类型分布</div>
-            {pieData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={240}>
-                <PieChart>
-                  <Pie
-                    data={pieData}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={80}
-                    label={(p: any) => `${p.name} ${p.value}`}
-                  >
-                    {pieData.map((_: any, i: number) => (
-                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                  <Legend />
-                </PieChart>
-              </ResponsiveContainer>
-            ) : <Empty description="暂无数据" />}
-          </div>
-        </Col>
-        <Col span={12}>
-          <div className="chart-container">
-            <div className="chart-title">异常类型统计表</div>
-            {anomalyStats.length > 0 ? (
-              <Table
-                dataSource={anomalyStats.map((r: any, i: number) => ({ ...r, key: i }))}
-                columns={[
-                  { title: '异常类型', dataIndex: 'category', ellipsis: true },
-                  { title: '数量', dataIndex: 'count', width: 80, align: 'right' as const },
-                ]}
-                pagination={false}
-                size="small"
-                className="anomaly-detail-table"
-              />
-            ) : <Empty description="暂无数据" />}
-          </div>
-        </Col>
-      </Row>
+      {/* ① 问题汇总 */}
+      <div className="chart-container" style={{ marginBottom: 16 }}>
+        <SectionHeader
+          title="问题汇总"
+          onExport={() => exportTableToCsv('问题汇总', [
+            { title: '问题状态', get: (r: any) => r.status },
+            { title: '数量', get: (r: any) => r.count },
+          ], summaryRows)}
+        />
+        <Table
+          dataSource={summaryRows}
+          columns={[
+            { title: '问题状态', dataIndex: 'status', width: 200 },
+            { title: '数量', dataIndex: 'count', align: 'right' as const },
+          ]}
+          pagination={false}
+          size="small"
+          className="anomaly-detail-table"
+        />
+      </div>
 
-      {anomalyDetails.length > 0 && (
-        <AnomalyDetailSection details={anomalyDetails} columns={anomalyDetailColumns} scroll={{ x: 800 }} />
-      )}
+      {/* ② 问题处理情况 */}
+      <div className="chart-container">
+        <SectionHeader
+          title="问题处理情况"
+          onExport={() => exportTableToCsv('问题处理情况', [
+            { title: '客户经理', get: (r: any) => r.manager },
+            { title: '问题数量', get: (r: any) => Number(r.total) || 0 },
+            ...STATUS_COLS.map((c) => ({ title: c.label, get: (r: any) => Number(r[c.key]) || 0 })),
+          ], managerRows)}
+        />
+        {managerRows.length > 0 ? (
+          <Table
+            dataSource={managerRows}
+            columns={[
+              { title: '客户经理', dataIndex: 'manager', width: 100, fixed: 'left' as const },
+              { title: '问题数量', dataIndex: 'total', width: 90, align: 'right' as const },
+              ...STATUS_COLS.map((c) => ({
+                title: c.label,
+                dataIndex: c.key,
+                align: 'right' as const,
+                render: (v: number) => Number(v) || 0,
+              })),
+            ]}
+            pagination={false}
+            size="small"
+            className="anomaly-detail-table"
+            scroll={{ x: 800 }}
+          />
+        ) : <Empty description="暂无数据" />}
+      </div>
     </div>
   );
 };

@@ -74,7 +74,7 @@ public interface CrmContractMapper
 
     /**
      * 已完成同步：按 (客户名称, 产品模块, 合同编号) 复合键定位合同行，
-     * 全量回写完成态：is_signed='是', is_concluded='已办结', actual_amount, sign_date, focus='已完成'。
+     * 全量回写完成态：actual_amount, sign_date, focus='已完成'。
      * @return 实际更新的行数
      */
     public int markCompletedByContractKey(@Param("customerName") String customerName,
@@ -86,4 +86,7 @@ public interface CrmContractMapper
 
     /** 查询所有不重复的产品模块 */
     public List<String> selectDistinctProductModes();
+
+    /** 批量更新关注标识：把 ids 对应的行 focus 统一改为指定值（关注标识刷新用，避免逐行 UPDATE） */
+    public int updateFocusBatch(@Param("ids") List<Long> ids, @Param("focus") String focus);
 }

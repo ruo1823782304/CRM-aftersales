@@ -20,7 +20,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="status"               column="status"                />
         <result property="createTime"           column="create_time"           />
         <result property="updateTime"            column="update_time"          />
-        <!-- JOIN fields -->
+        <!-- 冗余优先, JOIN 回退 -->
         <result property="responsible"          column="responsible"           />
         <result property="customerName"         column="customer_name"         />
         <result property="contractName"         column="contract_name"         />
@@ -32,7 +32,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                c.cumulative_change_time, c.change_reason,
                c.approval_time, c.approval_result, c.status,
                c.create_time, c.update_time,
-               i.responsible, i.customer_name, i.contract_name
+               COALESCE(NULLIF(c.responsible,''), i.responsible)     as responsible,
+               COALESCE(NULLIF(c.customer_name,''), i.customer_name) as customer_name,
+               COALESCE(NULLIF(c.contract_name,''), i.contract_name) as contract_name
         from crm_invoice_change c
         left join crm_invoice i on c.invoice_id = i.id
     </sql>
@@ -40,10 +42,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectChangeList" parameterType="com.ruoyi.system.domain.CrmInvoiceChange" resultMap="InvoiceChangeResult">
         <include refid="selectChangeVo"/>
         <where>
-            and c.status != '已办结'
-            <if test="customerName != null and customerName != ''"> and i.customer_name like concat('%', #{customerName}, '%')</if>
-            <if test="responsible != null and responsible != ''"> and i.responsible like concat('%', #{responsible}, '%')</if>
-            <if test="status != null and status != ''"> and c.status = #{status}</if>
+            <!-- 变更表自身即权威历史；不再按源单据 need_change 实时过滤 -->
+            <if test="customerName != null and customerName != ''"> and COALESCE(NULLIF(c.customer_name,''), i.customer_name) like concat('%', #{customerName}, '%')</if>
+            <if test="responsible != null and responsible != ''"> and COALESCE(NULLIF(c.responsible,''), i.responsible) like concat('%', #{responsible}, '%')</if>
+            <choose>
+                <when test="status != null and status != ''"> and c.status = #{status}</when>
+                <otherwise> and c.status != '已完结'</otherwise>
+            </choose>
             <if test="params != null and params.responsibleUserIdScope != null">
                 and (
                     i.responsible_user_id in
@@ -66,10 +71,22 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where c.id = #{id}
     </select>
 
-    <select id="selectActiveByInvoiceId" parameterType="Long" resultMap="InvoiceChangeResult">
-        select id, invoice_id, status from crm_invoice_change
-        where invoice_id = #{invoiceId} and status != '已办结'
-        limit 1
+    <select id="selectOpenByInvoiceId" parameterType="Long" resultMap="InvoiceChangeResult">
+        select id, invoice_id, status, changed_time, change_reason
+        from crm_invoice_change
+        where invoice_id = #{invoiceId} and status != '已完结'
+        order by id desc limit 1
+    </select>
+
+    <select id="selectMaxChangeCount" parameterType="Long" resultType="java.lang.Integer">
+        select max(change_count) from crm_invoice_change where invoice_id = #{invoiceId}
+    </select>
+
+    <select id="selectLatestByInvoiceId" parameterType="Long" resultMap="InvoiceChangeResult">
+        select id, invoice_id, change_reason, change_count, status
+        from crm_invoice_change
+        where invoice_id = #{invoiceId}
+        order by change_count desc, id desc limit 1
     </select>
 
     <update id="updateChange" parameterType="com.ruoyi.system.domain.CrmInvoiceChange">
@@ -86,31 +103,55 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where id = #{id}
     </update>
 
-    <insert id="batchInsert" parameterType="java.util.List">
-        insert into crm_invoice_change (invoice_id, change_round, change_amount, change_count, first_invoice_time, `current_time`, status, create_time)
+    <!-- 单条插入(upsert by uk_change)：生成与导入共用 -->
+    <insert id="insertChange" parameterType="com.ruoyi.system.domain.CrmInvoiceChange" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_invoice_change
+          (invoice_id, customer_name, contract_name, responsible,
+           change_round, change_amount, change_count, first_invoice_time, `current_time`,
+           changed_time, cumulative_change_time, change_reason,
+           approval_time, approval_result, status, create_time)
         values
-        <foreach collection="list" item="item" separator=",">
-            (#{item.invoiceId}, #{item.changeRound}, #{item.changeAmount}, #{item.changeCount}, #{item.firstInvoiceTime}, #{item.currentTime}, '待提交', NOW())
-        </foreach>
+          (#{invoiceId}, #{customerName}, #{contractName}, #{responsible},
+           #{changeRound}, #{changeAmount}, #{changeCount}, #{firstInvoiceTime}, #{currentTime},
+           #{changedTime}, #{cumulativeChangeTime}, #{changeReason},
+           #{approvalTime}, #{approvalResult}, #{status}, NOW())
+        on duplicate key update
+           invoice_id = values(invoice_id),
+           contract_name = values(contract_name),
+           responsible = values(responsible),
+           change_amount = values(change_amount),
+           first_invoice_time = values(first_invoice_time),
+           `current_time` = values(`current_time`),
+           changed_time = values(changed_time),
+           cumulative_change_time = values(cumulative_change_time),
+           change_reason = values(change_reason),
+           approval_time = values(approval_time),
+           approval_result = values(approval_result),
+           status = values(status),
+           update_time = NOW()
     </insert>
 
-    <delete id="deleteOrphaned">
+    <delete id="deleteAbandoned" parameterType="Long">
         delete from crm_invoice_change
-        where invoice_id not in (select id from crm_invoice)
+        where invoice_id = #{invoiceId}
+          and status = '待提交'
+          and changed_time is null
+          and (change_reason is null or change_reason = '')
     </delete>
 
-    <!-- 首页变更统计：按状态分组计数（含已办结） -->
+    <!-- 首页变更统计：按状态分组计数 -->
     <select id="selectChangeStatusCount" parameterType="com.ruoyi.system.domain.CrmInvoiceChange" resultType="map">
         select
             case
                 when c.status = '待提交' then '待处理'
-                when c.status = '已提交' then '处理中'
+                when c.status = '待审批' then '处理中'
                 else c.status
             end as status,
             count(*) as cnt
         from crm_invoice_change c
         left join crm_invoice i on c.invoice_id = i.id
         <where>
+            and c.status != '已完结'
             <if test="params != null and params.responsibleUserIdScope != null">
                 and (
                     i.responsible_user_id in
@@ -128,7 +169,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         group by
             case
                 when c.status = '待提交' then '待处理'
-                when c.status = '已提交' then '处理中'
+                when c.status = '待审批' then '处理中'
                 else c.status
             end
     </select>

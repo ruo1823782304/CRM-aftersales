@@ -22,9 +22,6 @@ export const submitProgress = (data: any) =>
 export const submitNote = (data: any) =>
   request.put('/crm/customerServiceAnomaly/note', data);
 
-export const concludeAnomaly = (id: number) =>
-  request.put(`/crm/customerServiceAnomaly/conclude/${id}`);
-
 export const dispatchAnomaly = (id: number, leaderNote: string) =>
   request.put(`/crm/customerServiceAnomaly/dispatch/${id}`, { leaderNote });
 

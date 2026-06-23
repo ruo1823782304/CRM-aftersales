@@ -205,7 +205,7 @@ public class CrmPatchController extends BaseController
             } catch (Exception e) {
                 Map<String, Object> fail = new HashMap<>();
                 fail.put("row", i + 1);
-                fail.put("msg", e.getMessage());
+                fail.put("msg", toFriendlyImportMsg(e));
                 failDetails.add(fail);
             }
         }
@@ -325,7 +325,7 @@ public class CrmPatchController extends BaseController
             if (parsed != null) return parsed;
             parsed = parseStrictDate(s, "yyyy/MM/dd");
             if (parsed != null) return parsed;
-            throw new IllegalArgumentException(fieldName + "日期格式错误：" + s + "，请使用 yyyy-MM-dd 或 yyyy-MM-dd HH:mm:ss");
+            throw new IllegalArgumentException("「" + fieldName + "」日期格式不正确：当前填写“" + s + "”，请使用 yyyy-MM-dd、yyyy/MM/dd 或 yyyy-MM-dd HH:mm:ss，不要混入文字或其他符号");
         }
         return null;
     }
@@ -350,6 +350,40 @@ public class CrmPatchController extends BaseController
             return sdf.parse(value);
         } catch (Exception ignored) {
             return null;
+        }
+    }
+
+    /** 把行解析/入库异常转成对用户友好的中文提示，避免直接抛出数据库报错 */
+    private String toFriendlyImportMsg(Exception e)
+    {
+        if (e instanceof IllegalArgumentException && e.getMessage() != null) {
+            return e.getMessage();
+        }
+        String m = e.getMessage() == null ? "" : e.getMessage();
+        java.util.regex.Matcher tooLong = java.util.regex.Pattern
+                .compile("Data too long for column '([^']+)'").matcher(m);
+        if (tooLong.find()) {
+            return "「" + cnColumn(tooLong.group(1)) + "」内容过长，超出系统长度限制，请缩短后重试";
+        }
+        if (m.contains("Incorrect") && (m.contains("value") || m.contains("date") || m.contains("decimal"))) {
+            return "该行存在格式不正确的字段，请检查日期等是否按要求填写";
+        }
+        return "该行数据有误，请检查内容是否符合模板格式要求";
+    }
+
+    /** crm_patch 列名 → 中文字段名（用于友好提示） */
+    private String cnColumn(String col)
+    {
+        switch (col) {
+            case "service_manager":   return "客服经理";
+            case "customer_name":     return "客户名称";
+            case "product_module":    return "产品模块";
+            case "version":           return "版本";
+            case "patch_version":     return "补丁版本编号";
+            case "ops_patch_version": return "运维补丁版本号";
+            case "receiver":          return "接收人";
+            case "remark":            return "备注";
+            default:                  return col;
         }
     }
 }

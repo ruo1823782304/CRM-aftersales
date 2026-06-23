@@ -260,7 +260,7 @@ export default function UserManagement() {
   const deptMap = useMemo(() => flattenDeptTree(deptTree), [deptTree, flattenDeptTree]);
 
   const roleColorMap: Record<string, string> = {
-    '总监': 'red', '经理': 'blue', '组长': 'green', '下属': 'default', '系统管理员': 'purple',
+    '总监': 'red', '经理': 'blue', '组长': 'green', '员工': 'default', '系统管理员': 'purple',
   };
 
   const columns: ColumnsType<any> = selfMode ? [

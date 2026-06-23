@@ -2,7 +2,6 @@ package com.ruoyi.system.controller;
 
 import java.math.BigDecimal;
 import java.net.URLEncoder;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -71,6 +70,13 @@ public class CrmContractController extends BaseController
                     .map(s -> Long.parseLong(s.trim()))
                     .toArray(Long[]::new);
             list = crmContractService.selectCrmContractByIds(idArr);
+            // 选中行导出同样受数据权限约束：剔除超出当前用户可操作范围的记录
+            java.util.Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+            if (operableUserIds != null) {
+                list = list.stream()
+                        .filter(r -> CrmDataScopeUtils.isOperable(operableUserIds, r.getResponsibleUserId()))
+                        .collect(java.util.stream.Collectors.toList());
+            }
         } else {
             list = crmContractService.selectCrmContractList(crmContract);
         }
@@ -98,15 +104,15 @@ public class CrmContractController extends BaseController
 
         // 表头与导出字段名保持一致（与 @Excel 注解同名）
         String[] headers = {
-            "关注标识", "客户经理", "客户名称", "产品模块", "是否已签署",
+            "关注标识", "客户经理", "客户名称", "产品模块", "是否能正常签署",
             "预计签署时间", "预计维护金额", "实际签署金额", "差异金额",
             "维护开始时间", "维护结束时间",
             "90D 任务是否完成", "60D 任务是否完成", "30D 任务是否完成", "0D 任务是否完成",
-            "目前进度", "合同编号"
+            "目前进度", "合同编号", "签署金额变更方向", "签署金额变更原因"
         };
         int[] colWidths = {
             3000, 3000, 4000, 5000, 3500, 4000, 4000, 4000, 3500,
-            4000, 4000, 5000, 5000, 5000, 5000, 4000, 4000
+            4000, 4000, 5000, 5000, 5000, 5000, 4000, 4000, 4000, 6000
         };
 
         Row headerRow = sheet.createRow(0);
@@ -121,8 +127,10 @@ public class CrmContractController extends BaseController
         XSSFDataValidationHelper dvHelper = new XSSFDataValidationHelper(sheet);
         int maxRows = 1000;
 
-        addDropdown(sheet, dvHelper, new String[]{"已超期", "2周", "4周", "6周", "60天内", "90天内", "大于90天"}, 1, maxRows, 0, 0);
+        addDropdown(sheet, dvHelper, new String[]{"已超期", "不能签署", "2周", "4周", "6周", "60天内", "90天内", "大于90天"}, 1, maxRows, 0, 0);
+        // 是否能正常签署(col 4) 是/否
         addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 4, 4);
+        // 90D/60D/30D/0D 任务(col 11-14) 是/否
         addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 11, 14);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -158,7 +166,7 @@ public class CrmContractController extends BaseController
 
         // 校验表头：系统表头必须存在，否则提示表样不一致
         String[] requiredHeaders = {
-            "关注标识", "客户经理", "客户名称", "产品模块", "是否已签署",
+            "关注标识", "客户经理", "客户名称", "产品模块", "是否能正常签署",
             "预计签署时间", "预计维护金额", "实际签署金额", "差异金额",
             "维护开始时间", "维护结束时间",
             "90D 任务是否完成", "60D 任务是否完成", "30D 任务是否完成", "0D 任务是否完成",
@@ -170,6 +178,11 @@ public class CrmContractController extends BaseController
                 return AjaxResult.error("表样不一致 导入失败");
             }
         }
+
+        // 数据权限门禁：仅允许导入责任人在当前用户可操作范围内的行
+        // （staff=仅本人 / leader=本部门及以下 / admin=不限）
+        java.util.Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        int skipNoPermission = 0;
 
         int successCount = 0;
         List<Map<String, Object>> failDetails = new ArrayList<>();
@@ -188,9 +201,14 @@ public class CrmContractController extends BaseController
                 // focus 由 service 层根据 maintainEnd 自动计算，此处传入供参考（会被覆盖）
                 c.setFocus(getByHeaders(row, hMap, "关注标识"));
                 c.setResponsible(getByHeaders(row, hMap, "客户经理", "负责人"));
+                // 责任人须在当前用户可操作范围内，否则跳过（不允许导入他人/超范围数据）
+                if (operableUserIds != null) {
+                    Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(c.getResponsible());
+                    if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                }
                 c.setCustomerName(customerName);
                 c.setProductMode(getByHeaders(row, hMap, "产品模块", "产品模式"));
-                c.setIsSigned(getByHeaders(row, hMap, "是否已签署"));
+                c.setCanSign(getByHeaders(row, hMap, "是否能正常签署"));
                 c.setSignDate(getDateByHeaders(row, hMap, "预计签署时间", "预估签约时间"));
                 c.setEstimatedAmount(getDecimalByHeaders(row, hMap, "预计维护金额", "预估维护数量"));
                 c.setActualAmount(getDecimalByHeaders(row, hMap, "实际签署金额", "实际签约金额"));
@@ -203,13 +221,15 @@ public class CrmContractController extends BaseController
                 c.setTask0d(getByHeaders(row, hMap,  "0D 任务是否完成"));
                 c.setCurrentStatus(getByHeaders(row, hMap, "目前进度", "目前状态"));
                 c.setContractNo(getByHeaders(row, hMap, "合同编号"));
+                // 签署金额变更方向由 service 自动计算，导入时不取；变更原因可选回填（年底对账用）
+                c.setAmountChangeReason(getByHeaders(row, hMap, "签署金额变更原因"));
 
                 crmContractService.upsertCrmContract(c);
                 successCount++;
             } catch (Exception e) {
                 Map<String, Object> fail = new HashMap<>();
                 fail.put("row", i + 1);
-                fail.put("msg", e.getMessage());
+                fail.put("msg", toFriendlyImportMsg(e));
                 failDetails.add(fail);
             }
         }
@@ -219,6 +239,10 @@ public class CrmContractController extends BaseController
         resultData.put("successCount", successCount);
         resultData.put("failCount", failDetails.size());
         resultData.put("failDetails", failDetails);
+        resultData.put("skipCount", skipNoPermission);
+        if (skipNoPermission > 0) {
+            resultData.put("skipSummary", "责任人非本人/超出可操作范围 " + skipNoPermission + " 条");
+        }
         return AjaxResult.success("导入完成", resultData);
     }
 
@@ -255,6 +279,15 @@ public class CrmContractController extends BaseController
     public AjaxResult remove(@PathVariable Long[] ids)
     {
         if (!CrmRoleLevelUtils.canDelete()) { return AjaxResult.error("无操作权限"); }
+        // 数据权限：非超管只能删除自身可操作范围内（本人/本部门及以下）的记录
+        java.util.Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        if (operableUserIds != null) {
+            for (CrmContract t : crmContractService.selectCrmContractByIds(ids)) {
+                if (!CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
+                    return AjaxResult.error("无权删除他人数据");
+                }
+            }
+        }
         return toAjax(crmContractService.deleteCrmContractByIds(ids));
     }
 
@@ -307,7 +340,7 @@ public class CrmContractController extends BaseController
         for (String h : headers) {
             Integer col = hMap.get(h);
             if (col != null) {
-                java.util.Date d = getCellDate(row, col);
+                java.util.Date d = getCellDate(row, col, h);
                 if (d != null) return d;
             }
         }
@@ -319,7 +352,7 @@ public class CrmContractController extends BaseController
         for (String h : headers) {
             Integer col = hMap.get(h);
             if (col != null) {
-                BigDecimal d = getCellDecimal(row, col);
+                BigDecimal d = getCellDecimal(row, col, h);
                 if (d != null) return d;
             }
         }
@@ -338,34 +371,49 @@ public class CrmContractController extends BaseController
         }
     }
 
-    private java.util.Date getCellDate(Row row, int col)
+    /** 解析日期单元格（统一委托 CrmImportUtils，避免与公共逻辑跑偏；空白/BLANK 视为未填写返回 null） */
+    private java.util.Date getCellDate(Row row, int col, String fieldName)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getDateCellValue();
-        }
-        if (cell.getCellType() == CellType.STRING) {
-            String s = cell.getStringCellValue().trim();
-            try { return new SimpleDateFormat("yyyy-MM-dd").parse(s); } catch (Exception ignored) {}
-            try { return new SimpleDateFormat("yyyy/MM/dd").parse(s); } catch (Exception ignored) {}
-        }
-        return null;
+        return CrmImportUtils.cellDate(row.getCell(col), fieldName);
     }
 
-    private BigDecimal getCellDecimal(Row row, int col)
+    /** 解析金额单元格（统一委托 CrmImportUtils，避免与公共逻辑跑偏；空白/BLANK 视为未填写返回 null） */
+    private BigDecimal getCellDecimal(Row row, int col, String fieldName)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        if (cell.getCellType() == CellType.NUMERIC) {
-            return BigDecimal.valueOf(cell.getNumericCellValue());
+        return CrmImportUtils.cellDecimal(row.getCell(col), fieldName);
+    }
+
+    /** 把行解析/入库异常转成对用户友好的中文提示，避免直接抛出数据库报错 */
+    private String toFriendlyImportMsg(Exception e)
+    {
+        if (e instanceof IllegalArgumentException && e.getMessage() != null) {
+            return e.getMessage();
         }
-        if (cell.getCellType() == CellType.STRING) {
-            String s = cell.getStringCellValue().trim().replace(",", "");
-            if (!s.isEmpty()) {
-                try { return new BigDecimal(s); } catch (Exception ignored) {}
-            }
+        String m = e.getMessage() == null ? "" : e.getMessage();
+        java.util.regex.Matcher tooLong = java.util.regex.Pattern
+                .compile("Data too long for column '([^']+)'").matcher(m);
+        if (tooLong.find()) {
+            return "「" + cnColumn(tooLong.group(1)) + "」内容过长，超出系统长度限制，请缩短后重试";
         }
-        return null;
+        if (m.contains("Incorrect") && (m.contains("value") || m.contains("date") || m.contains("decimal"))) {
+            return "该行存在格式不正确的字段，请检查日期、金额等是否按要求填写";
+        }
+        return "该行数据有误，请检查内容是否符合模板格式要求";
+    }
+
+    /** crm_contract 列名 → 中文字段名（用于友好提示） */
+    private String cnColumn(String col)
+    {
+        switch (col) {
+            case "customer_name":  return "客户名称";
+            case "product_mode":   return "产品模块";
+            case "contract_no":    return "合同编号";
+            case "responsible":    return "客户经理";
+            case "current_status": return "目前进度";
+            case "focus":          return "关注标识";
+            case "can_sign":       return "是否能正常签署";
+            case "amount_change_reason": return "签署金额变更原因";
+            default:               return col;
+        }
     }
 }

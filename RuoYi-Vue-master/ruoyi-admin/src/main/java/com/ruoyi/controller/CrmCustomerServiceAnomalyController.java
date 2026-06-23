@@ -54,13 +54,6 @@ public class CrmCustomerServiceAnomalyController extends BaseController
         return toAjax(anomalyService.submitNote(anomaly));
     }
 
-    @PreAuthorize("@ss.hasPermi('system:customerServiceAnomaly:conclude')")
-    @PutMapping("/conclude/{id}")
-    public AjaxResult conclude(@PathVariable Long id)
-    {
-        return toAjax(anomalyService.conclude(id));
-    }
-
     @PreAuthorize("@ss.hasPermi('system:customerServiceAnomaly:note')")
     @PutMapping("/dispatch/{id}")
     public AjaxResult dispatch(@PathVariable Long id, @RequestBody CrmCustomerServiceAnomaly anomaly)

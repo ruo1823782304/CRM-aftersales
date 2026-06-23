@@ -1,8 +1,6 @@
 import React from 'react';
 import { Typography } from 'antd';
-import CompletedStatsCard from './components/CompletedStatsCard';
 import ModuleStatsCard from './components/ModuleStatsCard';
-import ChangeStatsCard from './components/ChangeStatsCard';
 import './styles/dashboard.css';
 
 const { Title } = Typography;
@@ -16,14 +14,8 @@ const Dashboard: React.FC = () => {
         </Title>
       </div>
 
-      {/* Card 1: 模块异常统计 */}
+      {/* Card 1: 模块统计（已完成已内联进各面板顶部） */}
       <ModuleStatsCard />
-
-      {/* Card 2: 已完成统计 */}
-      <CompletedStatsCard />
-
-      {/* Card 3: 变更统计 */}
-      <ChangeStatsCard />
     </div>
   );
 };

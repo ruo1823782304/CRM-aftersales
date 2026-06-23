@@ -1,20 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import { Row, Col, Table, Spin, Empty, Tag } from 'antd';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
-} from 'recharts';
-import AnomalyCharts from './AnomalyCharts';
-import AnomalyDetailSection from './AnomalyDetailSection';
-import { getPaymentStats } from '../../../api/dashboard';
+import { Empty, Spin, Table } from 'antd';
+import { useNavigate } from 'react-router-dom';
+import CompletedSectionTable from './CompletedSectionTable';
+import ChangeForecastTable from './ChangeForecastTable';
+import AnomalyStatsTable from './AnomalyStatsTable';
+import SectionHeader from './SectionHeader';
+import { exportTableToCsv } from '../utils/exportTable';
+import { getPaymentStats, getCompletedStats } from '../../../api/dashboard';
 
 const PaymentPanel: React.FC = () => {
+  const navigate = useNavigate();
   const [data, setData] = useState<any>(null);
+  const [completed, setCompleted] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
-    getPaymentStats()
-      .then((res: any) => setData(res.data))
+    Promise.all([getPaymentStats(), getCompletedStats()])
+      .then(([statsRes, completedRes]: any[]) => {
+        setData(statsRes.data);
+        setCompleted(completedRes.data);
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
@@ -22,110 +28,80 @@ const PaymentPanel: React.FC = () => {
   if (loading) return <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>;
   if (!data) return <Empty />;
 
-  const { monthlyStats = [], yearSummary = {}, anomalyStats = [], anomalyDetails = [], anomalyTrend = [] } = data;
-
-  const paidAmt = Number(yearSummary.paidAmount) || 0;
-  const unpaidAmt = Number(yearSummary.unpaidAmount) || 0;
-  const anomalyCount = anomalyStats.reduce((s: number, r: any) => s + (Number(r.count) || 0), 0);
-    const anomalyDetailColumns = [
-    { title: '\u8d1f\u8d23\u4eba', dataIndex: 'responsible', width: 80 },
-    { title: '\u5ba2\u6237\u540d\u79f0', dataIndex: 'customerName', width: 180, ellipsis: true },
-    { title: '\u56de\u6b3e\u7b14\u6b21', dataIndex: 'paymentRound', width: 150, ellipsis: true },
-    { title: '\u91d1\u989d', dataIndex: 'amount', width: 100, align: 'right' as const,
-      render: (v: number) => Number(v)?.toLocaleString() },
-    { title: '\u5f02\u5e38\u7c7b\u522b', dataIndex: 'anomalyCategory', width: 80 },
-    { title: '\u60c5\u51b5', dataIndex: 'situation', ellipsis: true },
-  ];
-
-  const monthMap: Record<string, { month: string; estimated: number; actual: number }> = {};
-  monthlyStats.forEach((r: any) => {
-    if (!monthMap[r.month]) monthMap[r.month] = { month: r.month, estimated: 0, actual: 0 };
-    monthMap[r.month].estimated += Number(r.estimated) || 0;
-    monthMap[r.month].actual += Number(r.actual) || 0;
-  });
-  const chartData = Object.values(monthMap).sort((a, b) => a.month.localeCompare(b.month));
+  const { forecast = [], pendingChanges = [] } = data;
 
   return (
     <div>
-      <Row gutter={16} style={{ marginBottom: 16 }}>
-        <Col span={6}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#0071e3' }}>
-              {(paidAmt + unpaidAmt).toLocaleString()}
-            </div>
-            <div className="stat-label">全年任务金额</div>
-          </div>
-        </Col>
-        <Col span={6}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#52C41A' }}>
-              {paidAmt.toLocaleString()}
-            </div>
-            <div className="stat-label">已回款金额</div>
-          </div>
-        </Col>
-        <Col span={6}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#FAAD14' }}>
-              {unpaidAmt.toLocaleString()}
-            </div>
-            <div className="stat-label">待回款金额</div>
-          </div>
-        </Col>
-        <Col span={6}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#FF4D4F' }}>
-              {anomalyCount}
-            </div>
-            <div className="stat-label">异常数量</div>
-          </div>
-        </Col>
-      </Row>
+      {/* ① 已完成回款 */}
+      <CompletedSectionTable
+        section={completed?.huikuan}
+        title="已完成回款"
+        order={['标准维护', '制度升级', '非专职商务', '项目尾款']}
+      />
 
-      <Row gutter={16} style={{ marginBottom: 16 }}>
-        <Col span={12}>
-          <div className="chart-container">
-            <div className="chart-title">月度预计 vs 已回款金额</div>
-            <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="month" fontSize={11} />
-                <YAxis fontSize={11} />
-                <Tooltip formatter={(v: number) => v?.toLocaleString()} />
-                <Legend />
-                <Bar dataKey="estimated" name="预计金额" fill="#86868b" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="actual" name="已回款" fill="#52C41A" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Col>
-        <Col span={12}>
-          <div className="chart-container">
-            <div className="chart-title">近6周异常统计</div>
-            {anomalyStats.length > 0 ? (
-              <Table
-                dataSource={anomalyStats.map((r: any, i: number) => ({ ...r, key: i }))}
-                columns={[
-                  { title: '异常类别', dataIndex: 'category', width: 100,
-                    render: (v: string) => <Tag color={v === '一类' ? 'red' : 'orange'}>{v}</Tag> },
-                  { title: '数量', dataIndex: 'count', width: 70, align: 'right' as const },
-                  { title: '涉及金额', dataIndex: 'totalAmount', width: 120, align: 'right' as const,
-                    render: (v: number) => Number(v)?.toLocaleString() },
-                ]}
-                pagination={false}
-                size="small"
-                className="anomaly-detail-table"
-              />
-            ) : <Empty description="近6周无异常" />}
-          </div>
-        </Col>
-      </Row>
+      {/* ② 预测回款 */}
+      <div className="chart-container" style={{ marginBottom: 16 }}>
+        <SectionHeader
+          title="预测"
+          onExport={() => exportTableToCsv('预测回款', [
+            { title: '关注标识', get: (r: any) => r.focus },
+            { title: '回款金额', get: (r: any) => r.amount },
+            { title: '回款笔次', get: (r: any) => r.roundCount },
+          ], forecast)}
+        />
+        <ChangeForecastTable forecast={forecast} amountLabel="回款金额" countLabel="回款笔次" listPath="/payment/list" />
+      </div>
 
-      {anomalyDetails.length > 0 && (
-        <AnomalyDetailSection details={anomalyDetails} columns={anomalyDetailColumns} scroll={{ x: 700 }} />
-      )}
+      {/* ③ 变更待审批 */}
+      <div className="chart-container" style={{ marginBottom: 16 }}>
+        <SectionHeader
+          title="变更待审批"
+          onExport={() => exportTableToCsv('回款变更待审批', [
+            { title: '客服专员', get: (r: any) => r.responsible },
+            { title: '申请时间', get: (r: any) => r.applyTime },
+            { title: '客户名称', get: (r: any) => r.customerName },
+            { title: '回款笔次', get: (r: any) => r.changeRound },
+            { title: '变更次数', get: (r: any) => r.changeCount },
+            { title: '累计变更时间', get: (r: any) => r.cumulativeChangeTime },
+            { title: '变更前时间', get: (r: any) => r.beforeTime },
+            { title: '变更后时间', get: (r: any) => r.afterTime },
+          ], pendingChanges)}
+        />
+        <Table
+          rowKey="id"
+          dataSource={pendingChanges}
+          columns={[
+            { title: '客服专员', dataIndex: 'responsible', width: 100 },
+            { title: '申请时间', dataIndex: 'applyTime', width: 110 },
+            { title: '客户名称', dataIndex: 'customerName', width: 220 },
+            {
+              title: '回款笔次',
+              dataIndex: 'changeRound',
+              width: 160,
+              render: (value: string, row: any) => (
+                <span
+                  style={{ cursor: 'pointer', color: '#0071e3' }}
+                  onClick={() => navigate('/payment/change')}
+                  title="点击跳转到回款变更页"
+                >
+                  {value || '-'}
+                </span>
+              ),
+            },
+            { title: '变更次数', dataIndex: 'changeCount', width: 90, align: 'right' as const },
+            { title: '累计变更时间', dataIndex: 'cumulativeChangeTime', width: 120 },
+            { title: '变更前时间', dataIndex: 'beforeTime', width: 110 },
+            { title: '变更后时间', dataIndex: 'afterTime', width: 110 },
+          ]}
+          pagination={false}
+          size="small"
+          className="anomaly-detail-table"
+          scroll={{ x: 1040 }}
+        />
+      </div>
 
-      <AnomalyCharts trendData={anomalyTrend} />
+      {/* ④ 异常统计 */}
+      <AnomalyStatsTable module="payment" />
     </div>
   );
 };

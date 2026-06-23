@@ -7,6 +7,7 @@ import {
   listCustomerServices, updateCustomerService, addCustomerService,
   exportCustomerServices, downloadServiceTemplate, importCustomerServices, deleteCustomerServices,
 } from '../../api/customerService';
+import { usePermission } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -51,6 +52,7 @@ const initialFilters: ServiceFilterState = {
 
 export default function ServiceList() {
   const { modal, message } = App.useApp();
+  const { canDelete } = usePermission();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<ServiceRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -179,13 +181,6 @@ export default function ServiceList() {
     setModalOpen(true);
   };
 
-  const openEditModal = (record: ServiceRecord) => {
-    setModalMode('edit');
-    setCurrentRecord(record);
-    modalForm.setFieldsValue({ ...record });
-    setModalOpen(true);
-  };
-
   const closeModal = () => { setModalOpen(false); setCurrentRecord(null); modalForm.resetFields(); };
 
   const handleSave = async () => {
@@ -237,14 +232,7 @@ export default function ServiceList() {
     col('serviceReportFreq', '服务报告(年)', { align: 'center' }),
     col('serviceReportDoneCount', '服务报告已完成次数', { align: 'center', render: (_: any, r: any) => renderCompletionCountTag(r.serviceReportFreq, r.serviceReportDoneCount) }),
     col('remark', '备注', { ellipsis: true }),
-    {
-      title: '操作', width: 80, fixed: 'right',
-      render: (_: any, record: ServiceRecord) => (
-        <div className="semi-contract-row-actions">
-          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openEditModal(record)}>修改</SemiButton>
-        </div>
-      ),
-    },
+    // 客户服务数据由导入的频率 + 已完成情况自动生成，不提供行内「修改」，故无操作列
   ];
   const {
     freezeOptions,
@@ -306,7 +294,7 @@ export default function ServiceList() {
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>数据导入</SemiButton>
-              <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>
+              {canDelete && <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>}
             </>
           }
           freeze={

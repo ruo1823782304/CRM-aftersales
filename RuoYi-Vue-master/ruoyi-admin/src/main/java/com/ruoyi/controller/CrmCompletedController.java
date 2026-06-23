@@ -75,6 +75,20 @@ public class CrmCompletedController extends BaseController
         return success(result);
     }
 
+    /** 导入历史年份已完成数据：用于同期统计，不覆盖当前快照 */
+    @PreAuthorize("@ss.hasPermi('system:completed:import')")
+    @PostMapping("/importHistory")
+    public AjaxResult importHistory(@RequestParam("file") MultipartFile file,
+                                    @RequestParam("year") Integer year)
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        Long userId = loginUser.getUserId();
+        String userName = loginUser.getUser().getNickName();
+        Long deptId = loginUser.getDeptId();
+        Map<String, Object> result = completedService.importHistoryData(file, year, userId, userName, deptId);
+        return success(result);
+    }
+
     /** 获取上传记录列表 */
     @PreAuthorize("@ss.hasPermi('system:completed:list')")
     @GetMapping("/uploads")

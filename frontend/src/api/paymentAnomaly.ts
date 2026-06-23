@@ -25,9 +25,6 @@ export const submitPaymentProgress = (data: {
 export const submitPaymentNote = (data: { id: number; leaderNote: string }) =>
   request.put('/crm/paymentAnomaly/note', data);
 
-export const concludePaymentAnomaly = (id: number) =>
-  request.put(`/crm/paymentAnomaly/conclude/${id}`);
-
 export const dispatchPaymentAnomaly = (id: number, leaderNote: string) =>
   request.put(`/crm/paymentAnomaly/dispatch/${id}`, { leaderNote });
 

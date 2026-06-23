@@ -1,6 +1,8 @@
 package com.ruoyi.system.domain;
 
+import java.util.Date;
 import java.util.List;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.ruoyi.common.core.domain.BaseEntity;
 
 /**
@@ -24,6 +26,10 @@ public class CrmPatchTask extends BaseEntity
     /** 运维补丁版本号 */
     private String opsPatchVersion;
 
+    /** 建议更新时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private Date suggestUpdateTime;
+
     /** 状态(已下发/已完成) */
     private String status;
 
@@ -36,6 +42,7 @@ public class CrmPatchTask extends BaseEntity
     // ---- 非持久化：任务明细数量统计 ----
     private Integer totalCount;
     private Integer confirmedCount;
+    private Integer year;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -51,6 +58,9 @@ public class CrmPatchTask extends BaseEntity
 
     public String getOpsPatchVersion() { return opsPatchVersion; }
     public void setOpsPatchVersion(String opsPatchVersion) { this.opsPatchVersion = opsPatchVersion; }
+
+    public Date getSuggestUpdateTime() { return suggestUpdateTime; }
+    public void setSuggestUpdateTime(Date suggestUpdateTime) { this.suggestUpdateTime = suggestUpdateTime; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
@@ -68,4 +78,7 @@ public class CrmPatchTask extends BaseEntity
 
     public Integer getConfirmedCount() { return confirmedCount; }
     public void setConfirmedCount(Integer confirmedCount) { this.confirmedCount = confirmedCount; }
+
+    public Integer getYear() { return year; }
+    public void setYear(Integer year) { this.year = year; }
 }

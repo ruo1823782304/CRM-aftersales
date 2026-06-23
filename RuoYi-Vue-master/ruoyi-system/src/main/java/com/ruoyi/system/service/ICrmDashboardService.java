@@ -37,8 +37,17 @@ public interface ICrmDashboardService
     /** 客户服务统计 */
     Map<String, Object> getServiceStats(int year);
 
+    /** 结项转售后统计 */
+    Map<String, Object> getHandoverStats(int year);
+
+    /** 摸家底统计 */
+    Map<String, Object> getMojiadiStats();
+
     /** 异常趋势数据 */
     List<Map<String, Object>> getAnomalyTrend(String module, int months);
+
+    /** 异常统计卡片：按 等级×具体分类 分组 */
+    Map<String, Object> getAnomalyStats(String module);
 
     /** 开票变更统计（Card 3） */
     Map<String, Object> getInvoiceChangeStats();

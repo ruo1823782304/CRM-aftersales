@@ -7,6 +7,8 @@ const MODULES = [
   { key: 'issue', label: '售后问题' },
   { key: 'patch', label: '补丁推送' },
   { key: 'service', label: '客户服务' },
+  { key: 'handover', label: '结项转售后' },
+  { key: 'mojiadi', label: '摸家底' },
 ] as const;
 
 export type ModuleKey = typeof MODULES[number]['key'];

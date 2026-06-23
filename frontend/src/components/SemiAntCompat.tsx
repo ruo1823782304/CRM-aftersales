@@ -374,6 +374,8 @@ export const TreeSelect = Object.assign(
     treeCheckable,
     treeData,
     treeDefaultExpandAll,
+    showCheckedStrategy,
+    leafOnly,
     ...rest
   }, ref) => (
     <SemiTreeSelect
@@ -381,6 +383,8 @@ export const TreeSelect = Object.assign(
       showClear={allowClear || rest.showClear}
       multiple={treeCheckable || rest.multiple}
       defaultExpandAll={treeDefaultExpandAll || rest.defaultExpandAll}
+      // Ant 的 showCheckedStrategy=SHOW_CHILD 对应 Semi 的 leafOnly：勾选父节点时只返回叶子节点
+      leafOnly={leafOnly ?? showCheckedStrategy === 'SHOW_CHILD'}
       treeData={normalizeTreeData(treeData || [])}
       {...rest}
     />

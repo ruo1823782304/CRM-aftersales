@@ -34,6 +34,9 @@ import com.ruoyi.system.service.ICrmPaymentService;
 import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
+import java.time.Year;
+import java.util.Set;
 
 /**
  * 回款管理Controller
@@ -72,6 +75,13 @@ public class CrmPaymentController extends BaseController
                     .map(s -> Long.parseLong(s.trim()))
                     .toArray(Long[]::new);
             list = crmPaymentService.selectCrmPaymentByIds(idArr);
+            // 选中行导出同样受数据权限约束：剔除超出当前用户可操作范围的记录
+            Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+            if (operableUserIds != null) {
+                list = list.stream()
+                        .filter(r -> CrmDataScopeUtils.isOperable(operableUserIds, r.getResponsibleUserId()))
+                        .collect(java.util.stream.Collectors.toList());
+            }
         } else {
             list = crmPaymentService.selectCrmPaymentList(crmPayment);
         }
@@ -127,7 +137,7 @@ public class CrmPaymentController extends BaseController
         // 是否需要变更 (col 1)
         addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 1, 1);
         // 关注标识 (col 6)
-        addDropdown(sheet, dvHelper, new String[]{"未激活", "已超期", "2周", "4周", "6周", "6周以上", "已完成"}, 1, maxRows, 6, 6);
+        addDropdown(sheet, dvHelper, new String[]{"未激活", "已超期", "2周", "4周", "6周", "已完成"}, 1, maxRows, 6, 6);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
@@ -156,21 +166,21 @@ public class CrmPaymentController extends BaseController
             if (h != null && !h.isEmpty()) hMap.put(h, i);
         }
 
-        // 校验表头
-        String[] requiredHeaders = {
-            "款项类型", "是否需要变更", "预计变更时间", "变更原因", "本次变更次数",
-            "累积变更时间", "关注标识", "应回款时间", "客户名称", "合同编号",
-            "合同名称", "第一次应回款时间", "合同金额", "回款笔次", "支付条件",
-            "应付金额", "回款责任人"
-        };
-        for (String rh : requiredHeaders) {
-            if (!hMap.containsKey(rh)) {
-                wb.close();
-                return AjaxResult.error("表样不一致 导入失败");
-            }
+        // G-1 列对齐导入：放宽"表头必须完全匹配"，改为按列名交集映射；仅保留最低限度校验（客户名称列必须存在）
+        if (!hMap.containsKey("客户名称")) {
+            wb.close();
+            return AjaxResult.error("源数据缺少「客户名称」列，无法导入");
         }
 
+        // G-2 行筛选准备：当年（自动跟随当前年份）+ 当前登录用户可操作的 user_id 集合
+        // （staff=仅本人 / leader=本部门及以下 / admin=不限），按导入者自身数据范围做归属门禁
+        int currentYear = Year.now().getValue();
+        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+
         int successCount = 0;
+        int skipNotCurrentYear = 0;   // 非当年
+        int skipNoPermission = 0;     // 责任人超出当前用户可操作范围（非本人/非下属）
+        int skipUserNotFound = 0;     // 责任人查无此人（无法确认归属）
         List<Map<String, Object>> failDetails = new ArrayList<>();
 
         for (int i = 1; i <= sheet.getLastRowNum(); i++) {
@@ -184,13 +194,18 @@ public class CrmPaymentController extends BaseController
                 CrmPayment p = new CrmPayment();
                 p.setCustomerName(customerName);
                 p.setPaymentType(getByHeaders(row, hMap, "款项类型"));
-                p.setNeedChange(getByHeaders(row, hMap, "是否需要变更"));
+                // G-5 bug2：「是否需要变更」空白保持空白，不被 DB 默认值兜底成「否」
+                String needChangeVal = getByHeaders(row, hMap, "是否需要变更");
+                p.setNeedChange(needChangeVal == null ? "" : needChangeVal);
                 p.setExpectedChangeTime(getDateByHeaders(row, hMap, "预计变更时间"));
                 p.setChangeReason(getByHeaders(row, hMap, "变更原因"));
                 p.setChangeCount(getIntByHeaders(row, hMap, "本次变更次数"));
                 p.setCumulativeChangeTime(getByHeaders(row, hMap, "累积变更时间"));
+                // focus 由 service 计算/兜底，此处传入源数据供 service 判断已完成粘性
                 p.setFocus(getByHeaders(row, hMap, "关注标识"));
                 p.setPaymentDueDate(getDateByHeaders(row, hMap, "应回款时间"));
+                // G-4：实回款时间（隐藏字段）
+                p.setActualPaymentTime(getDateByHeaders(row, hMap, "实回款时间"));
                 p.setContractNo(getByHeaders(row, hMap, "合同编号"));
                 p.setContractName(getByHeaders(row, hMap, "合同名称"));
                 p.setFirstPaymentTime(getDateByHeaders(row, hMap, "第一次应回款时间"));
@@ -200,21 +215,37 @@ public class CrmPaymentController extends BaseController
                 p.setAmount(getDecimalByHeaders(row, hMap, "应付金额"));
                 p.setResponsible(getByHeaders(row, hMap, "回款责任人", "负责人"));
 
+                // G-2 条件1：当年（有实回款时间只看它=当年；否则看应回款时间=当年）
+                java.util.Date yardstick = p.getActualPaymentTime() != null
+                        ? p.getActualPaymentTime() : p.getPaymentDueDate();
+                if (!isSameYear(yardstick, currentYear)) { skipNotCurrentYear++; continue; }
+
+                // G-2 条件2：责任人须在当前用户可操作范围内（查不到用户 → 无法确认归属 → 跳过）
+                Long respUserId = CrmResponsibleUserUtils.resolveUserIdByNickName(p.getResponsible());
+                if (respUserId == null) { skipUserNotFound++; continue; }
+                if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                p.setResponsibleUserId(respUserId);  // 复用解析结果，避免 service 再查
+
                 crmPaymentService.upsertCrmPayment(p);
                 successCount++;
             } catch (Exception e) {
                 Map<String, Object> fail = new HashMap<>();
                 fail.put("row", i + 1);
-                fail.put("msg", e.getMessage());
+                fail.put("msg", CrmImportUtils.toFriendlyImportMsg(e));
                 failDetails.add(fail);
             }
         }
         wb.close();
 
+        int skipCount = skipNotCurrentYear + skipNoPermission + skipUserNotFound;
         Map<String, Object> resultData = new HashMap<>();
         resultData.put("successCount", successCount);
         resultData.put("failCount", failDetails.size());
         resultData.put("failDetails", failDetails);
+        resultData.put("skipCount", skipCount);
+        if (skipCount > 0) {
+            resultData.put("skipSummary", buildSkipSummary(skipNotCurrentYear, skipNoPermission, skipUserNotFound));
+        }
         return AjaxResult.success("导入完成", resultData);
     }
 
@@ -251,6 +282,15 @@ public class CrmPaymentController extends BaseController
     public AjaxResult remove(@PathVariable Long[] ids)
     {
         if (!CrmRoleLevelUtils.canDelete()) { return AjaxResult.error("无操作权限"); }
+        // 数据权限：非超管只能删除自身可操作范围内（本人/本部门及以下）的记录
+        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        if (operableUserIds != null) {
+            for (CrmPayment t : crmPaymentService.selectCrmPaymentByIds(ids)) {
+                if (!CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
+                    return AjaxResult.error("无权删除他人数据");
+                }
+            }
+        }
         return toAjax(crmPaymentService.deleteCrmPaymentByIds(ids));
     }
 
@@ -268,6 +308,33 @@ public class CrmPaymentController extends BaseController
         if (crmPayment.getFocus() == null || crmPayment.getFocus().trim().isEmpty()) {
             crmPayment.getParams().put("hideInactiveCompleted", true);
         }
+    }
+
+    // ===================== 导入辅助方法 =====================
+
+    /** 判断日期是否属于指定年份；date 为 null 返回 false */
+    private boolean isSameYear(java.util.Date date, int year)
+    {
+        if (date == null) return false;
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTime(date);
+        return c.get(java.util.Calendar.YEAR) == year;
+    }
+
+    /** 拼接跳过原因汇总文案（供前端导入结果弹窗展示） */
+    private String buildSkipSummary(int notCurrentYear, int noPermission, int userNotFound)
+    {
+        StringBuilder sb = new StringBuilder();
+        if (notCurrentYear > 0) sb.append("非当年 ").append(notCurrentYear).append(" 条");
+        if (noPermission > 0) {
+            if (sb.length() > 0) sb.append(" / ");
+            sb.append("责任人非本人/超出可操作范围 ").append(noPermission).append(" 条");
+        }
+        if (userNotFound > 0) {
+            if (sb.length() > 0) sb.append(" / ");
+            sb.append("责任人查无此人 ").append(userNotFound).append(" 条");
+        }
+        return sb.toString();
     }
 
     // ===================== Excel 辅助方法 =====================
@@ -302,7 +369,7 @@ public class CrmPaymentController extends BaseController
         for (String h : headers) {
             Integer col = hMap.get(h);
             if (col != null) {
-                java.util.Date d = getCellDate(row, col);
+                java.util.Date d = getCellDate(row, col, h);
                 if (d != null) return d;
             }
         }
@@ -314,7 +381,7 @@ public class CrmPaymentController extends BaseController
         for (String h : headers) {
             Integer col = hMap.get(h);
             if (col != null) {
-                BigDecimal d = getCellDecimal(row, col);
+                BigDecimal d = getCellDecimal(row, col, h);
                 if (d != null) return d;
             }
         }
@@ -358,34 +425,13 @@ public class CrmPaymentController extends BaseController
         }
     }
 
-    private java.util.Date getCellDate(Row row, int col)
+    private java.util.Date getCellDate(Row row, int col, String fieldName)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getDateCellValue();
-        }
-        if (cell.getCellType() == CellType.STRING) {
-            String s = cell.getStringCellValue().trim();
-            try { return new SimpleDateFormat("yyyy-MM-dd").parse(s); } catch (Exception ignored) {}
-            try { return new SimpleDateFormat("yyyy/MM/dd").parse(s); } catch (Exception ignored) {}
-        }
-        return null;
+        return CrmImportUtils.cellDate(row.getCell(col), fieldName);
     }
 
-    private BigDecimal getCellDecimal(Row row, int col)
+    private BigDecimal getCellDecimal(Row row, int col, String fieldName)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        if (cell.getCellType() == CellType.NUMERIC) {
-            return BigDecimal.valueOf(cell.getNumericCellValue());
-        }
-        if (cell.getCellType() == CellType.STRING) {
-            String s = cell.getStringCellValue().trim().replace(",", "");
-            if (!s.isEmpty()) {
-                try { return new BigDecimal(s); } catch (Exception ignored) {}
-            }
-        }
-        return null;
+        return CrmImportUtils.cellDecimal(row.getCell(col), fieldName);
     }
 }

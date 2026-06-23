@@ -12,7 +12,7 @@ interface DataScopeSelectProps {
 /**
  * 数据范围选择器
  * 根据当前用户的角色级别显示可选数据范围（全部/部门/仅本人）。
- * 下属角色仅显示"仅本人"且禁用。
+ * 员工角色仅显示"仅本人"且禁用。
  */
 export default function DataScopeSelect({ value, onChange, style, variant = 'default' }: DataScopeSelectProps) {
   const { scopeOptions, defaultScope, roleLevel } = usePermission();

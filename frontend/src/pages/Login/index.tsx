@@ -1,20 +1,74 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Form, Input, Button, Card, Typography, message } from 'antd';
-import { UserOutlined, LockOutlined } from '@ant-design/icons';
+import { Button, Checkbox, Form, Input, message } from 'antd';
+import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { login } from '../../api/auth';
+import './login.css';
 
-const { Title, Text } = Typography;
+type LoginFormValues = {
+  username: string;
+  password: string;
+  remember?: boolean;
+};
+
+const ButterflyMark: React.FC = () => (
+  <svg className="login-butterfly" viewBox="0 0 96 72" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="login-butterfly-wing" x1="8" y1="8" x2="88" y2="64" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#33d7ff" />
+        <stop offset="0.52" stopColor="#0878ff" />
+        <stop offset="1" stopColor="#0057d9" />
+      </linearGradient>
+      <linearGradient id="login-butterfly-body" x1="48" y1="15" x2="48" y2="60" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#0a8dff" />
+        <stop offset="1" stopColor="#004fc4" />
+      </linearGradient>
+    </defs>
+    <path
+      d="M44.5 32.5C35.5 9.5 13.5 5.5 8.7 20.5C4 35.3 19.4 48.6 42.1 39.4C43.4 37.6 44.1 35.2 44.5 32.5Z"
+      fill="url(#login-butterfly-wing)"
+    />
+    <path
+      d="M42.6 41.3C25.4 39.9 14.2 48.2 18.6 58.5C23.7 70.4 41.1 62 46 45.2C45.4 43.4 44.2 42.2 42.6 41.3Z"
+      fill="url(#login-butterfly-wing)"
+      opacity="0.82"
+    />
+    <path
+      d="M51.5 32.5C60.5 9.5 82.5 5.5 87.3 20.5C92 35.3 76.6 48.6 53.9 39.4C52.6 37.6 51.9 35.2 51.5 32.5Z"
+      fill="url(#login-butterfly-wing)"
+    />
+    <path
+      d="M53.4 41.3C70.6 39.9 81.8 48.2 77.4 58.5C72.3 70.4 54.9 62 50 45.2C50.6 43.4 51.8 42.2 53.4 41.3Z"
+      fill="url(#login-butterfly-wing)"
+      opacity="0.82"
+    />
+    <path
+      d="M48 18.5C51.1 23.2 52.4 29.9 51.5 38.7C50.8 45.8 49.8 52.1 48 58.5C46.2 52.1 45.2 45.8 44.5 38.7C43.6 29.9 44.9 23.2 48 18.5Z"
+      fill="url(#login-butterfly-body)"
+    />
+    <path
+      d="M38 15.5C42 16 45.1 18 48 22.2C50.9 18 54 16 58 15.5"
+      fill="none"
+      stroke="#006dff"
+      strokeLinecap="round"
+      strokeWidth="3"
+    />
+    <path d="M25 20.5C31.6 22 36.2 25.8 39.8 31.8" fill="none" stroke="#ffffff" strokeLinecap="round" strokeWidth="3" opacity="0.46" />
+    <path d="M71 20.5C64.4 22 59.8 25.8 56.2 31.8" fill="none" stroke="#ffffff" strokeLinecap="round" strokeWidth="3" opacity="0.46" />
+  </svg>
+);
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
 
-  const onFinish = async (values: { username: string; password: string }) => {
+  const onFinish = async (values: LoginFormValues) => {
     setLoading(true);
     try {
       const res = await login({ username: values.username, password: values.password });
       localStorage.setItem('token', res.token);
+      // 清除到期弹窗会话标记：每次登录重新弹一次
+      sessionStorage.removeItem('dispatchAlertShown');
       message.success('登录成功');
       navigate('/dashboard');
     } catch {
@@ -25,113 +79,71 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        background: 'linear-gradient(135deg, #001529 0%, #1890FF 100%)',
-        position: 'relative',
-        overflow: 'hidden',
-      }}
-    >
-      <div
-        style={{
-          position: 'absolute',
-          width: 600,
-          height: 600,
-          borderRadius: '50%',
-          background: 'rgba(255,255,255,0.03)',
-          top: -200,
-          right: -100,
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          width: 400,
-          height: 400,
-          borderRadius: '50%',
-          background: 'rgba(255,255,255,0.03)',
-          bottom: -150,
-          left: -80,
-        }}
-      />
-
-      <Card
-        style={{
-          width: 420,
-          borderRadius: 12,
-          boxShadow: '0 12px 40px rgba(0, 0, 0, 0.2)',
-          border: 'none',
-          position: 'relative',
-          zIndex: 1,
-        }}
-        styles={{ body: { padding: '48px 36px 36px' } }}
-      >
-        <div style={{ textAlign: 'center', marginBottom: 36 }}>
-          <img
-            src="/logo.png"
-            alt="logo"
-            style={{
-              width: 72,
-              height: 72,
-              marginBottom: 16,
-              boxShadow: '0 4px 12px rgba(24, 144, 255, 0.4)',
-              borderRadius: 16,
-            }}
-          />
-          <Title level={3} style={{ marginBottom: 4, color: '#001529', fontWeight: 600 }}>
-            客户服务管理系统
-          </Title>
-          <Text type="secondary" style={{ fontSize: 13 }}>
-            Customer Service Management System
-          </Text>
+    <main className="login-page">
+      <div className="login-background-brand" aria-hidden="true">
+        <ButterflyMark />
+        <div className="login-background-brand-copy">
+          <strong>客服看板系统</strong>
+          <span>Customer Service Dashboard System</span>
         </div>
+      </div>
 
-        <Form onFinish={onFinish} size="large" autoComplete="off">
-          <Form.Item name="username" rules={[{ required: true, message: '请输入登录名' }]}>
-            <Input
-              prefix={<UserOutlined style={{ color: '#bfbfbf' }} />}
-              placeholder="登录名"
-              style={{ height: 46, borderRadius: 8 }}
-            />
-          </Form.Item>
-          <Form.Item name="password" rules={[{ required: true, message: '请输入密码' }]}>
-            <Input.Password
-              prefix={<LockOutlined style={{ color: '#bfbfbf' }} />}
-              placeholder="密码"
-              style={{ height: 46, borderRadius: 8 }}
-            />
-          </Form.Item>
-          <Form.Item style={{ marginBottom: 12 }}>
-            <Button
-              type="primary"
-              htmlType="submit"
-              block
-              loading={loading}
-              style={{
-                height: 46,
-                fontSize: 16,
-                borderRadius: 8,
-                fontWeight: 500,
-                background: 'linear-gradient(135deg, #1890FF 0%, #096DD9 100%)',
-                boxShadow: '0 4px 12px rgba(24, 144, 255, 0.35)',
-              }}
-            >
-              登 录
-            </Button>
-          </Form.Item>
-        </Form>
+      <div className="login-shell">
+        <section className="login-panel" aria-labelledby="login-title">
+          <div className="login-brand">
+            <div className="login-logo-frame">
+              <img src="/logo.png" alt="客服看板系统" className="login-logo" />
+            </div>
+            <h1 id="login-title">客服看板系统</h1>
+            <p>Customer Service Dashboard System</p>
+            <div className="login-title-rule" aria-hidden="true">
+              <span />
+            </div>
+          </div>
 
-        <div style={{ textAlign: 'center', marginTop: 8 }}>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            © 2026 客户服务管理系统
-          </Text>
-        </div>
-      </Card>
-    </div>
+          <Form<LoginFormValues>
+            className="login-form"
+            onFinish={onFinish}
+            size="large"
+            autoComplete="off"
+            initialValues={{ username: 'admin', remember: true }}
+          >
+            <Form.Item name="username" rules={[{ required: true, message: '请输入登录名' }]}>
+              <Input
+                prefix={<UserOutlined className="login-input-icon" />}
+                placeholder="登录名"
+                autoComplete="username"
+              />
+            </Form.Item>
+
+            <Form.Item name="password" rules={[{ required: true, message: '请输入密码' }]}>
+              <Input.Password
+                prefix={<LockOutlined className="login-input-icon" />}
+                placeholder="密码"
+                autoComplete="current-password"
+              />
+            </Form.Item>
+
+            <div className="login-form-tools">
+              <Form.Item name="remember" valuePropName="checked" noStyle>
+                <Checkbox>记住我</Checkbox>
+              </Form.Item>
+              <button type="button" className="login-text-button">
+                忘记密码?
+              </button>
+            </div>
+
+            <Form.Item className="login-submit-item">
+              <Button type="primary" htmlType="submit" block loading={loading} className="login-submit">
+                登录
+              </Button>
+            </Form.Item>
+          </Form>
+
+          <footer className="login-footer">© 2026 客服看板系统 版权所有</footer>
+        </section>
+      </div>
+    </main>
   );
 };
 

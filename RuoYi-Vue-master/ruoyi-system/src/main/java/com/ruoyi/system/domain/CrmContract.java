@@ -37,64 +37,81 @@ public class CrmContract extends BaseEntity
     @Excel(name = "产品模块", sort = 4)
     private String productMode;
 
-    /** 是否已签署 */
-    @Excel(name = "是否已签署", sort = 5)
-    private String isSigned;
+    /** 是否能正常签署 */
+    @Excel(name = "是否能正常签署", sort = 5)
+    private String canSign;
 
     /** 预计签署时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "预计签署时间", sort = 6, width = 30, dateFormat = "yyyy-MM-dd")
+    @Excel(name = "预计签署时间", sort = 7, width = 30, dateFormat = "yyyy-MM-dd")
     private Date signDate;
 
     /** 预计维护金额 */
-    @Excel(name = "预计维护金额", sort = 7)
+    @Excel(name = "预计维护金额", sort = 8)
     private BigDecimal estimatedAmount;
 
     /** 实际签署金额 */
-    @Excel(name = "实际签署金额", sort = 8)
+    @Excel(name = "实际签署金额", sort = 9)
     private BigDecimal actualAmount;
 
     /** 差异金额 */
-    @Excel(name = "差异金额", sort = 9)
+    @Excel(name = "差异金额", sort = 10)
     private BigDecimal diffAmount;
 
     /** 维护开始时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "维护开始时间", sort = 10, width = 30, dateFormat = "yyyy-MM-dd")
+    @Excel(name = "维护开始时间", sort = 11, width = 30, dateFormat = "yyyy-MM-dd")
     private Date maintainStart;
 
     /** 维护结束时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "维护结束时间", sort = 11, width = 30, dateFormat = "yyyy-MM-dd")
+    @Excel(name = "维护结束时间", sort = 12, width = 30, dateFormat = "yyyy-MM-dd")
     private Date maintainEnd;
 
     /** 90D 任务是否完成 */
-    @Excel(name = "90D 任务是否完成", sort = 12)
+    @Excel(name = "90D 任务是否完成", sort = 13)
     private String task90d;
 
     /** 60D 任务是否完成 */
-    @Excel(name = "60D 任务是否完成", sort = 13)
+    @Excel(name = "60D 任务是否完成", sort = 14)
     private String task60d;
 
     /** 30D 任务是否完成 */
-    @Excel(name = "30D 任务是否完成", sort = 14)
+    @Excel(name = "30D 任务是否完成", sort = 15)
     private String task30d;
 
     /** 0D 任务是否完成 */
-    @Excel(name = "0D 任务是否完成", sort = 15)
+    @Excel(name = "0D 任务是否完成", sort = 16)
     private String task0d;
 
     /** 目前进度 */
-    @Excel(name = "目前进度", sort = 16)
+    @Excel(name = "目前进度", sort = 17)
     private String currentStatus;
 
     /** 合同编号 */
-    @Excel(name = "合同编号", sort = 17)
+    @Excel(name = "合同编号", sort = 18)
     private String contractNo;
 
-    /** 是否办结 */
-    @Excel(name = "是否办结", sort = 18)
-    private String isConcluded;
+    /** 签署金额变更方向(增加/减少/相等) —— 系统自动计算 */
+    @Excel(name = "签署金额变更方向", sort = 19)
+    private String amountChangeDirection;
+
+    /** 签署金额变更原因 —— 用户填写，年底对账用 */
+    @Excel(name = "签署金额变更原因", sort = 20)
+    private String amountChangeReason;
+
+    /** 特殊异常确认(无需确认/已确认) —— 列表默认隐藏 */
+    private String specialAnomalyConfirm;
+
+    /** 是否签署预售(是/否) —— 已超期异常填写 */
+    private String presaleSigned;
+
+    /** 预售到期时间 —— 已超期异常填写 */
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private Date presaleExpireDate;
+
+    /** 看板"预测维度"下钻用的合成查询条件（应完成/已完成/待完成/超期待完成/正常待完成/不能完成）；非数据库列 */
+    private String forecastStatus;
 
     // ===================== getters / setters =====================
 
@@ -115,8 +132,8 @@ public class CrmContract extends BaseEntity
     public void setProductMode(String productMode) { this.productMode = productMode; }
     public String getProductMode()           { return productMode; }
 
-    public void setIsSigned(String isSigned) { this.isSigned = isSigned; }
-    public String getIsSigned()              { return isSigned; }
+    public void setCanSign(String canSign)   { this.canSign = canSign; }
+    public String getCanSign()               { return canSign; }
 
     public void setSignDate(Date signDate)   { this.signDate = signDate; }
     public Date getSignDate()                { return signDate; }
@@ -154,8 +171,23 @@ public class CrmContract extends BaseEntity
     public void setContractNo(String contractNo) { this.contractNo = contractNo; }
     public String getContractNo()            { return contractNo; }
 
-    public void setIsConcluded(String isConcluded) { this.isConcluded = isConcluded; }
-    public String getIsConcluded()           { return isConcluded; }
+    public void setAmountChangeDirection(String amountChangeDirection) { this.amountChangeDirection = amountChangeDirection; }
+    public String getAmountChangeDirection() { return amountChangeDirection; }
+
+    public void setAmountChangeReason(String amountChangeReason) { this.amountChangeReason = amountChangeReason; }
+    public String getAmountChangeReason()    { return amountChangeReason; }
+
+    public void setSpecialAnomalyConfirm(String specialAnomalyConfirm) { this.specialAnomalyConfirm = specialAnomalyConfirm; }
+    public String getSpecialAnomalyConfirm() { return specialAnomalyConfirm; }
+
+    public void setPresaleSigned(String presaleSigned) { this.presaleSigned = presaleSigned; }
+    public String getPresaleSigned()         { return presaleSigned; }
+
+    public void setPresaleExpireDate(Date presaleExpireDate) { this.presaleExpireDate = presaleExpireDate; }
+    public Date getPresaleExpireDate()       { return presaleExpireDate; }
+
+    public void setForecastStatus(String forecastStatus) { this.forecastStatus = forecastStatus; }
+    public String getForecastStatus()        { return forecastStatus; }
 
     @Override
     public String toString() {
@@ -165,7 +197,7 @@ public class CrmContract extends BaseEntity
             .append("responsible", getResponsible())
             .append("customerName", getCustomerName())
             .append("productMode", getProductMode())
-            .append("isSigned", getIsSigned())
+            .append("canSign", getCanSign())
             .append("signDate", getSignDate())
             .append("estimatedAmount", getEstimatedAmount())
             .append("actualAmount", getActualAmount())
@@ -178,7 +210,11 @@ public class CrmContract extends BaseEntity
             .append("task0d", getTask0d())
             .append("currentStatus", getCurrentStatus())
             .append("contractNo", getContractNo())
-            .append("isConcluded", getIsConcluded())
+            .append("amountChangeDirection", getAmountChangeDirection())
+            .append("amountChangeReason", getAmountChangeReason())
+            .append("specialAnomalyConfirm", getSpecialAnomalyConfirm())
+            .append("presaleSigned", getPresaleSigned())
+            .append("presaleExpireDate", getPresaleExpireDate())
             .append("createTime", getCreateTime())
             .append("updateTime", getUpdateTime())
             .toString();

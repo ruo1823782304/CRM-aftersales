@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, DatePicker, Tooltip } from '../../components/SemiAntCompat';
 import { IconSearch, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
 import { Button as SemiButton, Card as SemiCard, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
@@ -6,12 +6,15 @@ import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
 import {
   listPayments, updatePayment, exportPayments,
-  downloadPaymentTemplate, importPayments, deletePayments, refreshPaymentFocus,
+  downloadPaymentTemplate, importPayments, deletePayments,
 } from '../../api/payment';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
+import { usePermission } from '../../contexts/PermissionContext';
+import { submitWeek } from '../../api/weeklyReport';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
-import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
+import ColumnFreezeControl, { useColumnFreeze, getColumnKey } from '../../components/ColumnFreezeControl';
+import ColumnVisibilityControl, { useHiddenColumns } from '../../components/ColumnVisibilityControl';
 import FreezableTable from '../../components/FreezableTable';
 import {
   normalizeSemiValue,
@@ -34,6 +37,7 @@ const defaultWidths: Record<string, number> = {
   cumulativeChangeTime: 120,
   focus: 100,
   paymentDueDate: 120,
+  actualPaymentTime: 120,
   customerName: 130,
   contractNo: 130,
   contractName: 160,
@@ -46,20 +50,23 @@ const defaultWidths: Record<string, number> = {
 };
 
 const paymentTypes = ['维护', '项目尾款', '商务款', '工单', '制度包'];
-const focusOptions = ['未激活', '已超期', '2周', '4周', '6周', '6周以上', '已完成'];
+const focusOptions = ['未激活', '已超期', '2周', '4周', '6周', '已完成'];
 
 const focusColor: Record<string, string> = {
-  '未激活': 'default', '已超期': 'red', '2周': 'volcano', '4周': 'orange', '6周': 'gold', '6周以上': 'green', '已完成': 'blue',
+  '未激活': 'default', '已超期': 'red', '2周': 'volcano', '4周': 'orange', '6周': 'gold', '已完成': 'blue',
 };
 
-const changeColor: Record<string, string> = { '是': 'green', '否': 'red' };
+const changeColor: Record<string, string> = { '是': 'red', '否': 'green' };
+
+// G-4：实回款时间为隐藏字段，列表默认不显示（用户可在「列显隐」中勾出）
+const PAYMENT_DEFAULT_HIDDEN_COLUMNS = ['actualPaymentTime'];
 
 type PaymentFilterState = {
   customerName: string;
   paymentType?: string;
   manager?: string;
   needChange?: string;
-  focus?: string;
+  focus?: string[];
 };
 
 const initialFilters: PaymentFilterState = {
@@ -72,6 +79,7 @@ const initialFilters: PaymentFilterState = {
 
 export default function PaymentList() {
   const { modal, message } = App.useApp();
+  const { canDelete } = usePermission();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<PaymentRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -150,16 +158,7 @@ export default function PaymentList() {
     []
   );
 
-  // 页面首次加载时静默刷新关注标识
-  const focusRefreshed = useRef(false);
-  const [focusReady, setFocusReady] = useState(false);
-  useEffect(() => {
-    if (!focusRefreshed.current) {
-      focusRefreshed.current = true;
-      refreshPaymentFocus().catch(() => {}).finally(() => setFocusReady(true));
-    }
-  }, []);
-
+  // 关注标识由每晚定时任务 + 每次新增/编辑时重算，无需在打开列表页时全表刷新（旧逻辑会拖慢页面并占满数据库连接）
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
     setLoading(true);
     listPayments({ pageNum, pageSize, ...params })
@@ -167,7 +166,7 @@ export default function PaymentList() {
       .finally(() => setLoading(false));
   }, [pageNum, pageSize, searchParams]);
 
-  useEffect(() => { if (focusReady) fetchData(); }, [focusReady, fetchData]);
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSearch = () => {
     const params: Record<string, any> = {};
@@ -175,7 +174,7 @@ export default function PaymentList() {
     if (filters.paymentType) params.paymentType = filters.paymentType;
     if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
     if (filters.needChange) params.needChange = filters.needChange;
-    if (filters.focus) params.focus = filters.focus;
+    if (filters.focus && filters.focus.length) params.focus = filters.focus.join(',');
     setPageNum(1);
     setSearchParams(params);
   };
@@ -215,6 +214,19 @@ export default function PaymentList() {
     } catch (err: any) {
       message.error(getImportErrorMessage(err));
     }
+  };
+
+  const handleSubmitWeek = () => {
+    modal.confirm({
+      title: '提交本周数据',
+      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
+      okText: '是', cancelText: '否',
+      onOk() {
+        return submitWeek('payment').then(() => {
+          message.success('本周数据已提交');
+        });
+      },
+    });
   };
 
   const handleDelete = () => {
@@ -282,6 +294,7 @@ export default function PaymentList() {
       render: (v: string) => v ? <Tag color={focusColor[v] || 'default'}>{v}</Tag> : '-',
     },
     { title: '应回款时间', dataIndex: 'paymentDueDate', width: 120 },
+    { title: '实回款时间', dataIndex: 'actualPaymentTime', width: 120 },
     { title: '客户名称', dataIndex: 'customerName', width: 130, ellipsis: true },
     { title: '合同编号', dataIndex: 'contractNo', width: 130, ellipsis: true },
     { title: '合同名称', dataIndex: 'contractName', width: 160, ellipsis: true },
@@ -322,12 +335,23 @@ export default function PaymentList() {
     };
   });
   const {
+    visibilityOptions,
+    hiddenColumnKeys,
+    setHiddenColumnKeys,
+  } = useHiddenColumns<PaymentRecord>('crm_payment_hidden_columns', resizableCols as any, PAYMENT_DEFAULT_HIDDEN_COLUMNS);
+
+  const visibleColumns = useMemo(() => {
+    const hiddenSet = new Set(hiddenColumnKeys);
+    return resizableCols.filter((col: any) => !hiddenSet.has(getColumnKey(col)));
+  }, [resizableCols, hiddenColumnKeys]);
+
+  const {
     freezeOptions,
     frozenColumnKeys,
     draftFrozenColumnKeys,
     setDraftFrozenColumnKeys,
     confirmFrozenColumns,
-  } = useColumnFreeze<PaymentRecord>('crm_payment_freeze_columns', resizableCols);
+  } = useColumnFreeze<PaymentRecord>('crm_payment_freeze_columns', visibleColumns);
 
   return (
     <SemiDataPage>
@@ -373,8 +397,10 @@ export default function PaymentList() {
             <SemiSelect
               placeholder="全部"
               showClear
+              multiple
+              maxTagCount={2}
               value={filters.focus}
-              onChange={(value) => setFilters((prev) => ({ ...prev, focus: normalizeSemiValue(value) }))}
+              onChange={(value) => setFilters((prev) => ({ ...prev, focus: value as string[] }))}
               optionList={focusOptions.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
@@ -383,20 +409,28 @@ export default function PaymentList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</SemiButton>
-              <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>删除</SemiButton>
+              {canDelete && <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>删除</SemiButton>}
             </>
           }
           freeze={
-            <ColumnFreezeControl
-              options={freezeOptions}
-              value={draftFrozenColumnKeys}
-              appliedCount={frozenColumnKeys.length}
-              onChange={setDraftFrozenColumnKeys}
-              onConfirm={confirmFrozenColumns}
-            />
+            <>
+              <ColumnVisibilityControl
+                options={visibilityOptions}
+                value={hiddenColumnKeys}
+                onChange={setHiddenColumnKeys}
+              />
+              <ColumnFreezeControl
+                options={freezeOptions}
+                value={draftFrozenColumnKeys}
+                appliedCount={frozenColumnKeys.length}
+                onChange={setDraftFrozenColumnKeys}
+                onConfirm={confirmFrozenColumns}
+              />
+            </>
           }
         />
         <input ref={fileInputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={handleFileChange} />
@@ -406,7 +440,7 @@ export default function PaymentList() {
         <FreezableTable<PaymentRecord>
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
-          columns={resizableCols}
+          columns={visibleColumns}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}
           dataSource={dataSource}
@@ -441,8 +475,8 @@ export default function PaymentList() {
         <Form form={modalForm} layout="vertical" style={{ marginTop: 16 }}>
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="customerName" label="客户名称" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
+              <Form.Item name="customerName" label="客户名称（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled />
               </Form.Item>
               <Form.Item name="paymentType" label="款项类型" style={{ marginBottom: 0, width: 310 }}>
                 <Select>
@@ -451,35 +485,35 @@ export default function PaymentList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="contractNo" label="合同编号" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
+              <Form.Item name="contractNo" label="合同编号（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled />
               </Form.Item>
-              <Form.Item name="contractName" label="合同名称" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
-              </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="contractAmount" label="合同金额" style={{ marginBottom: 0, width: 310 }}>
-                <Input type="number" />
-              </Form.Item>
-              <Form.Item name="amount" label="应付金额" style={{ marginBottom: 0, width: 310 }}>
-                <Input type="number" />
+              <Form.Item name="contractName" label="合同名称（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="paymentRound" label="回款笔次" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
+              <Form.Item name="contractAmount" label="合同金额（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+                <Input type="number" disabled />
               </Form.Item>
-              <Form.Item name="paymentCondition" label="支付条件" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
+              <Form.Item name="amount" label="应付金额（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+                <Input type="number" disabled />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="responsible" label="回款责任人" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
+              <Form.Item name="paymentRound" label="回款笔次（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled />
               </Form.Item>
-              <Form.Item name="paymentDueDate" label="应回款时间" style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker style={{ width: '100%' }} />
+              <Form.Item name="paymentCondition" label="支付条件（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled />
+              </Form.Item>
+            </Space>
+            <Space size="middle" wrap style={{ width: '100%' }}>
+              <Form.Item name="responsible" label="回款责任人（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled />
+              </Form.Item>
+              <Form.Item name="paymentDueDate" label="应回款时间（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+                <DatePicker disabled style={{ width: '100%' }} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
@@ -488,6 +522,12 @@ export default function PaymentList() {
               </Form.Item>
               <Form.Item name="needChange" label="是否需要变更" style={{ marginBottom: 0, width: 310 }}>
                 <Select>
+                  <Select.Option value="是">是</Select.Option>
+                  <Select.Option value="否">否</Select.Option>
+                </Select>
+              </Form.Item>
+              <Form.Item name="generateChange" label="是否生成变更（需要变更=是时填）" style={{ marginBottom: 0, width: 310 }}>
+                <Select placeholder="否">
                   <Select.Option value="是">是</Select.Option>
                   <Select.Option value="否">否</Select.Option>
                 </Select>

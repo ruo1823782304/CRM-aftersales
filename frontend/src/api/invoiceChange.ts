@@ -21,9 +21,6 @@ export const submitInvoiceChange = (data: {
   changeReason: string;
 }) => request.put('/crm/invoiceChange/submit', data);
 
-export const concludeInvoiceChange = (id: number, approvalResult: string) =>
-  request.put(`/crm/invoiceChange/conclude/${id}`, { approvalResult });
-
 export const dispatchInvoiceChange = (id: number, approvalResult: string) =>
   request.put(`/crm/invoiceChange/dispatch/${id}`, { approvalResult });
 
@@ -32,3 +29,11 @@ export const exportInvoiceChanges = (params: InvoiceChangeQuery) =>
 
 export const generateInvoiceChanges = () =>
   request.get('/crm/invoiceChange/generate');
+
+export const importInvoiceChanges = (formData: FormData) =>
+  request.post<any, { data: any }>('/crm/invoiceChange/importData', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+
+export const downloadInvoiceChangeTemplate = () =>
+  request.get('/crm/invoiceChange/importTemplate', { responseType: 'blob' });

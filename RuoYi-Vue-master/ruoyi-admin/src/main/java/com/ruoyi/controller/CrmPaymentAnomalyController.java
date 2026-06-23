@@ -67,16 +67,6 @@ public class CrmPaymentAnomalyController extends BaseController
     }
 
     /**
-     * 领导办结
-     */
-    @PreAuthorize("@ss.hasPermi('system:paymentAnomaly:conclude')")
-    @PutMapping("/conclude/{id}")
-    public AjaxResult conclude(@PathVariable Long id)
-    {
-        return toAjax(anomalyService.conclude(id));
-    }
-
-    /**
      * 领导下发
      */
     @PreAuthorize("@ss.hasPermi('system:paymentAnomaly:note')")

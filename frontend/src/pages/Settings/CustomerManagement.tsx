@@ -13,6 +13,7 @@ import {
   listCustomers, addCustomer, updateCustomer, deleteCustomer,
   exportCustomer, importCustomer, importCustomerTemplate,
 } from '../../api/customer';
+import { usePermission } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -51,6 +52,7 @@ const initialFilters: CustomerFilterState = {
 
 export default function CustomerManagement() {
   const { modal, message } = App.useApp();
+  const { canDelete } = usePermission();
   const [editForm] = Form.useForm();
 
   const [dataSource, setDataSource] = useState<any[]>([]);
@@ -220,7 +222,7 @@ export default function CustomerManagement() {
       render: (_: any, record: any) => (
         <div className="semi-contract-row-actions">
           <SemiButton theme="borderless" size="small" type="primary" onClick={() => handleEdit(record)}>修改</SemiButton>
-          <SemiButton theme="borderless" size="small" type="danger" onClick={() => handleDelete([record.id])}>删除</SemiButton>
+          {canDelete && <SemiButton theme="borderless" size="small" type="danger" onClick={() => handleDelete([record.id])}>删除</SemiButton>}
         </div>
       ),
     },
@@ -279,7 +281,7 @@ export default function CustomerManagement() {
               <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={handleAdd}>新增</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={() => setImportModalOpen(true)}>导入</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
-              <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={() => handleDelete(selectedRowKeys as number[])}>删除</SemiButton>
+              {canDelete && <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={() => handleDelete(selectedRowKeys as number[])}>删除</SemiButton>}
             </>
           }
           freeze={

@@ -84,6 +84,15 @@ public class CrmContractAnomaly extends BaseEntity
     @Excel(name = "状态", sort = 15)
     private String status;
 
+    /** 是否签署预售(是/否) —— 已超期异常填写，写回合同(C-3) */
+    @Excel(name = "是否签署预售", sort = 16)
+    private String presaleSigned;
+
+    /** 预售到期时间 —— 已超期异常填写，写回合同(C-3) */
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    @Excel(name = "预售到期时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 17)
+    private Date presaleExpireDate;
+
     // ===================== getters / setters =====================
 
     public Long getId() { return id; }
@@ -136,4 +145,10 @@ public class CrmContractAnomaly extends BaseEntity
 
     public Date getMaintainEnd() { return maintainEnd; }
     public void setMaintainEnd(Date maintainEnd) { this.maintainEnd = maintainEnd; }
+
+    public String getPresaleSigned() { return presaleSigned; }
+    public void setPresaleSigned(String presaleSigned) { this.presaleSigned = presaleSigned; }
+
+    public Date getPresaleExpireDate() { return presaleExpireDate; }
+    public void setPresaleExpireDate(Date presaleExpireDate) { this.presaleExpireDate = presaleExpireDate; }
 }

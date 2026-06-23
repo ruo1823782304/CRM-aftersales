@@ -1,15 +1,18 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, Tooltip } from '../../components/SemiAntCompat';
-import { IconSearch, IconCheckChoiceStroked, IconEdit, IconStop, IconSend } from '@douyinfe/semi-icons';
-import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
+import { IconSearch, IconCheckChoiceStroked, IconEdit, IconSend } from '@douyinfe/semi-icons';
+import { Button as SemiButton, Select as SemiSelect } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
 import {
-  listIssueAnomalies, updateIssue, submitIssueProgress, submitIssueNote,
-  concludeIssueAnomaly, dispatchIssueAnomaly, getProductSolutions,
+  listIssueAnomalies, updateIssue, submitIssueProgress,
+  dispatchIssueAnomaly, generateIssueAnomalies,
+  getProductSolutions, getIssueCustomerNames,
 } from '../../api/issue';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import { usePermission } from '../../contexts/PermissionContext';
+import { getInfo } from '../../api/auth';
 import { useHighlightRow } from '../../hooks/useHighlightRow';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
@@ -29,7 +32,7 @@ import {
 } from './anomalyOptions';
 
 const defaultWidths: Record<string, number> = {
-  anomalySituation: 130, issueCategory: 100, followResponsibility: 100,
+  anomalySituation: 130, cause: 160, followUpPlan: 160, issueCategory: 100, followResponsibility: 100,
   retainNature: 120, issueStatus: 140, currentProgress: 280, leaderNote: 220,
   submitStatus: 90, primaryResponsible: 110, issueNo: 120, title: 160,
   submitTime: 140, description: 220, assigner: 90, customerName: 160,
@@ -78,9 +81,14 @@ export default function IssueAnomaly() {
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [filters, setFilters] = useState<IssueAnomalyFilterState>(initialFilters);
+  const [searchParams] = useSearchParams();
+  const [filters, setFilters] = useState<IssueAnomalyFilterState>(() => ({
+    ...initialFilters,
+    anomalySituation: searchParams.get('anomalySituation') || undefined,
+    manager: searchParams.get('manager') || undefined,
+  }));
   const [managers, setManagers] = useState<ManagerOption[]>([]);
-  const { isLeader } = usePermission();
+  const { isLeader, roleLevel } = usePermission();
 
   useEffect(() => {
     getVisibleManagers().then((res: any) => {
@@ -88,8 +96,13 @@ export default function IssueAnomaly() {
       setManagers(Array.isArray(list) ? list : []);
     }).catch(() => {});
   }, []);
-  const isStaff = true;
+  // 责任人本人或超级用户（admin/系统管理员/总监）可填写并提交本行进度；领导对下属数据只读，仅可批注
+  const [currentNick, setCurrentNick] = useState('');
+  useEffect(() => { getInfo().then((res: any) => setCurrentNick(res?.user?.nickName || res?.user?.userName || '')).catch(() => {}); }, []);
+  const isSuper = ['admin', 'sysadmin', 'director'].includes(roleLevel);
+  const canEditRow = (record: any) => isSuper || (!!currentNick && record.primaryResponsible === currentNick);
   const [productOptions, setProductOptions] = useState<string[]>([]);
+  const [customerOptions, setCustomerOptions] = useState<string[]>([]);
 
   const searchCardRef = useRef<HTMLDivElement>(null);
   const [searchBarH, setSearchBarH] = useState(72);
@@ -116,6 +129,7 @@ export default function IssueAnomaly() {
   const [editingProgress, setEditingProgress] = useState<Record<number, string>>({});
 
   useEffect(() => { getProductSolutions().then(res => setProductOptions(res.data || [])).catch(() => {}); }, []);
+  useEffect(() => { getIssueCustomerNames().then(res => setCustomerOptions(res.data || [])).catch(() => {}); }, []);
 
   useEffect(() => {
     const el = searchCardRef.current;
@@ -169,8 +183,9 @@ export default function IssueAnomaly() {
       const res = await listIssueAnomalies(params);
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
+      // 生成异常后「目前进度」自动带出问题清单的目前进度（预填），下属可直接提交或编辑后提交
       const cp: Record<number, string> = {};
-      (res.rows || []).forEach((r: any) => { cp[r.id] = ''; });
+      (res.rows || []).forEach((r: any) => { cp[r.id] = r.currentProgress || ''; });
       setEditingProgress(cp);
     } finally {
       setLoading(false);
@@ -180,6 +195,22 @@ export default function IssueAnomaly() {
   useEffect(() => { fetchData(); }, [pageNum, pageSize]);
 
   const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
+
+  // 生成异常：将异常情况非'无'且未进入流程的问题置为待提交
+  const handleGenerate = () => {
+    modal.confirm({
+      title: '生成异常',
+      content: '将异常情况非"无"且尚未进入流程的问题纳入异常流转（置为待提交）。已在流程中或已办结的问题不受影响。是否继续？',
+      okText: '生成',
+      cancelText: '取消',
+      onOk() {
+        return generateIssueAnomalies().then((res: any) => {
+          message.success(res?.msg || '异常生成完成');
+          fetchData();
+        });
+      },
+    });
+  };
 
   const calcRetainDays = (submitTime: string) => {
     if (!submitTime) return '-';
@@ -207,15 +238,6 @@ export default function IssueAnomaly() {
     setNoteModalRecord(record);
     setNoteText('');
     setNoteModalVisible(true);
-  };
-
-  const handleNoteAndConclude = async () => {
-    if (!noteText || !noteText.trim()) { message.warning('请填写批注内容'); return; }
-    await submitIssueNote({ id: noteModalRecord.id, leaderNote: noteText.trim() });
-    await concludeIssueAnomaly(noteModalRecord.id);
-    message.success('已批注并办结');
-    setNoteModalVisible(false);
-    fetchData();
   };
 
   const handleNoteAndDispatch = async () => {
@@ -253,7 +275,15 @@ export default function IssueAnomaly() {
   const baseCols: ColumnsType<any> = [
     {
       title: '异常情况', dataIndex: 'anomalySituation', width: colWidths.anomalySituation,
-      render: (v: string) => <Tag color={ISSUE_ANOMALY_COLOR_MAP[v] || 'default'}>{v || '无'}</Tag>,
+      render: (v: string) => v ? <Tag color={ISSUE_ANOMALY_COLOR_MAP[v] || 'default'}>{v}</Tag> : '',
+    },
+    {
+      title: '原因', dataIndex: 'cause', width: colWidths.cause, ellipsis: true,
+      render: (v: string) => <Tooltip title={v}><span>{v || '-'}</span></Tooltip>,
+    },
+    {
+      title: '后续计划', dataIndex: 'followUpPlan', width: colWidths.followUpPlan, ellipsis: true,
+      render: (v: string) => <Tooltip title={v}><span>{v || '-'}</span></Tooltip>,
     },
     { title: '问题类型', dataIndex: 'issueCategory', width: colWidths.issueCategory },
     { title: '跟进责任', dataIndex: 'followResponsibility', width: colWidths.followResponsibility },
@@ -266,22 +296,20 @@ export default function IssueAnomaly() {
     {
       title: '目前进度', dataIndex: 'currentProgress', width: colWidths.currentProgress,
       render: (_: any, record: any) => {
-        const historyBlock = record.currentProgress ? (
-          <div style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 4, borderRadius: 4, maxHeight: 80, overflow: 'auto', fontSize: 12, marginBottom: record.submitStatus === '待提交' && isStaff ? 4 : 0 }}>
-            {record.currentProgress}
-          </div>
-        ) : null;
-        if (record.submitStatus !== '待提交' || !isStaff) {
-          return historyBlock || '-';
+        // 非编辑态：只读展示问题清单的目前进度
+        if (record.submitStatus !== '待提交' || !canEditRow(record)) {
+          return record.currentProgress ? (
+            <div style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 4, borderRadius: 4, maxHeight: 80, overflow: 'auto', fontSize: 12 }}>
+              {record.currentProgress}
+            </div>
+          ) : '-';
         }
+        // 编辑态：已预填问题清单的目前进度，可直接提交或编辑后提交（提交即覆盖保存）
         return (
-          <>
-            {historyBlock}
-            <TextArea size="small" rows={2} maxLength={2000}
-              value={editingProgress[record.id] ?? ''}
-              onChange={(e) => setEditingProgress(prev => ({ ...prev, [record.id]: e.target.value }))}
-              placeholder="请输入本次进度说明" style={{ fontSize: 12 }} />
-          </>
+          <TextArea size="small" rows={2} maxLength={2000}
+            value={editingProgress[record.id] ?? ''}
+            onChange={(e) => setEditingProgress(prev => ({ ...prev, [record.id]: e.target.value }))}
+            placeholder="已带出问题清单的目前进度，可直接提交或修改后提交" style={{ fontSize: 12 }} />
         );
       },
     },
@@ -320,7 +348,7 @@ export default function IssueAnomaly() {
       render: (_: any, record: any) => (
         <div className="semi-contract-row-actions">
           <SemiButton theme="borderless" size="small" type="primary" onClick={() => openEditModal(record)}>修改</SemiButton>
-          {isStaff && record.submitStatus === '待提交' && (
+          {canEditRow(record) && record.submitStatus === '待提交' && (
             <SemiButton theme="borderless" size="small" type="primary" onClick={() => handleSubmitProgress(record)}>提交</SemiButton>
           )}
           {isLeader && record.submitStatus === '已提交' && (
@@ -351,11 +379,13 @@ export default function IssueAnomaly() {
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
           <SemiFilterItem label="客户名称">
-            <SemiInput
-              placeholder="请输入客户名称"
+            <SemiSelect
+              placeholder="全部"
               showClear
-              value={filters.customerName}
-              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+              filter
+              value={filters.customerName || undefined}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: normalizeSemiValue(value) || '' }))}
+              optionList={customerOptions.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
           <SemiFilterItem label="产品解决方案">
@@ -390,7 +420,10 @@ export default function IssueAnomaly() {
         </SemiFilterGrid>
         <SemiToolbar
           actions={
-            <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+            <>
+              <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="light" type="secondary" onClick={handleGenerate}>生成异常</SemiButton>
+            </>
           }
           freeze={
             <ColumnFreezeControl
@@ -475,8 +508,7 @@ export default function IssueAnomaly() {
       <Modal title="领导处理" open={noteModalVisible} onCancel={() => setNoteModalVisible(false)}
         footer={[
           <Button key="cancel" onClick={() => setNoteModalVisible(false)}>取消</Button>,
-          <Button key="dispatch" icon={<IconSend />} onClick={handleNoteAndDispatch}>批注并下发</Button>,
-          <Button key="conclude" type="primary" danger icon={<IconStop />} onClick={handleNoteAndConclude}>批注并办结</Button>,
+          <Button key="dispatch" type="primary" icon={<IconSend />} onClick={handleNoteAndDispatch}>批注并下发</Button>,
         ]}
         destroyOnHidden width={640}>
         <div style={{ marginBottom: 8 }}>
@@ -485,7 +517,7 @@ export default function IssueAnomaly() {
           <span style={{ marginLeft: 16 }}><strong>问题编号：</strong>{noteModalRecord?.issueNo}</span>
         </div>
         <div style={{ marginBottom: 8 }}>
-          <strong>目前进度历史：</strong>
+          <strong>目前进度：</strong>
           <div style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 8, borderRadius: 4, maxHeight: 150, overflow: 'auto', fontSize: 12 }}>
             {noteModalRecord?.currentProgress || '暂无'}
           </div>

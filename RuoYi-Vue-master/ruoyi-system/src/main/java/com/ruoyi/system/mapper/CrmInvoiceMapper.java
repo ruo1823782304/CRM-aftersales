@@ -43,4 +43,13 @@ public interface CrmInvoiceMapper
     public List<CrmInvoice> selectAnomalyInvoices();
 
     public List<CrmInvoice> selectChangeInvoices();
+
+    /** 批量更新关注标识：把 ids 对应的行 focus 统一改为指定值（关注标识刷新用，避免逐行 UPDATE） */
+    public int updateFocusBatch(@Param("ids") List<Long> ids, @Param("focus") String focus);
+
+    /** 按业务键(客户+合同+笔次)取开票ID，用于变更历史导入回填 invoice_id；无匹配返回 null。 */
+    public Long selectIdByBusinessKey(@Param("customerName") String customerName, @Param("contractName") String contractName, @Param("paymentRound") String paymentRound);
+
+    /** 轻量更新 generate_change（变更生成后复位为否，绕开保存联动避免二次触发）。 */
+    public int updateGenerateChange(@Param("id") Long id, @Param("v") String v);
 }

@@ -47,7 +47,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectAnomalyList" parameterType="com.ruoyi.system.domain.CrmCustomerServiceAnomaly" resultMap="AnomalyResult">
         <include refid="selectAnomalyVo"/>
         <where>
-            and a.status != '已办结'
+            <!-- 实时过滤：仅显示截止前实际完成次数仍低于应完成次数的记录；补录完成记录后自动从列表消失 -->
+            and (
+                SELECT COUNT(*) FROM crm_customer_service_done d
+                WHERE d.customer_name = s.customer_name AND d.service_type = a.service_type
+                AND YEAR(d.completion_time) = s.service_year
+            ) &lt; a.expected_count
             <if test="customerName != null and customerName != ''"> and s.customer_name like concat('%', #{customerName}, '%')</if>
             <if test="responsible != null and responsible != ''"> and s.responsible like concat('%', #{responsible}, '%')</if>
             <if test="serviceType != null and serviceType != ''"> and a.service_type = #{serviceType}</if>
@@ -75,10 +80,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where a.id = #{id}
     </select>
 
+    <!-- 去重判定：deadline_date 列为 DATE 类型，而入参是带 23:59:59 的时间戳，
+         直接 = 比较会被 MySQL 补成 00:00:00 永不相等导致去重失效、每次生成都重复插入。
+         故两边都用 DATE() 取日期部分比较。 -->
     <select id="selectActiveByServiceIdAndType" resultMap="AnomalyResult">
         select id, service_id, service_type, status from crm_customer_service_anomaly
         where service_id = #{serviceId} and service_type = #{serviceType}
-          and deadline_date = #{deadlineDate} and status != '已办结'
+          and deadline_date = DATE(#{deadlineDate})
         limit 1
     </select>
 
@@ -123,8 +131,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where id = #{id}
     </update>
 
+    <!-- insert ignore + uk_service_type_deadline 唯一键兜底：即使去重逻辑再次出问题，也不会重复落库 -->
     <insert id="batchInsert" parameterType="java.util.List">
-        insert into crm_customer_service_anomaly (service_id, service_type, anomaly_category, anomaly_detail,
+        insert ignore into crm_customer_service_anomaly (service_id, service_type, anomaly_category, anomaly_detail,
             status, deadline_date, expected_count, actual_count, create_time)
         values
         <foreach collection="list" item="item" separator=",">

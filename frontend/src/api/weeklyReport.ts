@@ -35,3 +35,7 @@ export const getSubordinates = () =>
 /** 获取当前周标识 */
 export const getCurrentWeek = () =>
   request.get<any, { data: string }>('/crm/weekly/currentWeek');
+
+/** 提交本周数据（按模块），提交后周报矩阵该格置绿 */
+export const submitWeek = (moduleType: string) =>
+  request.post('/crm/weekly/submit', null, { params: { moduleType } });

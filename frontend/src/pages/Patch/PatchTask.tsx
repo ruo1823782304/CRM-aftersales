@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { App, Card, Form, Input, Select, Button, Tag, Space, Modal, Tabs, TreeSelect, Descriptions } from '../../components/SemiAntCompat';
+import { App, Card, Form, Input, Select, Button, Tag, Space, Modal, Tabs, TreeSelect, Descriptions, DatePicker } from '../../components/SemiAntCompat';
 import { IconPlus, IconDelete, IconSearch, IconEyeOpened } from '@douyinfe/semi-icons';
 import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
@@ -11,6 +11,7 @@ import {
   getDeptUserTree,
 } from '../../api/patchTask';
 import { getProductModes } from '../../api/contract';
+import { usePermission } from '../../contexts/PermissionContext';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
 import {
@@ -44,6 +45,22 @@ const initialTaskManageFilters: TaskManageFilterState = {
   patchVersion: '',
 };
 
+const buildDashboardTaskParams = (urlParams: URLSearchParams) => {
+  const params: Record<string, any> = {};
+  ['productModule', 'status', 'patchVersion', 'year'].forEach((key) => {
+    const value = urlParams.get(key);
+    if (value) params[key] = key === 'year' ? Number(value) : value;
+  });
+  return params;
+};
+
+const buildDashboardTaskFilters = (urlParams: URLSearchParams): TaskManageFilterState => ({
+  ...initialTaskManageFilters,
+  productModule: urlParams.get('productModule') || undefined,
+  status: urlParams.get('status') || undefined,
+  patchVersion: urlParams.get('patchVersion') || '',
+});
+
 type MyTaskFilterState = {
   status?: string;
   customerName: string;
@@ -73,6 +90,8 @@ function useStickyFilterHeight(defaultHeight = 72) {
 /* ========== 任务管理 Tab ========== */
 function TaskManagement() {
   const { modal, message } = App.useApp();
+  const { canDelete } = usePermission();
+  const [urlParams] = useSearchParams();
   const { searchCardRef, searchBarH } = useStickyFilterHeight();
   const [createForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<any[]>([]);
@@ -80,8 +99,8 @@ function TaskManagement() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [searchParams, setSearchParams] = useState<Record<string, any>>({});
-  const [filters, setFilters] = useState<TaskManageFilterState>(initialTaskManageFilters);
+  const [searchParams, setSearchParams] = useState<Record<string, any>>(() => buildDashboardTaskParams(urlParams));
+  const [filters, setFilters] = useState<TaskManageFilterState>(() => buildDashboardTaskFilters(urlParams));
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [productModes, setProductModes] = useState<string[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -147,6 +166,7 @@ function TaskManagement() {
         patchVersion: values.patchVersion,
         version: values.version,
         opsPatchVersion: values.opsPatchVersion || '',
+        suggestUpdateTime: dayjs(values.suggestUpdateTime).format('YYYY-MM-DD'),
         targetUserIds,
       });
       message.success(res.msg || '下发成功');
@@ -326,9 +346,9 @@ function TaskManagement() {
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
               <SemiButton theme="light" type="tertiary" onClick={handleReset}>重置</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openCreateModal}>新建补丁推送任务</SemiButton>
-              <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>
+              {canDelete && <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>
                 删除 {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
-              </SemiButton>
+              </SemiButton>}
             </>
           }
           freeze={
@@ -393,6 +413,9 @@ function TaskManagement() {
           </Form.Item>
           <Form.Item name="opsPatchVersion" label="运维补丁版本号">
             <Input placeholder="可选" />
+          </Form.Item>
+          <Form.Item name="suggestUpdateTime" label="建议更新时间" rules={[{ required: true, message: '请选择建议更新时间' }]}>
+            <DatePicker style={{ width: '100%' }} placeholder="选择或输入日期，如 2026-07-01" />
           </Form.Item>
           <Form.Item name="targetUserIds" label="推送对象" rules={[{ required: true, message: '请选择推送对象' }]}>
             <TreeSelect

@@ -26,6 +26,11 @@ public interface CrmWeeklyTrendMapper
     public int countIssueTotal();
     public int countPatchTotal();
     public int countCustomerServiceTotal();
+    public int countHandoverTotal();
+    public int countMojiadiTotal();
+
+    /** 摸家底本周调整数（关注类型=本周调整） */
+    public int countMojiadiThisWeekAdjust();
 
     /** 统计各模块本周新增 */
     public int countContractNewByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
@@ -34,6 +39,7 @@ public interface CrmWeeklyTrendMapper
     public int countIssueNewByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
     public int countPatchNewByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
     public int countCustomerServiceNewByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
+    public int countHandoverNewByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
 
     /** 统计各模块本周变更 */
     public int countContractChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
@@ -42,4 +48,5 @@ public interface CrmWeeklyTrendMapper
     public int countIssueChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
     public int countPatchChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
     public int countCustomerServiceChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
+    public int countHandoverChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
 }

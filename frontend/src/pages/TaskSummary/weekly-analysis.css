@@ -1,0 +1,154 @@
+.weekly-analysis-page {
+  min-height: 100%;
+}
+
+.weekly-analysis-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.weekly-filter-input {
+  width: 160px;
+}
+
+.weekly-main-card {
+  margin-bottom: 0;
+}
+
+.weekly-module-selector {
+  overflow-x: auto;
+}
+
+.weekly-module-selector .module-btn {
+  min-width: 72px;
+}
+
+.weekly-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: #6b7280;
+  font-size: 12px;
+  margin-bottom: 16px;
+}
+
+.weekly-summary-grid {
+  margin-bottom: 16px;
+}
+
+.weekly-stat-card {
+  width: 100%;
+  min-height: 96px;
+  border: 1px solid rgba(0, 0, 0, 0.05);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.88);
+  padding: 14px 16px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.weekly-stat-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(0, 113, 227, 0.28);
+  box-shadow: 0 8px 24px rgba(0, 113, 227, 0.08);
+}
+
+.weekly-stat-label {
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.weekly-stat-value {
+  color: #1d1d1f;
+  font-size: 24px;
+  line-height: 1.15;
+  font-weight: 750;
+  margin-top: 8px;
+  word-break: break-all;
+}
+
+.weekly-stat-unit {
+  color: #86868b;
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.weekly-stat-danger .weekly-stat-value {
+  color: #cf1322;
+}
+
+.weekly-stat-warning .weekly-stat-value {
+  color: #b76b00;
+}
+
+.weekly-stat-muted .weekly-stat-value {
+  color: #8c8c8c;
+}
+
+.weekly-section {
+  margin-bottom: 16px;
+}
+
+.weekly-section .ant-table-row {
+  cursor: default;
+}
+
+.weekly-pivot-table .ant-table-row {
+  cursor: pointer;
+}
+
+.weekly-pivot-table .weekly-danger-row > td {
+  background: #d90000 !important;
+  color: #000;
+  font-weight: 700;
+}
+
+.weekly-pivot-table .weekly-danger-row:hover > td {
+  background: #c40000 !important;
+}
+
+.weekly-pivot-table .weekly-danger-row .ant-table-cell-row-hover {
+  background: #c40000 !important;
+}
+
+.weekly-pivot-table .subtotal-row > td {
+  font-weight: 700;
+}
+
+.weekly-progress {
+  width: 220px;
+  max-width: 40vw;
+}
+
+@media (max-width: 900px) {
+  .weekly-analysis-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .weekly-filter-input {
+    width: 100%;
+  }
+
+  .weekly-analysis-header .ant-space {
+    width: 100%;
+  }
+
+  .weekly-analysis-header .ant-segmented {
+    width: 100%;
+  }
+
+  .weekly-progress {
+    width: 100%;
+    max-width: none;
+  }
+}

@@ -12,17 +12,17 @@ import {
 
 const { Title, Text } = Typography;
 
-const COLORS = ['#1890FF', '#52C41A', '#FAAD14', '#FF4D4F', '#722ED1', '#13C2C2'];
-const MODULES = ['合同新签', '开票管理', '回款管理', '售后问题', '补丁推送', '客户关怀'];
+const COLORS = ['#1890FF', '#52C41A', '#FAAD14', '#FF4D4F', '#722ED1', '#13C2C2', '#EB2F96', '#FA8C16'];
+const MODULES = ['合同新签', '开票管理', '回款管理', '售后问题', '补丁推送', '客户关怀', '结项转售后', '摸家底'];
 
 const STATUS_DOT: Record<string, { color: string; label: string }> = {
-  submitted_changed: { color: '#52C41A', label: '已提交-有变化' },
-  submitted_unchanged: { color: '#D9D9D9', label: '已提交-无变化' },
+  submitted_changed: { color: '#52C41A', label: '已提交' },
   not_submitted: { color: '#FF4D4F', label: '未提交' },
 };
 
 const STATUS_TAG_COLOR: Record<string, string> = {
   '已提交': 'green',
+  '部分提交': 'orange',
   '部分未提交': 'orange',
   '未提交': 'red',
 };
@@ -147,8 +147,8 @@ export default function WeeklyReport() {
       width: 90,
       align: 'center' as const,
       render: (_: unknown, record: MatrixRow) => {
-        const status = record.modules?.[mod] || 'submitted_unchanged';
-        const st = STATUS_DOT[status] || STATUS_DOT.submitted_unchanged;
+        const status = record.modules?.[mod] || 'not_submitted';
+        const st = STATUS_DOT[status] || STATUS_DOT.not_submitted;
         return (
           <span
             title={st.label}

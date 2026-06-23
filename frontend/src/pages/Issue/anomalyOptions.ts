@@ -10,9 +10,11 @@ export const ISSUE_ANOMALY_OPTIONS = [
   '超期30天未解决',
   '问题挂起',
   '验证中问题过多（单人≥10条）',
+  '客诉风险预警',
 ] as const;
 
-export const ISSUE_ANOMALY_OPTIONS_WITH_NONE = ['无', ...ISSUE_ANOMALY_OPTIONS] as const;
+// 无异常的标准值为 '无问题'（不是 '无'）；空值/NULL 视为待triage，仍算异常
+export const ISSUE_ANOMALY_OPTIONS_WITH_NONE = ['无问题', ...ISSUE_ANOMALY_OPTIONS] as const;
 
 export const ISSUE_ANOMALY_COLOR_MAP: Record<string, string> = {
   补丁未推送导致: 'red',
@@ -26,5 +28,6 @@ export const ISSUE_ANOMALY_COLOR_MAP: Record<string, string> = {
   超期30天未解决: 'orange',
   问题挂起: 'default',
   '验证中问题过多（单人≥10条）': 'cyan',
-  无: 'green',
+  客诉风险预警: 'red',
+  无问题: 'green',
 };

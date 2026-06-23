@@ -1,10 +1,19 @@
 package com.ruoyi.system.controller;
 
+import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import jakarta.servlet.http.HttpServletResponse;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.*;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
@@ -19,6 +28,13 @@ public class CrmPaymentChangeController extends BaseController
 {
     @Autowired
     private ICrmPaymentChangeService changeService;
+
+    /** 导入模板表头（与导出 @Excel 列顺序一致，支持导出→编辑→导入往返） */
+    private static final String[] HEADERS = {
+        "责任人", "客户名称", "合同名称", "变更笔次", "变更金额", "变更次数",
+        "第一次应回款时间", "当前系统时间", "变更后时间", "累计变更时间", "变更原因",
+        "审批时间", "审批结果", "状态"
+    };
 
     @PreAuthorize("@ss.hasPermi('system:paymentChange:list')")
     @GetMapping("/list")
@@ -45,13 +61,6 @@ public class CrmPaymentChangeController extends BaseController
     }
 
     @PreAuthorize("@ss.hasPermi('system:paymentChange:approve')")
-    @PutMapping("/conclude/{id}")
-    public AjaxResult concludeChange(@PathVariable Long id, @RequestBody CrmPaymentChange change)
-    {
-        return toAjax(changeService.approveAndConclude(id, change.getApprovalResult()));
-    }
-
-    @PreAuthorize("@ss.hasPermi('system:paymentChange:approve')")
     @PutMapping("/dispatch/{id}")
     public AjaxResult dispatchChange(@PathVariable Long id, @RequestBody CrmPaymentChange change)
     {
@@ -74,5 +83,167 @@ public class CrmPaymentChangeController extends BaseController
     {
         changeService.generateChanges();
         return success("回款变更记录生成完成");
+    }
+
+    /** 下载导入模板（历史变更铺底用） */
+    @PreAuthorize("@ss.hasPermi('system:paymentChange:import')")
+    @GetMapping("/importTemplate")
+    public void importTemplate(HttpServletResponse response) throws Exception
+    {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        XSSFSheet sheet = wb.createSheet("回款变更导入");
+        CellStyle headerStyle = wb.createCellStyle();
+        headerStyle.setFillForegroundColor(IndexedColors.CORNFLOWER_BLUE.getIndex());
+        headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        Font headerFont = wb.createFont();
+        headerFont.setBold(true);
+        headerFont.setColor(IndexedColors.WHITE.getIndex());
+        headerStyle.setFont(headerFont);
+        headerStyle.setAlignment(HorizontalAlignment.CENTER);
+
+        Row headerRow = sheet.createRow(0);
+        for (int i = 0; i < HEADERS.length; i++) {
+            Cell cell = headerRow.createCell(i);
+            cell.setCellValue(HEADERS[i]);
+            cell.setCellStyle(headerStyle);
+            sheet.setColumnWidth(i, 4000);
+        }
+
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition",
+            "attachment;filename=" + URLEncoder.encode("回款变更导入模板.xlsx", "UTF-8"));
+        wb.write(response.getOutputStream());
+        wb.close();
+    }
+
+    /** 导入历史变更（铺底）：校验表头 → 解析 → upsert(uk_change) */
+    @PreAuthorize("@ss.hasPermi('system:paymentChange:import')")
+    @PostMapping("/importData")
+    public AjaxResult importData(MultipartFile file) throws Exception
+    {
+        Workbook wb = WorkbookFactory.create(file.getInputStream());
+        Sheet sheet = wb.getSheetAt(0);
+        Row headerRow = sheet.getRow(0);
+        if (headerRow == null) {
+            wb.close();
+            return AjaxResult.error("模板有误，请重新下载导入模板后重试");
+        }
+        Map<String, Integer> hMap = new HashMap<>();
+        for (int i = 0; i < headerRow.getLastCellNum(); i++) {
+            String h = getCellStr(headerRow, i);
+            if (h != null && !h.isEmpty()) hMap.put(h, i);
+        }
+        for (String rh : HEADERS) {
+            if (!hMap.containsKey(rh)) {
+                wb.close();
+                return AjaxResult.error("模板有误，请重新下载导入模板后重试");
+            }
+        }
+
+        List<CrmPaymentChange> rows = new ArrayList<>();
+        for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+            Row row = sheet.getRow(i);
+            if (row == null) continue;
+            String customerName = getByHeaders(row, hMap, "客户名称");
+            if (customerName == null || customerName.isEmpty()) continue;
+
+            CrmPaymentChange c = new CrmPaymentChange();
+            c.setCustomerName(customerName);
+            c.setContractName(getByHeaders(row, hMap, "合同名称"));
+            c.setResponsible(getByHeaders(row, hMap, "责任人"));
+            c.setChangeRound(getByHeaders(row, hMap, "变更笔次"));
+            c.setChangeAmount(getDecimalByHeaders(row, hMap, "变更金额"));
+            c.setChangeCount(getIntByHeaders(row, hMap, "变更次数"));
+            c.setFirstPaymentTime(getDateByHeaders(row, hMap, "第一次应回款时间"));
+            c.setCurrentTime(getDateByHeaders(row, hMap, "当前系统时间"));
+            c.setChangedTime(getDateByHeaders(row, hMap, "变更后时间"));
+            c.setCumulativeChangeTime(getByHeaders(row, hMap, "累计变更时间"));
+            c.setChangeReason(getByHeaders(row, hMap, "变更原因"));
+            c.setApprovalTime(getDateByHeaders(row, hMap, "审批时间"));
+            c.setApprovalResult(getByHeaders(row, hMap, "审批结果"));
+            c.setStatus(getByHeaders(row, hMap, "状态"));
+            rows.add(c);
+        }
+        wb.close();
+
+        int ok = changeService.importChanges(rows);
+        Map<String, Object> resultData = new HashMap<>();
+        resultData.put("successCount", ok);
+        return AjaxResult.success("导入完成", resultData);
+    }
+
+    // ===================== Excel 辅助方法 =====================
+
+    private String getByHeaders(Row row, Map<String, Integer> hMap, String... headers)
+    {
+        for (String h : headers) {
+            Integer col = hMap.get(h);
+            if (col != null) {
+                String val = getCellStr(row, col);
+                if (val != null) return val;
+            }
+        }
+        return null;
+    }
+
+    private java.util.Date getDateByHeaders(Row row, Map<String, Integer> hMap, String... headers)
+    {
+        for (String h : headers) {
+            Integer col = hMap.get(h);
+            if (col != null) {
+                java.util.Date d = CrmImportUtils.cellDate(row.getCell(col), h);
+                if (d != null) return d;
+            }
+        }
+        return null;
+    }
+
+    private BigDecimal getDecimalByHeaders(Row row, Map<String, Integer> hMap, String... headers)
+    {
+        for (String h : headers) {
+            Integer col = hMap.get(h);
+            if (col != null) {
+                BigDecimal d = CrmImportUtils.cellDecimal(row.getCell(col), h);
+                if (d != null) return d;
+            }
+        }
+        return null;
+    }
+
+    private Integer getIntByHeaders(Row row, Map<String, Integer> hMap, String... headers)
+    {
+        for (String h : headers) {
+            Integer col = hMap.get(h);
+            if (col != null) {
+                Cell cell = row.getCell(col);
+                if (cell == null) continue;
+                if (cell.getCellType() == CellType.NUMERIC) {
+                    return (int) cell.getNumericCellValue();
+                }
+                if (cell.getCellType() == CellType.STRING) {
+                    String s = cell.getStringCellValue().trim();
+                    if (!s.isEmpty()) {
+                        try { return Integer.parseInt(s); } catch (Exception ignored) {}
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private String getCellStr(Row row, int col)
+    {
+        Cell cell = row.getCell(col);
+        if (cell == null) return null;
+        switch (cell.getCellType()) {
+            case STRING:  return cell.getStringCellValue().trim();
+            case NUMERIC:
+                if (DateUtil.isCellDateFormatted(cell)) {
+                    return new SimpleDateFormat("yyyy-MM-dd").format(cell.getDateCellValue());
+                }
+                return String.valueOf((long) cell.getNumericCellValue());
+            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
+            default:      return null;
+        }
     }
 }

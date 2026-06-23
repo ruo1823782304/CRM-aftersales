@@ -1,6 +1,8 @@
 package com.ruoyi.system.service.impl;
 
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -71,18 +73,6 @@ public class CrmPatchAnomalyServiceImpl implements ICrmPatchAnomalyService
     }
 
     @Override
-    public int conclude(Long id)
-    {
-        CrmPatchAnomaly anomaly = anomalyMapper.selectAnomalyById(id);
-        if (anomaly == null) return 0;
-        CrmPatchAnomaly upd = new CrmPatchAnomaly();
-        upd.setId(id);
-        upd.setStatus("已办结");
-        upd.setUpdateTime(DateUtils.getNowDate());
-        return anomalyMapper.updateAnomaly(upd);
-    }
-
-    @Override
     public int dispatch(Long id, String leaderNote)
     {
         CrmPatchAnomaly existing = anomalyMapper.selectAnomalyById(id);
@@ -111,19 +101,46 @@ public class CrmPatchAnomalyServiceImpl implements ICrmPatchAnomalyService
         // 1. 清理孤儿异常记录（补丁已被删除但异常记录残留）
         anomalyMapper.deleteOrphaned();
 
-        // 2. 查询满足异常条件的补丁并生成
+        // 2. 查询满足异常条件的补丁并生成（C-4：生成时自动判定类别/明细，术语统一为一类/二类，用户仍可手动改）
         List<CrmPatch> patches = anomalyMapper.selectAnomalyPatches();
         List<CrmPatchAnomaly> toInsert = new ArrayList<>();
         for (CrmPatch p : patches) {
+            String[] cls = classifyPatch(p);
             CrmPatchAnomaly existing = anomalyMapper.selectActiveByPatchId(p.getId());
             if (existing == null) {
                 CrmPatchAnomaly a = new CrmPatchAnomaly();
                 a.setPatchId(p.getId());
+                if (cls != null) { a.setAnomalyCategory(cls[0]); a.setAnomalyDetail(cls[1]); }
                 toInsert.add(a);
+            } else if (cls != null && "待提交".equals(existing.getStatus())
+                    && (existing.getAnomalyCategory() == null || existing.getAnomalyCategory().isEmpty())) {
+                CrmPatchAnomaly upd = new CrmPatchAnomaly();
+                upd.setId(existing.getId());
+                upd.setAnomalyCategory(cls[0]);
+                upd.setAnomalyDetail(cls[1]);
+                anomalyMapper.updateAnomaly(upd);
             }
         }
         if (!toInsert.isEmpty()) {
             anomalyMapper.batchInsert(toInsert);
         }
+    }
+
+    /**
+     * C-4：按补丁现有字段自动判定异常「类别 + 明细」（术语统一为一类/二类）。
+     * 一类=建议更新时间已过但补丁仍未推送；二类=已推送但接收人未确认。两条件互斥。
+     */
+    private String[] classifyPatch(CrmPatch p)
+    {
+        if (p.getSuggestUpdateTime() != null && p.getPatchPushTime() == null) {
+            LocalDate suggest = p.getSuggestUpdateTime().toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+            if (suggest.isBefore(LocalDate.now())) {
+                return new String[]{"一类", "建议更新日期截止前仍未推送补丁"};
+            }
+        }
+        if (p.getPatchPushTime() != null && !"是".equals(p.getReceiverConfirmed())) {
+            return new String[]{"二类", "补丁推送但未跟客户二次确认"};
+        }
+        return null;
     }
 }

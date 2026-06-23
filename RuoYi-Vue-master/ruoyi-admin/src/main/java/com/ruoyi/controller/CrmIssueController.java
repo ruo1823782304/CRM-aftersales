@@ -6,8 +6,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddressList;
@@ -162,7 +164,7 @@ public class CrmIssueController extends BaseController
                 "超期30天未解决",
                 "问题挂起",
                 "验证中问题过多（单人≥10条）",
-                "无"
+                "无问题"
         }, 1, maxRows, 0, 0);
         // 问题类型
         addDropdown(sheet, dvHelper, new String[]{"问题", "产品优化", "需求工单"}, 1, maxRows, 3, 3);
@@ -205,15 +207,33 @@ public class CrmIssueController extends BaseController
 
         List<CrmIssue> list = new ArrayList<>();
         List<Map<String, Object>> failDetails = new ArrayList<>();
+        Set<String> seenNos = new HashSet<>();
 
         for (int i = 1; i <= sheet.getLastRowNum(); i++) {
             Row row = sheet.getRow(i);
             if (row == null) continue;
 
-            // 至少有问题编号或客户名称才算有效行
             String issueNo = getByHeaders(row, hMap, "问题编号");
             String customerName = getByHeaders(row, hMap, "客户名称");
+            // 编号与客户名均为空视为空白行，跳过
             if ((issueNo == null || issueNo.isEmpty()) && (customerName == null || customerName.isEmpty())) continue;
+
+            // 问题编号必填校验
+            if (issueNo == null || issueNo.isEmpty()) {
+                Map<String, Object> fail = new HashMap<>();
+                fail.put("row", i + 1);
+                fail.put("msg", "问题编号不能为空（必填）");
+                failDetails.add(fail);
+                continue;
+            }
+            // 问题编号批次内唯一校验
+            if (!seenNos.add(issueNo)) {
+                Map<String, Object> fail = new HashMap<>();
+                fail.put("row", i + 1);
+                fail.put("msg", "问题编号重复：" + issueNo);
+                failDetails.add(fail);
+                continue;
+            }
 
             try {
                 CrmIssue c = new CrmIssue();
@@ -221,7 +241,7 @@ public class CrmIssueController extends BaseController
                 c.setCause(getByHeaders(row, hMap, "原因"));
                 c.setFollowUpPlan(getByHeaders(row, hMap, "后续计划"));
                 c.setIssueCategory(getByHeaders(row, hMap, "问题类型"));
-                c.setFollowResponsibility(getByHeaders(row, hMap, "跟进责任"));
+                // 跟进责任不取 Excel 值，由 Service 按问题状态统一派生（E-1）
                 c.setIssueStatus(getByHeaders(row, hMap, "问题状态"));
                 c.setCurrentProgress(getByHeaders(row, hMap, "目前进度"));
                 c.setPrimaryResponsible(getByHeaders(row, hMap, "首要责任人"));
@@ -242,27 +262,30 @@ public class CrmIssueController extends BaseController
                 c.setResolveTime(getDateByHeaders(row, hMap, "解决时间", "解决时间 "));
                 c.setEstimatedHours(getDecimalByHeaders(row, hMap, "预估工时"));
 
-                // 如果异常情况为空，默认设为"无"
-                if (c.getAnomalySituation() == null || c.getAnomalySituation().isEmpty()) {
-                    c.setAnomalySituation("无");
-                }
+                // 异常情况为空保持空白，不做转换（空值=待triage，按业务规则算异常）
 
                 list.add(c);
             } catch (Exception e) {
                 Map<String, Object> fail = new HashMap<>();
                 fail.put("row", i + 1);
-                fail.put("msg", e.getMessage());
+                fail.put("msg", CrmImportUtils.toFriendlyImportMsg(e));
                 failDetails.add(fail);
             }
         }
         wb.close();
 
-        int count = issueService.importIssues(list);
+        Map<String, Object> imp = issueService.importIssues(list);
+        int inserted = (Integer) imp.get("inserted");
+        @SuppressWarnings("unchecked")
+        List<String> skipped = (List<String>) imp.get("skipped");
 
         Map<String, Object> resultData = new HashMap<>();
-        resultData.put("successCount", count);
+        resultData.put("successCount", inserted);
         resultData.put("failCount", failDetails.size());
         resultData.put("failDetails", failDetails);
+        // 命中已保留异常行 issue_no 而被跳过的问题（保留库中带流程数据的那条）
+        resultData.put("skipCount", skipped.size());
+        resultData.put("skipDetails", skipped);
         return AjaxResult.success("导入完成", resultData);
     }
 
@@ -271,6 +294,13 @@ public class CrmIssueController extends BaseController
     public AjaxResult productSolutions()
     {
         return success(issueService.selectDistinctProductSolutions());
+    }
+
+    /** 查询所有不重复的客户名称（供下拉选择） */
+    @GetMapping("/customerNames")
+    public AjaxResult customerNames()
+    {
+        return success(issueService.selectDistinctCustomerNames());
     }
 
     // ========== 异常相关接口 ==========
@@ -284,6 +314,16 @@ public class CrmIssueController extends BaseController
         startPage();
         List<CrmIssue> list = issueService.selectAnomalyList(query);
         return getDataTable(list);
+    }
+
+    /** 生成异常：异常情况非'无'且未进入流程的问题置为待提交 */
+    @PreAuthorize("@ss.hasPermi('system:issue:edit')")
+    @Log(title = "售后问题", businessType = BusinessType.UPDATE)
+    @GetMapping("/anomaly/generate")
+    public AjaxResult generateAnomalies()
+    {
+        int count = issueService.generateAnomalies();
+        return AjaxResult.success("已生成 " + count + " 条异常", count);
     }
 
     /** 标记异常 */
@@ -308,14 +348,6 @@ public class CrmIssueController extends BaseController
     public AjaxResult submitNote(@RequestBody CrmIssue issue)
     {
         return toAjax(issueService.submitNote(issue));
-    }
-
-    /** 办结 */
-    @PreAuthorize("@ss.hasPermi('system:issue:edit')")
-    @PutMapping("/anomaly/conclude/{id}")
-    public AjaxResult conclude(@PathVariable Long id)
-    {
-        return toAjax(issueService.conclude(id));
     }
 
     /** 下发 */
@@ -358,7 +390,7 @@ public class CrmIssueController extends BaseController
         for (String h : headers) {
             Integer col = hMap.get(h);
             if (col != null) {
-                java.util.Date d = getCellDate(row, col);
+                java.util.Date d = getCellDate(row, col, h);
                 if (d != null) return d;
             }
         }
@@ -370,7 +402,7 @@ public class CrmIssueController extends BaseController
         for (String h : headers) {
             Integer col = hMap.get(h);
             if (col != null) {
-                BigDecimal d = getCellDecimal(row, col);
+                BigDecimal d = getCellDecimal(row, col, h);
                 if (d != null) return d;
             }
         }
@@ -397,7 +429,7 @@ public class CrmIssueController extends BaseController
         }
     }
 
-    private java.util.Date getCellDate(Row row, int col)
+    private java.util.Date getCellDate(Row row, int col, String fieldName)
     {
         Cell cell = row.getCell(col);
         if (cell == null) return null;
@@ -406,28 +438,20 @@ public class CrmIssueController extends BaseController
         }
         if (cell.getCellType() == CellType.STRING) {
             String s = cell.getStringCellValue().trim().replace("\u00a0", " ");
+            if (s.isEmpty()) return null;
             try { return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse(s); } catch (Exception ignored) {}
             try { return new SimpleDateFormat("yyyy-MM-dd HH:mm").parse(s); } catch (Exception ignored) {}
             try { return new SimpleDateFormat("yyyy-MM-dd").parse(s); } catch (Exception ignored) {}
             try { return new SimpleDateFormat("yyyy/MM/dd HH:mm:ss").parse(s); } catch (Exception ignored) {}
             try { return new SimpleDateFormat("yyyy/MM/dd").parse(s); } catch (Exception ignored) {}
+            throw new IllegalArgumentException("\u300c" + fieldName + "\u300d\u65e5\u671f\u683c\u5f0f\u4e0d\u6b63\u786e\uff1a\u5f53\u524d\u586b\u5199\u201c" + s
+                    + "\u201d\uff0c\u8bf7\u4f7f\u7528 yyyy-MM-dd\uff08\u4f8b\uff1a2025-08-15\uff09\uff0c\u4e0d\u8981\u6df7\u5165\u6587\u5b57\u6216\u5176\u4ed6\u7b26\u53f7");
         }
         return null;
     }
 
-    private BigDecimal getCellDecimal(Row row, int col)
+    private BigDecimal getCellDecimal(Row row, int col, String fieldName)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        if (cell.getCellType() == CellType.NUMERIC) {
-            return BigDecimal.valueOf(cell.getNumericCellValue());
-        }
-        if (cell.getCellType() == CellType.STRING) {
-            String s = cell.getStringCellValue().trim().replace(",", "");
-            if (!s.isEmpty()) {
-                try { return new BigDecimal(s); } catch (Exception ignored) {}
-            }
-        }
-        return null;
+        return CrmImportUtils.cellDecimal(row.getCell(col), fieldName);
     }
 }

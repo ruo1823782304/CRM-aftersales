@@ -19,7 +19,6 @@ import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.system.domain.CrmWeeklySnapshot;
 import com.ruoyi.system.domain.CrmWeeklyTrend;
-import com.ruoyi.system.domain.CrmWeeklyUpdateLog;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.system.service.ISysDeptService;
 import com.ruoyi.system.service.ISysUserService;
@@ -45,7 +44,8 @@ public class CrmWeeklyReportController extends BaseController
     @GetMapping("/matrix")
     public AjaxResult getMatrix(@RequestParam(required = false) String weekKey)
     {
-        List<CrmWeeklyUpdateLog> list = weeklyReportService.getMatrix(weekKey);
+        Long deptId = SecurityUtils.getLoginUser().getDeptId();
+        List<Map<String, Object>> list = weeklyReportService.getMatrix(weekKey, deptId);
         return success(list);
     }
 
@@ -54,7 +54,8 @@ public class CrmWeeklyReportController extends BaseController
     @GetMapping("/moduleSummary")
     public AjaxResult getModuleSummary(@RequestParam(required = false) String weekKey)
     {
-        List<Map<String, Object>> list = weeklyReportService.getModuleSummary(weekKey);
+        Long deptId = SecurityUtils.getLoginUser().getDeptId();
+        List<Map<String, Object>> list = weeklyReportService.getModuleSummary(weekKey, deptId);
         return success(list);
     }
 
@@ -173,5 +174,14 @@ public class CrmWeeklyReportController extends BaseController
     public AjaxResult getCurrentWeek()
     {
         return success(weeklyReportService.getCurrentWeekKey());
+    }
+
+    /** 提交本周某模块数据（各业务页面"提交本周数据"按钮调用） */
+    @PostMapping("/submit")
+    public AjaxResult submitWeek(@RequestParam String moduleType)
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        weeklyReportService.submitWeek(loginUser.getUserId(), loginUser.getUser().getNickName(), moduleType);
+        return success();
     }
 }

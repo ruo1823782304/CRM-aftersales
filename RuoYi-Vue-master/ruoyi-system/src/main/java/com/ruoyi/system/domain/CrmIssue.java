@@ -18,7 +18,12 @@ public class CrmIssue extends BaseEntity
     private Long id;
 
     /** 异常情况 */
-    @Excel(name = "异常情况", sort = 1)
+    @Excel(name = "异常情况", sort = 1, combo = {
+            "补丁未推送导致", "补丁引发问题", "补丁未按期提供",
+            "大批量问题（同客户同产品一周内问题≥5个）", "售后解决的需求",
+            "一级故障（宕机等）", "迟报漏报错报", "客诉问题",
+            "超期30天未解决", "问题挂起", "验证中问题过多（单人≥10条）", "无问题"
+    })
     private String anomalySituation;
 
     /** 原因 */
@@ -30,11 +35,11 @@ public class CrmIssue extends BaseEntity
     private String followUpPlan;
 
     /** 问题类型(问题/产品优化/需求工单) */
-    @Excel(name = "问题类型", sort = 5)
+    @Excel(name = "问题类型", sort = 5, combo = {"问题", "产品优化", "需求工单"})
     private String issueCategory;
 
     /** 跟进责任 */
-    @Excel(name = "跟进责任", sort = 6)
+    @Excel(name = "跟进责任", sort = 6, combo = {"技术支持", "客服", "产品"})
     private String followResponsibility;
 
     /** 问题留存时间（天） */
@@ -46,7 +51,9 @@ public class CrmIssue extends BaseEntity
     private String retainNature;
 
     /** 问题状态 */
-    @Excel(name = "问题状态", sort = 9)
+    @Excel(name = "问题状态", sort = 9, combo = {
+            "已解决", "技术支持处理中", "研发处理中", "客户验证中", "客服沟通中", "挂起"
+    })
     private String issueStatus;
 
     /** 目前进度 */
@@ -70,7 +77,7 @@ public class CrmIssue extends BaseEntity
 
     /** 提出时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "提出时间", sort = 14, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "提出时间", sort = 14, width = 30, dateFormat = "yyyy/MM/dd")
     private Date submitTime;
 
     /** 问题描述 */
@@ -111,17 +118,17 @@ public class CrmIssue extends BaseEntity
 
     /** 登记时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "登记时间", sort = 24, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "登记时间", sort = 24, width = 30, dateFormat = "yyyy/MM/dd")
     private Date registerTime;
 
     /** 关闭时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "关闭时间", sort = 25, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "关闭时间", sort = 25, width = 30, dateFormat = "yyyy/MM/dd")
     private Date closeTime;
 
     /** 解决时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "解决时间", sort = 26, width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "解决时间", sort = 26, width = 30, dateFormat = "yyyy/MM/dd")
     private Date resolveTime;
 
     /** 预估工时 */

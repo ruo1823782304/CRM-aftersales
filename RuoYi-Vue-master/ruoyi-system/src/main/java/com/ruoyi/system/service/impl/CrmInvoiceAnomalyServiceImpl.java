@@ -1,6 +1,9 @@
 package com.ruoyi.system.service.impl;
 
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -79,20 +82,6 @@ public class CrmInvoiceAnomalyServiceImpl implements ICrmInvoiceAnomalyService
     }
 
     @Override
-    public int conclude(Long id)
-    {
-        CrmInvoiceAnomaly anomaly = anomalyMapper.selectAnomalyById(id);
-        if (anomaly == null) {
-            return 0;
-        }
-        CrmInvoiceAnomaly upd = new CrmInvoiceAnomaly();
-        upd.setId(id);
-        upd.setStatus("已办结");
-        upd.setUpdateTime(DateUtils.getNowDate());
-        return anomalyMapper.updateAnomaly(upd);
-    }
-
-    @Override
     public int dispatch(Long id, String leaderNote)
     {
         CrmInvoiceAnomaly existing = anomalyMapper.selectAnomalyById(id);
@@ -121,19 +110,49 @@ public class CrmInvoiceAnomalyServiceImpl implements ICrmInvoiceAnomalyService
         // 2. 刷新所有发票 focus，确保查询条件基于最新值
         invoiceService.refreshFocusAll();
 
-        // 3. 查询并生成
+        // 3. 查询并生成（C-4：生成时按字段自动判定异常类别/明细，用户后续仍可手动改）
         List<CrmInvoice> invoices = invoiceMapper.selectAnomalyInvoices();
         List<CrmInvoiceAnomaly> toInsert = new ArrayList<>();
         for (CrmInvoice inv : invoices) {
+            String[] cls = classifyInvoice(inv);
             CrmInvoiceAnomaly existing = anomalyMapper.selectActiveByInvoiceId(inv.getId());
             if (existing == null) {
                 CrmInvoiceAnomaly a = new CrmInvoiceAnomaly();
                 a.setInvoiceId(inv.getId());
+                if (cls != null) { a.setAnomalyCategory(cls[0]); a.setAnomalyDetail(cls[1]); }
                 toInsert.add(a);
+            } else if (cls != null && "待提交".equals(existing.getStatus())
+                    && (existing.getAnomalyCategory() == null || existing.getAnomalyCategory().isEmpty())) {
+                CrmInvoiceAnomaly upd = new CrmInvoiceAnomaly();
+                upd.setId(existing.getId());
+                upd.setAnomalyCategory(cls[0]);
+                upd.setAnomalyDetail(cls[1]);
+                anomalyMapper.updateAnomaly(upd);
             }
         }
         if (!toInsert.isEmpty()) {
             anomalyMapper.batchInsert(toInsert);
         }
+    }
+
+    /**
+     * C-4：按发票现有字段自动判定异常「类别 + 明细」。优先级 一类 &gt; 二类 &gt; 三类。
+     * 触发条件（见 invoiceAnomalyConditions）：已超期 / 距到期&lt;7天且需变更 / 变更次数&gt;=3。
+     */
+    private String[] classifyInvoice(CrmInvoice inv)
+    {
+        if ("已超期".equals(inv.getFocus())) {
+            return new String[]{"一类", "已超期且未开出发票"};
+        }
+        if (inv.getChangeCount() != null && inv.getChangeCount() >= 3) {
+            return new String[]{"一类", "变更次数≥3次"};
+        }
+        if ("是".equals(inv.getNeedChange()) && inv.getInvoiceDueDate() != null) {
+            LocalDate due = inv.getInvoiceDueDate().toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+            if (ChronoUnit.DAYS.between(LocalDate.now(), due) < 7) {
+                return new String[]{"二类", "到期前一周且需要变更开票"};
+            }
+        }
+        return null;
     }
 }

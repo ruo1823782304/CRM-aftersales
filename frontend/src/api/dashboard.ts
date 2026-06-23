@@ -28,9 +28,21 @@ export const getPatchStats = (year?: number) =>
 export const getServiceStats = (year?: number) =>
   request.get('/crm/dashboard/serviceStats', { params: { year } });
 
+/** 结项转售后统计 */
+export const getHandoverStats = (year?: number) =>
+  request.get('/crm/dashboard/handoverStats', { params: { year } });
+
+/** 摸家底统计 */
+export const getMojiadiStats = () =>
+  request.get('/crm/dashboard/mojiadiStats');
+
 /** 环比同比趋势数据 */
 export const getAnomalyTrend = (module: string, months?: number) =>
   request.get('/crm/dashboard/anomalyTrend', { params: { module, months } });
+
+/** 异常统计卡片：按 等级×具体分类 分组 */
+export const getAnomalyStats = (module: string) =>
+  request.get('/crm/dashboard/anomalyStats', { params: { module } });
 
 /** Card 3: 开票变更统计 */
 export const getInvoiceChangeStats = () =>

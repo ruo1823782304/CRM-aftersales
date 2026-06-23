@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmProjectHandoverMapper">
+
+    <resultMap type="com.ruoyi.system.domain.CrmProjectHandover" id="HandoverResult">
+        <result property="id"                column="id"                  />
+        <result property="serviceManager"    column="service_manager"     />
+        <result property="responsibleUserId" column="responsible_user_id" />
+        <result property="customerName"      column="customer_name"       />
+        <result property="projectNo"         column="project_no"          />
+        <result property="projectName"       column="project_name"        />
+        <result property="projectManager"    column="project_manager"     />
+        <result property="flowArriveTime"    column="flow_arrive_time"    />
+        <result property="flowHandleTime"    column="flow_handle_time"    />
+        <result property="flowStatus"        column="flow_status"         />
+        <result property="hasLegacyIssue"    column="has_legacy_issue"    />
+        <result property="legacyIssueSolution" column="legacy_issue_solution" />
+        <result property="createTime"        column="create_time"         />
+        <result property="updateTime"        column="update_time"         />
+    </resultMap>
+
+    <sql id="selectHandoverVo">
+        select id, service_manager, responsible_user_id, customer_name, project_no,
+               project_name, project_manager, flow_arrive_time, flow_handle_time,
+               flow_status, has_legacy_issue, legacy_issue_solution, create_time, update_time
+        from crm_project_handover
+    </sql>
+
+    <!-- 异常触发条件：已打回 或 待处理且流程到达≥7日未处理（供异常模块复用） -->
+    <sql id="handoverAnomalyTriggerConditions">
+        (
+            flow_status = '已打回'
+            or (flow_status = '待处理' and flow_arrive_time is not null
+                and flow_arrive_time &lt;= DATE_SUB(NOW(), INTERVAL 7 DAY))
+        )
+    </sql>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmProjectHandover" resultMap="HandoverResult">
+        <include refid="selectHandoverVo"/>
+        <where>
+            <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="projectNo != null and projectNo != ''"> and project_no like concat('%', #{projectNo}, '%')</if>
+            <if test="projectName != null and projectName != ''"> and project_name like concat('%', #{projectName}, '%')</if>
+            <if test="serviceManager != null and serviceManager != ''"> and service_manager like concat('%', #{serviceManager}, '%')</if>
+            <if test="flowStatus != null and flowStatus != ''"> and flow_status = #{flowStatus}</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and (
+                    responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            responsible_user_id is null
+                            and service_manager in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
+            </if>
+        </where>
+        order by create_time desc
+    </select>
+
+    <select id="selectById" parameterType="Long" resultMap="HandoverResult">
+        <include refid="selectHandoverVo"/>
+        where id = #{id}
+    </select>
+
+    <select id="selectByProjectNo" resultMap="HandoverResult">
+        select id, project_no from crm_project_handover
+        where project_no = #{projectNo}
+        limit 1
+    </select>
+
+    <select id="selectByIds" parameterType="Long" resultMap="HandoverResult">
+        <include refid="selectHandoverVo"/>
+        where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectAnomalyHandovers" resultMap="HandoverResult">
+        <include refid="selectHandoverVo"/>
+        where <include refid="handoverAnomalyTriggerConditions"/>
+    </select>
+
+    <insert id="insertHandover" parameterType="com.ruoyi.system.domain.CrmProjectHandover" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_project_handover
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="serviceManager != null and serviceManager != ''">service_manager,</if>
+            <if test="responsibleUserId != null">responsible_user_id,</if>
+            <if test="customerName != null and customerName != ''">customer_name,</if>
+            <if test="projectNo != null and projectNo != ''">project_no,</if>
+            <if test="projectName != null and projectName != ''">project_name,</if>
+            <if test="projectManager != null and projectManager != ''">project_manager,</if>
+            <if test="flowArriveTime != null">flow_arrive_time,</if>
+            <if test="flowHandleTime != null">flow_handle_time,</if>
+            <if test="flowStatus != null and flowStatus != ''">flow_status,</if>
+            <if test="hasLegacyIssue != null">has_legacy_issue,</if>
+            <if test="legacyIssueSolution != null">legacy_issue_solution,</if>
+            <if test="createTime != null">create_time,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="serviceManager != null and serviceManager != ''">#{serviceManager},</if>
+            <if test="responsibleUserId != null">#{responsibleUserId},</if>
+            <if test="customerName != null and customerName != ''">#{customerName},</if>
+            <if test="projectNo != null and projectNo != ''">#{projectNo},</if>
+            <if test="projectName != null and projectName != ''">#{projectName},</if>
+            <if test="projectManager != null and projectManager != ''">#{projectManager},</if>
+            <if test="flowArriveTime != null">#{flowArriveTime},</if>
+            <if test="flowHandleTime != null">#{flowHandleTime},</if>
+            <if test="flowStatus != null and flowStatus != ''">#{flowStatus},</if>
+            <if test="hasLegacyIssue != null">#{hasLegacyIssue},</if>
+            <if test="legacyIssueSolution != null">#{legacyIssueSolution},</if>
+            <if test="createTime != null">#{createTime},</if>
+        </trim>
+    </insert>
+
+    <update id="updateHandover" parameterType="com.ruoyi.system.domain.CrmProjectHandover">
+        update crm_project_handover
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="serviceManager != null">service_manager = #{serviceManager},</if>
+            <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
+            <if test="customerName != null">customer_name = #{customerName},</if>
+            <if test="projectNo != null">project_no = #{projectNo},</if>
+            <if test="projectName != null">project_name = #{projectName},</if>
+            <if test="projectManager != null">project_manager = #{projectManager},</if>
+            <if test="flowArriveTime != null">flow_arrive_time = #{flowArriveTime},</if>
+            <if test="flowHandleTime != null">flow_handle_time = #{flowHandleTime},</if>
+            <if test="flowStatus != null">flow_status = #{flowStatus},</if>
+            <if test="hasLegacyIssue != null">has_legacy_issue = #{hasLegacyIssue},</if>
+            <if test="legacyIssueSolution != null">legacy_issue_solution = #{legacyIssueSolution},</if>
+            update_time = NOW(),
+        </trim>
+        where id = #{id}
+    </update>
+
+    <delete id="deleteByIds" parameterType="Long">
+        delete from crm_project_handover where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+</mapper>

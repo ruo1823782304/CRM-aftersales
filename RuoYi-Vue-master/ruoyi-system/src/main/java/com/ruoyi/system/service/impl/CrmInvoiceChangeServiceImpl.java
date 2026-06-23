@@ -4,12 +4,10 @@ import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import com.ruoyi.common.utils.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import com.ruoyi.system.domain.CrmInvoice;
 import com.ruoyi.system.domain.CrmInvoiceChange;
@@ -67,25 +65,8 @@ public class CrmInvoiceChangeServiceImpl implements ICrmInvoiceChangeService
             change.setCumulativeChangeTime(days + "天");
         }
 
-        change.setStatus("已提交");
+        change.setStatus("待审批");
         return changeMapper.updateChange(change);
-    }
-
-    @Override
-    public int approveAndConclude(Long id, String approvalResult)
-    {
-        CrmInvoiceChange existing = changeMapper.selectChangeById(id);
-        if (existing == null) return 0;
-
-        String username = SecurityUtils.getUsername();
-        String entry = nowStr() + " " + username + "：" + approvalResult.trim();
-
-        CrmInvoiceChange upd = new CrmInvoiceChange();
-        upd.setId(id);
-        upd.setApprovalResult(appendHistory(existing.getApprovalResult(), entry));
-        upd.setApprovalTime(new Date());
-        upd.setStatus("已办结");
-        return changeMapper.updateChange(upd);
     }
 
     @Override
@@ -101,36 +82,66 @@ public class CrmInvoiceChangeServiceImpl implements ICrmInvoiceChangeService
         upd.setId(id);
         upd.setApprovalResult(appendHistory(existing.getApprovalResult(), entry));
         upd.setApprovalTime(new Date());
-        upd.setStatus("待提交");
+        upd.setStatus("已完结");
         return changeMapper.updateChange(upd);
     }
 
     @Override
-    @Scheduled(cron = "0 20 1 * * ?")
+    public int triggerChange(Long invoiceId)
+    {
+        if (invoiceId == null) return 0;
+        // 一笔同时只有一条未完结变更：已有则不新建
+        if (changeMapper.selectOpenByInvoiceId(invoiceId) != null) return 0;
+        CrmInvoice inv = invoiceMapper.selectCrmInvoiceById(invoiceId);
+        if (inv == null) return 0;
+
+        Integer maxCnt = changeMapper.selectMaxChangeCount(invoiceId);
+        CrmInvoiceChange last = changeMapper.selectLatestByInvoiceId(invoiceId);
+
+        CrmInvoiceChange c = new CrmInvoiceChange();
+        c.setInvoiceId(invoiceId);
+        c.setCustomerName(inv.getCustomerName());
+        c.setContractName(inv.getContractName());
+        c.setResponsible(inv.getResponsible());
+        c.setChangeRound(inv.getPaymentRound());
+        c.setChangeAmount(inv.getAmount());
+        c.setChangeCount((maxCnt == null ? 0 : maxCnt) + 1);
+        c.setFirstInvoiceTime(inv.getFirstInvoiceTime());
+        c.setCurrentTime(inv.getInvoiceDueDate());
+        c.setChangeReason(last == null ? "" : last.getChangeReason()); // 继承上一条变更原因
+        c.setStatus("待提交");
+        return changeMapper.insertChange(c);
+    }
+
+    @Override
+    public int cleanupAbandoned(Long invoiceId)
+    {
+        return invoiceId == null ? 0 : changeMapper.deleteAbandoned(invoiceId);
+    }
+
+    @Override
+    public int importChanges(List<CrmInvoiceChange> rows)
+    {
+        if (rows == null || rows.isEmpty()) return 0;
+        int ok = 0;
+        for (CrmInvoiceChange r : rows)
+        {
+            if (r.getCustomerName() == null || r.getCustomerName().isEmpty()) continue;
+            Long invId = invoiceMapper.selectIdByBusinessKey(r.getCustomerName(), r.getContractName(), r.getChangeRound());
+            r.setInvoiceId(invId); // 匹配不到也允许入库(留空)
+            if (r.getChangeCount() == null) r.setChangeCount(1);
+            if (r.getStatus() == null || r.getStatus().isEmpty()) r.setStatus("待提交");
+            ok += changeMapper.insertChange(r); // upsert by uk_change
+        }
+        return ok;
+    }
+
+    @Override
     public void generateChanges()
     {
-        changeMapper.deleteOrphaned();
-
-        List<CrmInvoice> invoices = invoiceMapper.selectChangeInvoices();
-        List<CrmInvoiceChange> toInsert = new ArrayList<>();
-        for (CrmInvoice inv : invoices)
+        for (CrmInvoice inv : invoiceMapper.selectChangeInvoices())
         {
-            CrmInvoiceChange active = changeMapper.selectActiveByInvoiceId(inv.getId());
-            if (active == null)
-            {
-                CrmInvoiceChange c = new CrmInvoiceChange();
-                c.setInvoiceId(inv.getId());
-                c.setChangeRound(inv.getPaymentRound());
-                c.setChangeAmount(inv.getAmount());
-                c.setChangeCount(inv.getChangeCount());
-                c.setFirstInvoiceTime(inv.getFirstInvoiceTime());
-                c.setCurrentTime(inv.getInvoiceDueDate());
-                toInsert.add(c);
-            }
-        }
-        if (!toInsert.isEmpty())
-        {
-            changeMapper.batchInsert(toInsert);
+            triggerChange(inv.getId());
         }
     }
 }

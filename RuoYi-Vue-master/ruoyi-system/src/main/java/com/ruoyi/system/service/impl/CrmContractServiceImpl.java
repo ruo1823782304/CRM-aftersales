@@ -4,8 +4,11 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,15 +34,16 @@ public class CrmContractServiceImpl implements ICrmContractService
     private ICrmWeeklyReportService weeklyReportService;
 
     /**
-     * 根据维护开始时间和是否办结，计算关注标识。
-     * 公式对应 maintainStart - today：
-     *   <0  → 已超期 | <14 → 2周 | <28 → 4周 | <42 → 6周
-     *   <60 → 60天内 | <90 → 90天内 | >=90 → 大于90天
-     *   已办结 → 保持原值（不再强制覆盖为"无需关注"）
+     * 根据维护开始时间、是否能正常签署，计算关注标识。优先级：
+     *   已完成(原值锁) → 已完成（关注标识手动置为已完成后保持，作为合同"办结"出口）
+     *   不能正常签署   → 不能签署（canSign=否）
+     *   否则按 maintainStart - today：
+     *     <0 → 已超期 | <=14 → 2周 | <=28 → 4周 | <=42 → 6周
+     *     <=60 → 60天内 | <=90 → 90天内 | >90 → 大于90天
      */
-    public static String calcFocus(Date maintainStart, String isConcluded, String currentFocus) {
+    public static String calcFocus(Date maintainStart, String currentFocus, String canSign) {
         if ("已完成".equals(currentFocus)) return "已完成";
-        if ("已办结".equals(isConcluded)) return currentFocus;
+        if ("否".equals(canSign)) return "不能签署";
         if (maintainStart == null) return null;
         LocalDate start = maintainStart.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
         long days = ChronoUnit.DAYS.between(LocalDate.now(), start);
@@ -64,12 +68,18 @@ public class CrmContractServiceImpl implements ICrmContractService
         return crmContractMapper.selectCrmContractList(crmContract);
     }
 
-    /** 自动计算差异金额 = 实际签署金额 - 预计维护金额 */
+    /**
+     * 自动计算差异金额 = 实际签署金额 - 预计维护金额，并据此填写「签署金额变更方向」(C-7)。
+     * 方向供年底对账用：实际>预计→增加 / 实际<预计→减少 / 相等→相等。变更原因由用户手填，此处不动。
+     */
     private void calcDiffAmount(CrmContract c) {
         BigDecimal actual    = c.getActualAmount();
         BigDecimal estimated = c.getEstimatedAmount();
         if (actual != null && estimated != null) {
-            c.setDiffAmount(actual.subtract(estimated));
+            BigDecimal diff = actual.subtract(estimated);
+            c.setDiffAmount(diff);
+            int cmp = diff.signum();
+            c.setAmountChangeDirection(cmp > 0 ? "增加" : (cmp < 0 ? "减少" : "相等"));
         }
     }
 
@@ -77,7 +87,7 @@ public class CrmContractServiceImpl implements ICrmContractService
     public int insertCrmContract(CrmContract crmContract)
     {
         fillResponsibleUserId(crmContract);
-        crmContract.setFocus(calcFocus(crmContract.getMaintainStart(), crmContract.getIsConcluded(), crmContract.getFocus()));
+        crmContract.setFocus(calcFocus(crmContract.getMaintainStart(), crmContract.getFocus(), crmContract.getCanSign()));
         calcDiffAmount(crmContract);
         crmContract.setCreateTime(DateUtils.getNowDate());
         int rows = crmContractMapper.insertCrmContract(crmContract);
@@ -89,7 +99,7 @@ public class CrmContractServiceImpl implements ICrmContractService
     public int updateCrmContract(CrmContract crmContract)
     {
         fillResponsibleUserId(crmContract);
-        crmContract.setFocus(calcFocus(crmContract.getMaintainStart(), crmContract.getIsConcluded(), crmContract.getFocus()));
+        crmContract.setFocus(calcFocus(crmContract.getMaintainStart(), crmContract.getFocus(), crmContract.getCanSign()));
         calcDiffAmount(crmContract);
         crmContract.setUpdateTime(DateUtils.getNowDate());
         int rows = crmContractMapper.updateCrmContract(crmContract);
@@ -123,6 +133,12 @@ public class CrmContractServiceImpl implements ICrmContractService
                 crmContract.getCustomerName(), crmContract.getProductMode(), crmContract.getContractNo());
         if (existing != null) {
             crmContract.setId(existing.getId());
+            // 导入不修改这些字段（仅更新分支用库中原值覆盖导入值）：
+            //   客户名称/产品模块为匹配主键本就不变；差异金额由 calcDiffAmount 系统重算；
+            //   故此处仅需锁定「客户经理」与「特殊异常确认」。
+            crmContract.setResponsible(existing.getResponsible());
+            crmContract.setResponsibleUserId(existing.getResponsibleUserId());
+            crmContract.setSpecialAnomalyConfirm(existing.getSpecialAnomalyConfirm());
             updateCrmContract(crmContract);
         } else {
             insertCrmContract(crmContract);
@@ -140,21 +156,21 @@ public class CrmContractServiceImpl implements ICrmContractService
     public void refreshFocusDaily()
     {
         CrmContract query = new CrmContract();
-        query.setIsConcluded("全部");
         List<CrmContract> all = crmContractMapper.selectCrmContractList(query);
+        // 按新的关注标识分组，每组只发一条批量 UPDATE（关注标识种类有限，最多约 9 条），避免逐行 N 次往返
+        Map<String, List<Long>> focusToIds = new HashMap<>();
         for (CrmContract c : all) {
             if ("已完成".equals(c.getFocus())) {
                 continue;
             }
-            String newFocus = calcFocus(c.getMaintainStart(), c.getIsConcluded(), c.getFocus());
+            String newFocus = calcFocus(c.getMaintainStart(), c.getFocus(), c.getCanSign());
             if (newFocus == null || newFocus.equals(c.getFocus())) {
                 continue;
             }
-            CrmContract upd = new CrmContract();
-            upd.setId(c.getId());
-            upd.setFocus(newFocus);
-            upd.setUpdateTime(DateUtils.getNowDate());
-            crmContractMapper.updateCrmContract(upd);
+            focusToIds.computeIfAbsent(newFocus, k -> new ArrayList<>()).add(c.getId());
+        }
+        for (Map.Entry<String, List<Long>> e : focusToIds.entrySet()) {
+            crmContractMapper.updateFocusBatch(e.getValue(), e.getKey());
         }
     }
 

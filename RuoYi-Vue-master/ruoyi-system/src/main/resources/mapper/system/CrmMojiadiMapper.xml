@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmMojiadiMapper">
+
+    <resultMap type="com.ruoyi.system.domain.CrmMojiadi" id="MojiadiResult">
+        <result property="id"                      column="id"                        />
+        <result property="focusType"              column="focus_type"                />
+        <result property="maintainType"           column="maintain_type"             />
+        <result property="adjustContent"          column="adjust_content"            />
+        <result property="serviceManager"         column="service_manager"           />
+        <result property="responsibleUserId"      column="responsible_user_id"       />
+        <result property="beforeCustomerName"     column="before_customer_name"      />
+        <result property="beforeProductName"      column="before_product_name"       />
+        <result property="beforeMajorVersion"     column="before_major_version"      />
+        <result property="beforeMinorVersion"     column="before_minor_version"      />
+        <result property="beforeUsageStatus"      column="before_usage_status"       />
+        <result property="beforeConfirmDate"      column="before_confirm_date"       />
+        <result property="beforeOurConfirmer"     column="before_our_confirmer"      />
+        <result property="beforeCustomerConfirmer" column="before_customer_confirmer" />
+        <result property="beforeRemark"           column="before_remark"             />
+        <result property="afterCustomerName"      column="after_customer_name"       />
+        <result property="afterProductName"       column="after_product_name"        />
+        <result property="afterMajorVersion"      column="after_major_version"       />
+        <result property="afterMinorVersion"      column="after_minor_version"       />
+        <result property="afterUsageStatus"       column="after_usage_status"        />
+        <result property="afterConfirmDate"       column="after_confirm_date"        />
+        <result property="afterOurConfirmer"      column="after_our_confirmer"       />
+        <result property="afterCustomerConfirmer" column="after_customer_confirmer"  />
+        <result property="afterRemark"            column="after_remark"              />
+        <result property="maintainStartTime"      column="maintain_start_time"       />
+        <result property="maintainEndTime"        column="maintain_end_time"         />
+        <result property="createTime"             column="create_time"               />
+        <result property="updateTime"             column="update_time"               />
+    </resultMap>
+
+    <sql id="selectMojiadiVo">
+        select id, focus_type, maintain_type, adjust_content, service_manager, responsible_user_id,
+               before_customer_name, before_product_name, before_major_version, before_minor_version,
+               before_usage_status, before_confirm_date, before_our_confirmer, before_customer_confirmer, before_remark,
+               after_customer_name, after_product_name, after_major_version, after_minor_version,
+               after_usage_status, after_confirm_date, after_our_confirmer, after_customer_confirmer, after_remark,
+               maintain_start_time, maintain_end_time, create_time, update_time
+        from crm_mojiadi
+    </sql>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmMojiadi" resultMap="MojiadiResult">
+        <include refid="selectMojiadiVo"/>
+        <where>
+            <if test="focusType != null and focusType != ''"> and focus_type = #{focusType}</if>
+            <if test="maintainType != null and maintainType != ''"> and maintain_type = #{maintainType}</if>
+            <if test="serviceManager != null and serviceManager != ''"> and service_manager like concat('%', #{serviceManager}, '%')</if>
+            <if test="beforeCustomerName != null and beforeCustomerName != ''"> and (before_customer_name like concat('%', #{beforeCustomerName}, '%') or after_customer_name like concat('%', #{beforeCustomerName}, '%'))</if>
+            <if test="beforeProductName != null and beforeProductName != ''"> and (before_product_name like concat('%', #{beforeProductName}, '%') or after_product_name like concat('%', #{beforeProductName}, '%'))</if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and (
+                    responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            responsible_user_id is null
+                            and service_manager in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
+            </if>
+        </where>
+        order by create_time desc
+    </select>
+
+    <select id="selectById" parameterType="Long" resultMap="MojiadiResult">
+        <include refid="selectMojiadiVo"/>
+        where id = #{id}
+    </select>
+
+    <select id="selectByIds" parameterType="Long" resultMap="MojiadiResult">
+        <include refid="selectMojiadiVo"/>
+        where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <insert id="insertMojiadi" parameterType="com.ruoyi.system.domain.CrmMojiadi" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_mojiadi
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="focusType != null and focusType != ''">focus_type,</if>
+            <if test="maintainType != null and maintainType != ''">maintain_type,</if>
+            <if test="adjustContent != null and adjustContent != ''">adjust_content,</if>
+            <if test="serviceManager != null and serviceManager != ''">service_manager,</if>
+            <if test="responsibleUserId != null">responsible_user_id,</if>
+            <if test="beforeCustomerName != null and beforeCustomerName != ''">before_customer_name,</if>
+            <if test="beforeProductName != null and beforeProductName != ''">before_product_name,</if>
+            <if test="beforeMajorVersion != null and beforeMajorVersion != ''">before_major_version,</if>
+            <if test="beforeMinorVersion != null and beforeMinorVersion != ''">before_minor_version,</if>
+            <if test="beforeUsageStatus != null and beforeUsageStatus != ''">before_usage_status,</if>
+            <if test="beforeConfirmDate != null">before_confirm_date,</if>
+            <if test="beforeOurConfirmer != null and beforeOurConfirmer != ''">before_our_confirmer,</if>
+            <if test="beforeCustomerConfirmer != null and beforeCustomerConfirmer != ''">before_customer_confirmer,</if>
+            <if test="beforeRemark != null and beforeRemark != ''">before_remark,</if>
+            <if test="afterCustomerName != null and afterCustomerName != ''">after_customer_name,</if>
+            <if test="afterProductName != null and afterProductName != ''">after_product_name,</if>
+            <if test="afterMajorVersion != null and afterMajorVersion != ''">after_major_version,</if>
+            <if test="afterMinorVersion != null and afterMinorVersion != ''">after_minor_version,</if>
+            <if test="afterUsageStatus != null and afterUsageStatus != ''">after_usage_status,</if>
+            <if test="afterConfirmDate != null">after_confirm_date,</if>
+            <if test="afterOurConfirmer != null and afterOurConfirmer != ''">after_our_confirmer,</if>
+            <if test="afterCustomerConfirmer != null and afterCustomerConfirmer != ''">after_customer_confirmer,</if>
+            <if test="afterRemark != null and afterRemark != ''">after_remark,</if>
+            <if test="maintainStartTime != null">maintain_start_time,</if>
+            <if test="maintainEndTime != null">maintain_end_time,</if>
+            <if test="createTime != null">create_time,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="focusType != null and focusType != ''">#{focusType},</if>
+            <if test="maintainType != null and maintainType != ''">#{maintainType},</if>
+            <if test="adjustContent != null and adjustContent != ''">#{adjustContent},</if>
+            <if test="serviceManager != null and serviceManager != ''">#{serviceManager},</if>
+            <if test="responsibleUserId != null">#{responsibleUserId},</if>
+            <if test="beforeCustomerName != null and beforeCustomerName != ''">#{beforeCustomerName},</if>
+            <if test="beforeProductName != null and beforeProductName != ''">#{beforeProductName},</if>
+            <if test="beforeMajorVersion != null and beforeMajorVersion != ''">#{beforeMajorVersion},</if>
+            <if test="beforeMinorVersion != null and beforeMinorVersion != ''">#{beforeMinorVersion},</if>
+            <if test="beforeUsageStatus != null and beforeUsageStatus != ''">#{beforeUsageStatus},</if>
+            <if test="beforeConfirmDate != null">#{beforeConfirmDate},</if>
+            <if test="beforeOurConfirmer != null and beforeOurConfirmer != ''">#{beforeOurConfirmer},</if>
+            <if test="beforeCustomerConfirmer != null and beforeCustomerConfirmer != ''">#{beforeCustomerConfirmer},</if>
+            <if test="beforeRemark != null and beforeRemark != ''">#{beforeRemark},</if>
+            <if test="afterCustomerName != null and afterCustomerName != ''">#{afterCustomerName},</if>
+            <if test="afterProductName != null and afterProductName != ''">#{afterProductName},</if>
+            <if test="afterMajorVersion != null and afterMajorVersion != ''">#{afterMajorVersion},</if>
+            <if test="afterMinorVersion != null and afterMinorVersion != ''">#{afterMinorVersion},</if>
+            <if test="afterUsageStatus != null and afterUsageStatus != ''">#{afterUsageStatus},</if>
+            <if test="afterConfirmDate != null">#{afterConfirmDate},</if>
+            <if test="afterOurConfirmer != null and afterOurConfirmer != ''">#{afterOurConfirmer},</if>
+            <if test="afterCustomerConfirmer != null and afterCustomerConfirmer != ''">#{afterCustomerConfirmer},</if>
+            <if test="afterRemark != null and afterRemark != ''">#{afterRemark},</if>
+            <if test="maintainStartTime != null">#{maintainStartTime},</if>
+            <if test="maintainEndTime != null">#{maintainEndTime},</if>
+            <if test="createTime != null">#{createTime},</if>
+        </trim>
+    </insert>
+
+    <update id="updateMojiadi" parameterType="com.ruoyi.system.domain.CrmMojiadi">
+        update crm_mojiadi
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="focusType != null">focus_type = #{focusType},</if>
+            <if test="maintainType != null">maintain_type = #{maintainType},</if>
+            <if test="adjustContent != null">adjust_content = #{adjustContent},</if>
+            <if test="serviceManager != null">service_manager = #{serviceManager},</if>
+            <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
+            <if test="beforeCustomerName != null">before_customer_name = #{beforeCustomerName},</if>
+            <if test="beforeProductName != null">before_product_name = #{beforeProductName},</if>
+            <if test="beforeMajorVersion != null">before_major_version = #{beforeMajorVersion},</if>
+            <if test="beforeMinorVersion != null">before_minor_version = #{beforeMinorVersion},</if>
+            <if test="beforeUsageStatus != null">before_usage_status = #{beforeUsageStatus},</if>
+            <if test="beforeConfirmDate != null">before_confirm_date = #{beforeConfirmDate},</if>
+            <if test="beforeOurConfirmer != null">before_our_confirmer = #{beforeOurConfirmer},</if>
+            <if test="beforeCustomerConfirmer != null">before_customer_confirmer = #{beforeCustomerConfirmer},</if>
+            <if test="beforeRemark != null">before_remark = #{beforeRemark},</if>
+            <if test="afterCustomerName != null">after_customer_name = #{afterCustomerName},</if>
+            <if test="afterProductName != null">after_product_name = #{afterProductName},</if>
+            <if test="afterMajorVersion != null">after_major_version = #{afterMajorVersion},</if>
+            <if test="afterMinorVersion != null">after_minor_version = #{afterMinorVersion},</if>
+            <if test="afterUsageStatus != null">after_usage_status = #{afterUsageStatus},</if>
+            <if test="afterConfirmDate != null">after_confirm_date = #{afterConfirmDate},</if>
+            <if test="afterOurConfirmer != null">after_our_confirmer = #{afterOurConfirmer},</if>
+            <if test="afterCustomerConfirmer != null">after_customer_confirmer = #{afterCustomerConfirmer},</if>
+            <if test="afterRemark != null">after_remark = #{afterRemark},</if>
+            <if test="maintainStartTime != null">maintain_start_time = #{maintainStartTime},</if>
+            <if test="maintainEndTime != null">maintain_end_time = #{maintainEndTime},</if>
+            update_time = NOW(),
+        </trim>
+        where id = #{id}
+    </update>
+
+    <delete id="deleteByIds" parameterType="Long">
+        delete from crm_mojiadi where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <update id="updateFocusToHistory">
+        update crm_mojiadi set focus_type = '历史调整' where focus_type = '本周调整'
+    </update>
+
+</mapper>

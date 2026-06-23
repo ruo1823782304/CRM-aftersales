@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmDispatchTaskMapper">
+
+    <resultMap type="com.ruoyi.system.domain.CrmDispatchTask" id="CrmDispatchTaskResult">
+        <id     property="id"                column="id"/>
+        <result property="source"            column="source"/>
+        <result property="refId"             column="ref_id"/>
+        <result property="refKey"            column="ref_key"/>
+        <result property="taskName"          column="task_name"/>
+        <result property="node"              column="node"/>
+        <result property="customerName"      column="customer_name"/>
+        <result property="productMode"       column="product_mode"/>
+        <result property="responsible"       column="responsible"/>
+        <result property="responsibleUserId" column="responsible_user_id"/>
+        <result property="taskDesc"          column="task_desc"/>
+        <result property="amountOrFreq"      column="amount_or_freq"/>
+        <result property="dispatchTime"      column="dispatch_time"/>
+        <result property="windowStart"       column="window_start"/>
+        <result property="windowEnd"         column="window_end"/>
+        <result property="dueDate"           column="due_date"/>
+        <result property="status"            column="status"/>
+        <result property="processTime"       column="process_time"/>
+        <result property="processDesc"       column="process_desc"/>
+        <result property="submitPath"        column="submit_path"/>
+        <result property="taskYear"          column="task_year"/>
+        <result property="createTime"        column="create_time"/>
+        <result property="updateTime"        column="update_time"/>
+    </resultMap>
+
+    <sql id="cols">
+        id, source, ref_id, ref_key, task_name, node, customer_name, product_mode, responsible,
+        responsible_user_id, task_desc, amount_or_freq, dispatch_time, window_start, window_end,
+        due_date, status, process_time, process_desc, submit_path, task_year, create_time, update_time
+    </sql>
+
+    <sql id="scopeFilter">
+        <if test="params != null and params.responsibleUserIdScope != null">
+            and (
+                responsible_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                <if test="params.responsibleScope != null">
+                    or (
+                        responsible_user_id is null
+                        and responsible in
+                        <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                    )
+                </if>
+            )
+        </if>
+    </sql>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmDispatchTask" resultMap="CrmDispatchTaskResult">
+        select <include refid="cols"/> from crm_dispatch_task
+        <where>
+            <if test="source != null and source != ''"> and source = #{source}</if>
+            <if test="status != null and status != ''"> and status = #{status}</if>
+            <if test="taskYear != null"> and task_year = #{taskYear}</if>
+            <include refid="scopeFilter"/>
+        </where>
+        order by dispatch_time, source, customer_name
+    </select>
+
+    <select id="selectMyTasks" parameterType="com.ruoyi.system.domain.CrmDispatchTask" resultMap="CrmDispatchTaskResult">
+        select <include refid="cols"/> from crm_dispatch_task
+        <where>
+            <if test="source != null and source != ''"> and source = #{source}</if>
+            <if test="status != null and status != ''"> and status = #{status}</if>
+            <if test="taskYear != null"> and task_year = #{taskYear}</if>
+            <if test="keyword != null and keyword != ''">
+                and (customer_name like concat('%', #{keyword}, '%')
+                     or task_name like concat('%', #{keyword}, '%')
+                     or product_mode like concat('%', #{keyword}, '%')
+                     or responsible like concat('%', #{keyword}, '%'))
+            </if>
+            <include refid="scopeFilter"/>
+        </where>
+        order by window_end, customer_name
+    </select>
+
+    <!-- 统一我的任务/台账：新签+客户服务(crm_dispatch_task) UNION 补丁(crm_patch_task_detail)。
+         补丁行：source='补丁'、ref_id=明细id(供前端确认调用)、node=补丁版本编号、responsible=客服经理、
+         窗口/到期=建议更新时间、status 待确认→待处理/已确认→已处理、process_time=确认时间。
+         补丁数据范围按 service_manager IN(昵称列表) 过滤；单条 UNION 让 PageHelper 正确分页。 -->
+    <select id="selectUnifiedMyTasks" parameterType="com.ruoyi.system.domain.CrmDispatchTask" resultMap="CrmDispatchTaskResult">
+        select * from (
+            select <include refid="cols"/>
+            from crm_dispatch_task
+            <where>
+                <include refid="scopeFilter"/>
+            </where>
+
+            union all
+
+            select
+                d.id                                            as id,
+                '补丁'                                          as source,
+                d.id                                            as ref_id,
+                ''                                              as ref_key,
+                '补丁推送'                                       as task_name,
+                d.patch_version                                 as node,
+                d.customer_name                                 as customer_name,
+                d.product_module                                as product_mode,
+                d.service_manager                               as responsible,
+                null                                            as responsible_user_id,
+                concat('补丁版本 ', ifnull(d.patch_version, '')) as task_desc,
+                concat('版本 ', ifnull(d.version, ''))          as amount_or_freq,
+                d.suggest_update_time                           as dispatch_time,
+                d.suggest_update_time                           as window_start,
+                d.suggest_update_time                           as window_end,
+                d.suggest_update_time                           as due_date,
+                case when d.status = '已确认' then '已处理' else '待处理' end as status,
+                d.confirm_time                                  as process_time,
+                ''                                              as process_desc,
+                ''                                              as submit_path,
+                year(d.suggest_update_time)                     as task_year,
+                d.create_time                                   as create_time,
+                d.update_time                                   as update_time
+            from crm_patch_task_detail d
+            <where>
+                <if test="params != null and params.responsibleScope != null">
+                    and d.service_manager in
+                    <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                </if>
+            </where>
+        ) u
+        <where>
+            <if test="source != null and source != ''"> and u.source = #{source}</if>
+            <if test="status != null and status != ''"> and u.status = #{status}</if>
+            <if test="taskYear != null"> and u.task_year = #{taskYear}</if>
+            <if test="keyword != null and keyword != ''">
+                and (u.customer_name like concat('%', #{keyword}, '%')
+                     or u.task_name like concat('%', #{keyword}, '%')
+                     or u.product_mode like concat('%', #{keyword}, '%')
+                     or u.responsible like concat('%', #{keyword}, '%'))
+            </if>
+        </where>
+        order by u.window_end, u.customer_name
+    </select>
+
+    <select id="selectById" resultMap="CrmDispatchTaskResult">
+        select <include refid="cols"/> from crm_dispatch_task where id = #{id}
+    </select>
+
+    <select id="selectByUk" resultMap="CrmDispatchTaskResult">
+        select <include refid="cols"/> from crm_dispatch_task
+        where source = #{source} and ref_key = #{refKey} and node = #{node}
+        limit 1
+    </select>
+
+    <insert id="insert" parameterType="com.ruoyi.system.domain.CrmDispatchTask" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_dispatch_task (
+            source, ref_id, ref_key, task_name, node, customer_name, product_mode, responsible,
+            responsible_user_id, task_desc, amount_or_freq, dispatch_time, window_start, window_end,
+            due_date, status, process_time, process_desc, submit_path, task_year
+        ) values (
+            #{source}, #{refId}, #{refKey}, #{taskName}, #{node}, #{customerName}, #{productMode}, #{responsible},
+            #{responsibleUserId}, #{taskDesc}, #{amountOrFreq}, #{dispatchTime}, #{windowStart}, #{windowEnd},
+            #{dueDate}, #{status}, #{processTime}, #{processDesc}, #{submitPath}, #{taskYear}
+        )
+    </insert>
+
+    <update id="update" parameterType="com.ruoyi.system.domain.CrmDispatchTask">
+        update crm_dispatch_task
+        <set>
+            <if test="customerName != null"> customer_name = #{customerName},</if>
+            <if test="productMode != null"> product_mode = #{productMode},</if>
+            <if test="responsible != null"> responsible = #{responsible},</if>
+            <if test="responsibleUserId != null"> responsible_user_id = #{responsibleUserId},</if>
+            <if test="taskDesc != null"> task_desc = #{taskDesc},</if>
+            <if test="amountOrFreq != null"> amount_or_freq = #{amountOrFreq},</if>
+            <if test="dispatchTime != null"> dispatch_time = #{dispatchTime},</if>
+            <if test="windowStart != null"> window_start = #{windowStart},</if>
+            <if test="windowEnd != null"> window_end = #{windowEnd},</if>
+            <if test="dueDate != null"> due_date = #{dueDate},</if>
+            <if test="status != null"> status = #{status},</if>
+            <if test="processTime != null"> process_time = #{processTime},</if>
+            <if test="processDesc != null"> process_desc = #{processDesc},</if>
+            <if test="submitPath != null"> submit_path = #{submitPath},</if>
+            update_time = now()
+        </set>
+        where id = #{id}
+    </update>
+
+    <delete id="deleteByIds">
+        delete from crm_dispatch_task where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <update id="markDispatched">
+        update crm_dispatch_task
+        set status = '待处理', update_time = now()
+        where status = '待下发' and dispatch_time is not null and dispatch_time &lt;= #{today}
+    </update>
+
+    <select id="selectToDispatch" resultMap="CrmDispatchTaskResult">
+        select <include refid="cols"/> from crm_dispatch_task
+        where status = '待下发' and dispatch_time is not null and dispatch_time &lt;= #{today}
+    </select>
+
+    <select id="selectOverdueContractTasks" resultMap="CrmDispatchTaskResult">
+        select <include refid="cols"/> from crm_dispatch_task
+        where source = '新签' and status != '已处理'
+          and window_end is not null and window_end &lt; #{today}
+    </select>
+
+    <select id="selectOverdueByUser" resultMap="CrmDispatchTaskResult">
+        select <include refid="cols"/> from crm_dispatch_task
+        where status != '已处理'
+          and responsible_user_id = #{userId}
+          and window_end is not null and window_end &lt; #{today}
+        order by source, window_end
+    </select>
+
+</mapper>

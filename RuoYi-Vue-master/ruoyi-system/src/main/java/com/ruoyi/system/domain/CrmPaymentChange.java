@@ -54,7 +54,7 @@ public class CrmPaymentChange extends BaseEntity
     private String changeReason;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "审批时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss", sort = 12)
+    @Excel(name = "审批时间", width = 30, dateFormat = "yyyy/MM/dd", sort = 12)
     private Date approvalTime;
 
     @Excel(name = "审批结果", sort = 13)

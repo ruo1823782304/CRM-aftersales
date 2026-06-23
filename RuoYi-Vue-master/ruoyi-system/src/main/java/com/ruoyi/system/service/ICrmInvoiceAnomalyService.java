@@ -16,8 +16,6 @@ public interface ICrmInvoiceAnomalyService
 
     public int submitNote(CrmInvoiceAnomaly anomaly);
 
-    public int conclude(Long id);
-
     /** 领导下发（状态回到待提交，用户继续处理） */
     public int dispatch(Long id, String leaderNote);
 

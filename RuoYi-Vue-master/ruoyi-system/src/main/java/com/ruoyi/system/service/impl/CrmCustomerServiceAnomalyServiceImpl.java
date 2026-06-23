@@ -77,16 +77,6 @@ public class CrmCustomerServiceAnomalyServiceImpl implements ICrmCustomerService
     }
 
     @Override
-    public int conclude(Long id)
-    {
-        CrmCustomerServiceAnomaly upd = new CrmCustomerServiceAnomaly();
-        upd.setId(id);
-        upd.setStatus("已办结");
-        upd.setUpdateTime(DateUtils.getNowDate());
-        return anomalyMapper.updateAnomaly(upd);
-    }
-
-    @Override
     public int dispatch(Long id, String leaderNote)
     {
         CrmCustomerServiceAnomaly existing = anomalyMapper.selectAnomalyById(id);

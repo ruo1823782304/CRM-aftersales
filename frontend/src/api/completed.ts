@@ -11,6 +11,14 @@ export const importCompletedData = (formData: FormData) =>
     timeout: 300000,
   });
 
+/** 导入历史年份已完成数据，用于同期统计 */
+export const importCompletedHistory = (formData: FormData, year: number) =>
+  request.post<any, { data: any }>('/crm/completed/importHistory', formData, {
+    params: { year },
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 300000,
+  });
+
 /** 获取上传记录列表 */
 export const getUploadList = (deptId?: number) =>
   request.get<any, { data: any[] }>('/crm/completed/uploads', { params: { deptId } });

@@ -22,12 +22,20 @@ public interface CrmIssueMapper
 
     public int deleteByIds(Long[] ids);
 
-    /** 删除所有非异常问题（anomaly_situation='无' 或 NULL 或 空） */
-    public int deleteNonAnomalyIssues();
+    /** 按数据权限范围清空全部问题（不区分是否异常，导入刷新用）；
+     *  query.params 含 responsibleUserIdScope/responsibleScope 时按范围过滤，
+     *  缺失时（管理员/全部权限）删除全部问题 */
+    public int deleteIssuesInScope(CrmIssue query);
 
     /** 查询异常列表（anomaly_situation 不为 '无'/NULL/空） */
     public List<CrmIssue> selectAnomalyList(CrmIssue query);
 
+    /** 生成异常：将异常情况非'无'且未进入流程的问题置为待提交 */
+    public int generateAnomalies();
+
     /** 查询所有不重复的产品解决方案 */
     public List<String> selectDistinctProductSolutions();
+
+    /** 查询所有不重复的客户名称 */
+    public List<String> selectDistinctCustomerNames();
 }

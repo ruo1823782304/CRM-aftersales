@@ -68,6 +68,15 @@ public class CrmCustomerServiceDoneController extends BaseController
     public AjaxResult remove(@PathVariable Long[] ids)
     {
         if (!CrmRoleLevelUtils.canDelete()) { return AjaxResult.error("无操作权限"); }
+        // 数据权限：非超管只能删除自身可操作范围内（本人/本部门及以下）的记录
+        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        if (operableUserIds != null) {
+            for (CrmCustomerServiceDone t : doneService.selectByIds(ids)) {
+                if (!CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
+                    return AjaxResult.error("无权删除他人数据");
+                }
+            }
+        }
         return toAjax(doneService.deleteByIds(ids));
     }
 
@@ -84,11 +93,18 @@ public class CrmCustomerServiceDoneController extends BaseController
                     .map(s -> Long.parseLong(s.trim()))
                     .toArray(Long[]::new);
             list = doneService.selectByIds(idArr);
+            // 选中行导出同样受数据权限约束：剔除超出当前用户可操作范围的记录
+            Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+            if (operableUserIds != null) {
+                list = list.stream()
+                        .filter(r -> CrmDataScopeUtils.isOperable(operableUserIds, r.getResponsibleUserId()))
+                        .collect(java.util.stream.Collectors.toList());
+            }
         } else {
             list = doneService.selectList(query);
         }
         ExcelUtil<CrmCustomerServiceDone> util = new ExcelUtil<>(CrmCustomerServiceDone.class);
-        util.exportExcel(response, list, "客户服务已完成数据");
+        util.exportExcel(response, list, "客户服务已完成导入");
     }
 
     @PreAuthorize("@ss.hasPermi('system:customerServiceDone:list')")
@@ -136,7 +152,7 @@ public class CrmCustomerServiceDoneController extends BaseController
     {
         Workbook wbk = WorkbookFactory.create(file.getInputStream());
 
-        // 1. 校验工作表名称
+        // 1. 校验工作表名称（导出与模板的工作表名统一为"客户服务已完成导入"，故可直接按名校验）
         Sheet sheet = wbk.getSheet("客户服务已完成导入");
         if (sheet == null) {
             wbk.close();
@@ -163,6 +179,11 @@ public class CrmCustomerServiceDoneController extends BaseController
             }
         }
 
+        // 数据权限门禁：仅允许导入客户经理在当前用户可操作范围内的行
+        // （staff=仅本人 / leader=本部门及以下 / admin=不限）
+        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        int skipNoPermission = 0;
+
         int successCount = 0;
         List<Map<String, Object>> failDetails = new ArrayList<>();
 
@@ -176,12 +197,17 @@ public class CrmCustomerServiceDoneController extends BaseController
             try {
                 CrmCustomerServiceDone done = new CrmCustomerServiceDone();
                 done.setResponsible(getByHeaders(row, hMap, "客户经理"));
+                // 客户经理须在当前用户可操作范围内，否则跳过（不允许导入他人/超范围数据）
+                if (operableUserIds != null) {
+                    Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(done.getResponsible());
+                    if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                }
                 done.setCustomerName(customerName);
                 done.setServiceType(getByHeaders(row, hMap, "服务类型"));
                 done.setCompletionMethod(getByHeaders(row, hMap, "完成方式"));
-                done.setCompletionTime(getCellDate(row, hMap.get("完成时间")));
+                done.setCompletionTime(getCellDate(row, hMap.get("完成时间"), "完成时间"));
                 done.setContact(getByHeaders(row, hMap, "客户对接人"));
-                java.util.Date feedbackTime = getCellDate(row, hMap.get("回访邮件反馈时间"));
+                java.util.Date feedbackTime = getCellDate(row, hMap.get("回访邮件反馈时间"), "回访邮件反馈时间");
                 if (hasCellValue(row, hMap.get("回访邮件反馈时间")) && feedbackTime == null) {
                     throw new IllegalArgumentException("回访邮件反馈时间必须为日期格式");
                 }
@@ -197,7 +223,7 @@ public class CrmCustomerServiceDoneController extends BaseController
             } catch (Exception e) {
                 Map<String, Object> fail = new HashMap<>();
                 fail.put("row", i + 1);
-                fail.put("msg", e.getMessage());
+                fail.put("msg", CrmImportUtils.toFriendlyImportMsg(e));
                 failDetails.add(fail);
             }
         }
@@ -207,6 +233,10 @@ public class CrmCustomerServiceDoneController extends BaseController
         resultData.put("successCount", successCount);
         resultData.put("failCount", failDetails.size());
         resultData.put("failDetails", failDetails);
+        resultData.put("skipCount", skipNoPermission);
+        if (skipNoPermission > 0) {
+            resultData.put("skipSummary", "客户经理非本人/超出可操作范围 " + skipNoPermission + " 条");
+        }
         return AjaxResult.success("导入完成", resultData);
     }
 
@@ -267,20 +297,10 @@ public class CrmCustomerServiceDoneController extends BaseController
         }
     }
 
-    private java.util.Date getCellDate(Row row, Integer col)
+    private java.util.Date getCellDate(Row row, Integer col, String fieldName)
     {
         if (col == null) return null;
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getDateCellValue();
-        }
-        if (cell.getCellType() == CellType.STRING) {
-            String s = cell.getStringCellValue().trim();
-            try { return new SimpleDateFormat("yyyy-MM-dd").parse(s); } catch (Exception ignored) {}
-            try { return new SimpleDateFormat("yyyy/MM/dd").parse(s); } catch (Exception ignored) {}
-        }
-        return null;
+        return CrmImportUtils.cellDate(row.getCell(col), fieldName);
     }
 
     private boolean hasCellValue(Row row, Integer col)

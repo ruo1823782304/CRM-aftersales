@@ -17,12 +17,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="responsibleUserId" column="responsible_user_id" />
         <result property="weeklyStatus"          column="weekly_status"    />
         <result property="needChange"            column="need_change"    />
+        <result property="generateChange"        column="generate_change"    />
         <result property="expectedChangeTime"    column="expected_change_time"    />
         <result property="changeReason"          column="change_reason"    />
         <result property="changeCount"           column="change_count"    />
         <result property="cumulativeChangeTime"  column="cumulative_change_time"    />
         <result property="focus"                 column="focus"    />
         <result property="invoiceDueDate"        column="invoice_due_date"    />
+        <result property="actualInvoiceTime"     column="actual_invoice_time"    />
         <result property="contractNo"            column="contract_no"    />
         <result property="contractName"          column="contract_name"    />
         <result property="contractAmount"        column="contract_amount"    />
@@ -36,8 +38,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <sql id="selectCrmInvoiceVo">
         select id, customer_name, payment_type, payment_round, amount, invoice_amount,
                invoiced, invoice_date, responsible, responsible_user_id, weekly_status,
-               need_change, expected_change_time, change_reason, change_count,
-               cumulative_change_time, focus, invoice_due_date,
+               need_change, generate_change, expected_change_time, change_reason, change_count,
+               cumulative_change_time, focus, invoice_due_date, actual_invoice_time,
                contract_no, contract_name, contract_amount, payment_condition,
                first_invoice_time, remark, create_time, update_time
         from crm_invoice
@@ -51,7 +53,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="paymentRound != null and paymentRound != ''"> and payment_round = #{paymentRound}</if>
             <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
             <if test="needChange != null and needChange != ''"> and need_change = #{needChange}</if>
-            <if test="focus != null and focus != ''"> and focus = #{focus}</if>
+            <if test="generateChange != null and generateChange != ''"> and generate_change = #{generateChange}</if>
+            <if test="focus != null and focus != ''"> and FIND_IN_SET(focus, #{focus})</if>
             <if test="(focus == null or focus == '') and params != null and params.hideInactiveCompleted != null and params.hideInactiveCompleted">
                 and (focus is null or focus not in ('未激活', '已完成'))
             </if>
@@ -143,12 +146,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="responsibleUserId != null">responsible_user_id,</if>
             <if test="weeklyStatus != null">weekly_status,</if>
             <if test="needChange != null">need_change,</if>
+            <if test="generateChange != null">generate_change,</if>
             <if test="expectedChangeTime != null">expected_change_time,</if>
             <if test="changeReason != null">change_reason,</if>
             <if test="changeCount != null">change_count,</if>
             <if test="cumulativeChangeTime != null">cumulative_change_time,</if>
             <if test="focus != null">focus,</if>
             <if test="invoiceDueDate != null">invoice_due_date,</if>
+            <if test="actualInvoiceTime != null">actual_invoice_time,</if>
             <if test="contractNo != null">contract_no,</if>
             <if test="contractName != null">contract_name,</if>
             <if test="contractAmount != null">contract_amount,</if>
@@ -170,12 +175,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="responsibleUserId != null">#{responsibleUserId},</if>
             <if test="weeklyStatus != null">#{weeklyStatus},</if>
             <if test="needChange != null">#{needChange},</if>
+            <if test="generateChange != null">#{generateChange},</if>
             <if test="expectedChangeTime != null">#{expectedChangeTime},</if>
             <if test="changeReason != null">#{changeReason},</if>
             <if test="changeCount != null">#{changeCount},</if>
             <if test="cumulativeChangeTime != null">#{cumulativeChangeTime},</if>
             <if test="focus != null">#{focus},</if>
             <if test="invoiceDueDate != null">#{invoiceDueDate},</if>
+            <if test="actualInvoiceTime != null">#{actualInvoiceTime},</if>
             <if test="contractNo != null">#{contractNo},</if>
             <if test="contractName != null">#{contractName},</if>
             <if test="contractAmount != null">#{contractAmount},</if>
@@ -201,12 +208,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
             <if test="weeklyStatus != null">weekly_status = #{weeklyStatus},</if>
             <if test="needChange != null">need_change = #{needChange},</if>
+            <if test="generateChange != null">generate_change = #{generateChange},</if>
             <if test="expectedChangeTime != null">expected_change_time = #{expectedChangeTime},</if>
             <if test="changeReason != null">change_reason = #{changeReason},</if>
             <if test="changeCount != null">change_count = #{changeCount},</if>
             <if test="cumulativeChangeTime != null">cumulative_change_time = #{cumulativeChangeTime},</if>
             <if test="focus != null">focus = #{focus},</if>
             <if test="invoiceDueDate != null">invoice_due_date = #{invoiceDueDate},</if>
+            <if test="actualInvoiceTime != null">actual_invoice_time = #{actualInvoiceTime},</if>
             <if test="contractNo != null">contract_no = #{contractNo},</if>
             <if test="contractName != null">contract_name = #{contractName},</if>
             <if test="contractAmount != null">contract_amount = #{contractAmount},</if>
@@ -229,16 +238,44 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </delete>
 
-    <!-- 查询满足异常条件的发票：已超期 OR 距到期<7天 OR 变更次数>=3 -->
+    <!-- 异常触发条件（仅 WHERE 表达式）：已超期 OR (距到期<7天 且 需要变更) OR 变更次数>=3。供生成与列表实时过滤复用 -->
+    <sql id="invoiceAnomalyConditions">
+        invoice_due_date IS NOT NULL
+        AND (focus = '已超期' OR (DATEDIFF(invoice_due_date, CURDATE()) &lt; 7 AND need_change = '是') OR change_count >= 3)
+    </sql>
+
+    <!-- 变更触发条件（仅 WHERE 表达式）：需要变更。供生成与列表实时过滤复用 -->
+    <sql id="invoiceChangeConditions">
+        need_change = '是'
+    </sql>
+
+    <!-- 查询满足异常条件的发票 -->
     <select id="selectAnomalyInvoices" resultMap="CrmInvoiceResult">
         <include refid="selectCrmInvoiceVo"/>
-        where invoice_due_date IS NOT NULL
-        AND (focus = '已超期' OR DATEDIFF(invoice_due_date, CURDATE()) &lt; 7 OR change_count >= 3)
+        where <include refid="invoiceAnomalyConditions"/>
     </select>
 
     <!-- 查询需要变更的发票 -->
     <select id="selectChangeInvoices" resultMap="CrmInvoiceResult">
         <include refid="selectCrmInvoiceVo"/>
-        where need_change = '是'
+        where <include refid="invoiceChangeConditions"/>
     </select>
+
+    <!-- 批量更新关注标识：把一组 id 的 focus 统一改为指定值（关注标识刷新用） -->
+    <update id="updateFocusBatch">
+        update crm_invoice
+        set focus = #{focus}, update_time = now()
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <select id="selectIdByBusinessKey" resultType="java.lang.Long">
+        select id from crm_invoice
+        where customer_name = #{customerName} and contract_name = #{contractName} and payment_round = #{paymentRound}
+        limit 1
+    </select>
+
+    <update id="updateGenerateChange">
+        update crm_invoice set generate_change = #{v}, update_time = now() where id = #{id}
+    </update>
 </mapper>

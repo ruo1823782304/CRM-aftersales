@@ -16,8 +16,6 @@ public interface ICrmCustomerServiceAnomalyService
 
     int submitNote(CrmCustomerServiceAnomaly anomaly);
 
-    int conclude(Long id);
-
     int dispatch(Long id, String leaderNote);
 
     void generateAnomalies();

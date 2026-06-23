@@ -10,6 +10,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="patchVersion"    column="patch_version"     />
         <result property="version"         column="version"           />
         <result property="opsPatchVersion" column="ops_patch_version" />
+        <result property="suggestUpdateTime" column="suggest_update_time" />
         <result property="status"          column="status"            />
         <result property="createBy"        column="create_by"         />
         <result property="createTime"      column="create_time"       />
@@ -18,7 +19,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <sql id="selectCrmPatchTaskVo">
         select id, product_module, patch_version, version, ops_patch_version,
-               status, create_by, create_time, update_time
+               suggest_update_time, status, create_by, create_time, update_time
         from crm_patch_task
     </sql>
 
@@ -30,6 +31,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="version != null and version != ''"> and version = #{version}</if>
             <if test="status != null and status != ''"> and status = #{status}</if>
             <if test="createBy != null and createBy != ''"> and create_by like concat('%', #{createBy}, '%')</if>
+            <if test="year != null"> and create_time is not null and YEAR(create_time) = #{year}</if>
         </where>
         order by create_time desc
     </select>
@@ -46,6 +48,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="patchVersion != null and patchVersion != ''">patch_version,</if>
             <if test="version != null and version != ''">version,</if>
             <if test="opsPatchVersion != null">ops_patch_version,</if>
+            <if test="suggestUpdateTime != null">suggest_update_time,</if>
             <if test="status != null and status != ''">status,</if>
             <if test="createBy != null and createBy != ''">create_by,</if>
             <if test="createTime != null">create_time,</if>
@@ -55,6 +58,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="patchVersion != null and patchVersion != ''">#{patchVersion},</if>
             <if test="version != null and version != ''">#{version},</if>
             <if test="opsPatchVersion != null">#{opsPatchVersion},</if>
+            <if test="suggestUpdateTime != null">#{suggestUpdateTime},</if>
             <if test="status != null and status != ''">#{status},</if>
             <if test="createBy != null and createBy != ''">#{createBy},</if>
             <if test="createTime != null">#{createTime},</if>
@@ -68,6 +72,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="patchVersion != null">patch_version = #{patchVersion},</if>
             <if test="version != null">version = #{version},</if>
             <if test="opsPatchVersion != null">ops_patch_version = #{opsPatchVersion},</if>
+            <if test="suggestUpdateTime != null">suggest_update_time = #{suggestUpdateTime},</if>
             <if test="status != null and status != ''">status = #{status},</if>
             update_time = NOW(),
         </trim>

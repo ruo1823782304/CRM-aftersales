@@ -14,6 +14,9 @@ public interface ICrmCompletedService
     /** 上传并解析已完成数据Excel */
     public Map<String, Object> importData(MultipartFile file, Long userId, String userName, Long deptId);
 
+    /** 导入历史年份已完成数据，不覆盖当前快照 */
+    public Map<String, Object> importHistoryData(MultipartFile file, Integer year, Long userId, String userName, Long deptId);
+
     /** 获取上传记录列表 */
     public List<CrmCompletedUpload> getUploadList(Long userId, Long deptId);
 

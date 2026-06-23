@@ -9,6 +9,7 @@ import com.ruoyi.system.domain.vo.CrmTodoVo;
 import com.ruoyi.system.domain.vo.CrmTodoQuery;
 import com.ruoyi.system.service.ICrmTodoService;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.common.utils.SecurityUtils;
 
 /**
  * 我的待办Controller
@@ -27,6 +28,8 @@ public class CrmTodoController extends BaseController
     public TableDataInfo list(CrmTodoQuery query)
     {
         CrmDataScopeUtils.setResponsibleScope(query);
+        query.setCurrentUserId(SecurityUtils.getUserId());
+        try { query.setCurrentNickName(SecurityUtils.getLoginUser().getUser().getNickName()); } catch (Exception ignored) {}
         startPage();
         List<CrmTodoVo> list = todoService.selectTodoList(query);
         return getDataTable(list);

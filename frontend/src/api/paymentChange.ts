@@ -21,9 +21,6 @@ export const submitPaymentChange = (data: {
   changeReason: string;
 }) => request.put('/crm/paymentChange/submit', data);
 
-export const concludePaymentChange = (id: number, approvalResult: string) =>
-  request.put(`/crm/paymentChange/conclude/${id}`, { approvalResult });
-
 export const dispatchPaymentChange = (id: number, approvalResult: string) =>
   request.put(`/crm/paymentChange/dispatch/${id}`, { approvalResult });
 
@@ -32,3 +29,11 @@ export const exportPaymentChanges = (params: PaymentChangeQuery) =>
 
 export const generatePaymentChanges = () =>
   request.get('/crm/paymentChange/generate');
+
+export const importPaymentChanges = (formData: FormData) =>
+  request.post<any, { data: any }>('/crm/paymentChange/importData', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+
+export const downloadPaymentChangeTemplate = () =>
+  request.get('/crm/paymentChange/importTemplate', { responseType: 'blob' });

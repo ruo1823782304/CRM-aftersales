@@ -224,7 +224,7 @@ export function generateOtherServices(count = 20) {
 export function generateUsers(count = 15) {
   const depts = ['销售一部', '销售二部', '技术服务部'];
   const groups = ['一组', '二组', '三组'];
-  const roles = ['总监', '经理', '组长', '下属'];
+  const roles = ['总监', '经理', '组长', '员工'];
   return Array.from({ length: count }, (_, i) => ({
     key: `U-${String(i + 1).padStart(3, '0')}`,
     dept: rand(depts),

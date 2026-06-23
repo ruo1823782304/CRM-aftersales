@@ -1,0 +1,52 @@
+package com.ruoyi.system.service;
+
+import java.util.List;
+import java.util.Map;
+import com.ruoyi.system.domain.CrmDispatchContract;
+import com.ruoyi.system.domain.CrmDispatchTask;
+
+/**
+ * 任务下发Service接口
+ */
+public interface ICrmDispatchService
+{
+    // ===== 新签任务源 =====
+    List<CrmDispatchContract> selectContractList(CrmDispatchContract query);
+
+    /** 增量 upsert 新签任务源（按 任务名称+产品模块+合同编号） */
+    int importContracts(List<CrmDispatchContract> list);
+
+    // ===== 分析 =====
+    Map<String, Object> analysis(Integer year);
+
+    // ===== 节点生成 / 下发计划 =====
+    /** 生成/重生成任务节点（幂等：已处理冻结，未完成可重算）。返回新生成或更新的节点数。 */
+    int generateNodes(Integer year);
+
+    /** 下发计划聚合（按来源+节点分批） */
+    List<Map<String, Object>> selectPlan(Integer year, String source, String status);
+
+    /** 一键下发：到达下发时间的待下发任务 -> 待处理。返回下发条数。 */
+    int dispatchNow();
+
+    // ===== 任务处理 =====
+    List<CrmDispatchTask> selectMyTasks(CrmDispatchTask query);
+
+    CrmDispatchTask selectTaskById(Long id);
+
+    /** 处理任务：填状态/时间/描述/路径 + 回灌。 */
+    int processTask(CrmDispatchTask task, java.util.Set<Long> operableUserIds);
+
+    int deleteTasks(Long[] ids);
+
+    // ===== 登录到期弹窗 =====
+    /** 当前用户已到期未完成任务，按来源分组（尊重 snooze）。 */
+    List<Map<String, Object>> overdueAlert(Long userId);
+
+    /** 设置某来源"xx 天后提醒"。 */
+    int snooze(Long userId, String source, int days);
+
+    // ===== 定时任务 =====
+    /** 每日定时：下发到点任务 + 越窗未完成新签节点回灌"否"触发异常。 */
+    void scheduledTick();
+}

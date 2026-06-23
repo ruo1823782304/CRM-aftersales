@@ -57,7 +57,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="productSolution != null and productSolution != ''"> and product_solution like concat('%', #{productSolution}, '%')</if>
             <if test="currentStatus != null and currentStatus != ''"> and current_status = #{currentStatus}</if>
             <if test="issueStatus != null and issueStatus != ''"> and issue_status = #{issueStatus}</if>
-            <if test="anomalySituation != null and anomalySituation != ''"> and anomaly_situation = #{anomalySituation}</if>
+            <if test="anomalySituation != null and anomalySituation != ''"> and FIND_IN_SET(anomaly_situation, #{anomalySituation})</if>
             <if test="primaryResponsible != null and primaryResponsible != ''"> and primary_responsible like concat('%', #{primaryResponsible}, '%')</if>
             <if test="params != null and params.responsibleUserIdScope != null">
                 and (
@@ -89,12 +89,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </select>
 
-    <!-- 异常列表：anomaly_situation 不为 '无'/NULL/空，且默认隐藏已办结 -->
+    <!-- 异常列表：实时过滤，仅排除 '无问题'（空值/NULL 视为待triage，算异常显示）。把异常情况改为'无问题'即从列表消失 -->
     <select id="selectAnomalyList" parameterType="com.ruoyi.system.domain.CrmIssue" resultMap="CrmIssueResult">
         <include refid="selectIssueVo"/>
         <where>
-            and anomaly_situation is not null and anomaly_situation != '' and anomaly_situation != '无'
-            and (submit_status is null or submit_status != '已办结')
+            and (anomaly_situation is null or trim(anomaly_situation) != '无问题')
             <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
             <if test="productSolution != null and productSolution != ''"> and product_solution like concat('%', #{productSolution}, '%')</if>
             <if test="anomalySituation != null and anomalySituation != ''"> and anomaly_situation = #{anomalySituation}</if>
@@ -230,16 +229,46 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </delete>
 
-    <!-- 删除所有非异常问题 -->
-    <delete id="deleteNonAnomalyIssues">
+    <!-- 生成异常：异常情况非 '无问题'（含空值/NULL，视为待triage），且尚未进入流程（submit_status 为 NULL/空）的问题置为待提交 -->
+    <!-- 已在流程中（已提交/已批注）及已办结的不动 -->
+    <update id="generateAnomalies">
+        update crm_issue
+        set submit_status = '待提交', update_time = NOW()
+        where (anomaly_situation is null or trim(anomaly_situation) != '无问题')
+          and (submit_status is null or submit_status = '')
+    </update>
+
+    <!-- 导入刷新：按当前登录人的数据权限范围，清空全部问题（不区分是否异常），导入后由 Excel 全量重插。
+         params 含 responsibleUserIdScope 时只删范围内责任人的数据；缺失（管理员/全部权限）时删全部 -->
+    <delete id="deleteIssuesInScope" parameterType="com.ruoyi.system.domain.CrmIssue">
         delete from crm_issue
-        where anomaly_situation is null or anomaly_situation = '' or anomaly_situation = '无'
+        <where>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and (
+                    primary_responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (
+                            primary_responsible_user_id is null
+                            and primary_responsible in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
+                    </if>
+                )
+            </if>
+        </where>
     </delete>
 
     <select id="selectDistinctProductSolutions" resultType="String">
         select distinct product_solution from crm_issue
         where product_solution is not null and product_solution != ''
         order by product_solution
+    </select>
+
+    <select id="selectDistinctCustomerNames" resultType="String">
+        select distinct customer_name from crm_issue
+        where customer_name is not null and customer_name != ''
+        order by customer_name
     </select>
 
 </mapper>

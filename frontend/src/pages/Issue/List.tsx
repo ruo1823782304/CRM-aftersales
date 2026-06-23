@@ -6,9 +6,11 @@ import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
 import {
   listIssues, updateIssue, exportIssues, downloadIssueTemplate, importIssues,
-  deleteIssues, getProductSolutions, markAnomaly,
+  deleteIssues, getProductSolutions, getIssueCustomerNames, markAnomaly,
 } from '../../api/issue';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
+import { usePermission } from '../../contexts/PermissionContext';
+import { submitWeek } from '../../api/weeklyReport';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
@@ -30,8 +32,14 @@ import {
 const { TextArea } = Input;
 
 const issueCategories = ['问题', '产品优化', '需求工单'];
-const followResponsibilities = ['技术支持', '客服', '产品'];
 const issueStatuses = ['已解决', '技术支持处理中', '研发处理中', '客户验证中', '客服沟通中', '挂起'];
+
+// 问题状态 → 跟进责任 映射（仅用于前端即时显示；落库以后端为准，E-1）
+const statusToFollow: Record<string, string> = {
+  '已解决': '技术支持', '技术支持处理中': '技术支持',
+  '研发处理中': '产品',
+  '客户验证中': '客服', '客服沟通中': '客服', '挂起': '客服',
+};
 
 const statusColorMap: Record<string, string> = {
   '已解决': 'green', '技术支持处理中': 'orange', '研发处理中': 'purple',
@@ -51,7 +59,7 @@ type IssueFilterState = {
   issueNo: string;
   customerName: string;
   productSolution?: string;
-  currentStatus: string;
+  anomalySituation?: string[];
   manager?: string;
 };
 
@@ -59,12 +67,13 @@ const initialFilters: IssueFilterState = {
   issueNo: '',
   customerName: '',
   productSolution: undefined,
-  currentStatus: '',
+  anomalySituation: undefined,
   manager: undefined,
 };
 
 export default function IssueList() {
   const { modal, message } = App.useApp();
+  const { canDelete } = usePermission();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -77,6 +86,7 @@ export default function IssueList() {
   const [filters, setFilters] = useState<IssueFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [productOptions, setProductOptions] = useState<string[]>([]);
+  const [customerOptions, setCustomerOptions] = useState<string[]>([]);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
 
   useEffect(() => {
@@ -132,6 +142,7 @@ export default function IssueList() {
   }, [dataSource, colWidths]);
 
   useEffect(() => { getProductSolutions().then(res => setProductOptions(res.data || [])).catch(() => {}); }, []);
+  useEffect(() => { getIssueCustomerNames().then(res => setCustomerOptions(res.data || [])).catch(() => {}); }, []);
 
   const handleResize = useCallback(
     (key: string) => (_: any, { size }: { size: { width: number } }) => {
@@ -156,7 +167,7 @@ export default function IssueList() {
     if (filters.issueNo.trim()) params.issueNo = filters.issueNo.trim();
     if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
     if (filters.productSolution) params.productSolution = filters.productSolution;
-    if (filters.currentStatus.trim()) params.currentStatus = filters.currentStatus.trim();
+    if (filters.anomalySituation && filters.anomalySituation.length) params.anomalySituation = filters.anomalySituation.join(',');
     if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
     setPageNum(1);
     setSearchParams(params);
@@ -193,7 +204,7 @@ export default function IssueList() {
     e.target.value = '';
     modal.confirm({
       title: '导入确认',
-      content: '导入将会删除所有非异常问题数据，然后全量导入 Excel 数据。确认继续？',
+      content: '导入将先清空您负责的非异常问题数据，再全量导入 Excel；已进入异常流程的问题将被保留并跳过（不会重复、不会覆盖其流程数据）。问题编号为必填项。确认继续？',
       okText: '确认导入', cancelText: '取消',
       onOk: async () => {
         try {
@@ -215,7 +226,6 @@ export default function IssueList() {
       cause: record.cause,
       followUpPlan: record.followUpPlan,
       issueCategory: record.issueCategory,
-      followResponsibility: record.followResponsibility,
       issueStatus: record.issueStatus,
       currentProgress: record.currentProgress,
     });
@@ -242,6 +252,19 @@ export default function IssueList() {
     message.success('已标记为异常');
     setAnomalyModalOpen(false);
     fetchData();
+  };
+
+  const handleSubmitWeek = () => {
+    modal.confirm({
+      title: '提交本周数据',
+      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
+      okText: '是', cancelText: '否',
+      onOk() {
+        return submitWeek('issue').then(() => {
+          message.success('本周数据已提交');
+        });
+      },
+    });
   };
 
   // 删除
@@ -276,7 +299,7 @@ export default function IssueList() {
 
   const columns: ColumnsType<any> = [
     col('anomalySituation', '异常情况', {
-      render: (v: string) => <Tag color={ISSUE_ANOMALY_COLOR_MAP[v] || 'default'}>{v || '无'}</Tag>,
+      render: (v: string) => v ? <Tag color={ISSUE_ANOMALY_COLOR_MAP[v] || 'default'}>{v}</Tag> : '',
     }),
     col('cause', '原因', { ellipsis: true }),
     col('followUpPlan', '后续计划', { ellipsis: true }),
@@ -343,11 +366,13 @@ export default function IssueList() {
             />
           </SemiFilterItem>
           <SemiFilterItem label="客户名称">
-            <SemiInput
-              placeholder="请输入客户名称"
+            <SemiSelect
+              placeholder="全部"
               showClear
-              value={filters.customerName}
-              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
+              filter
+              value={filters.customerName || undefined}
+              onChange={(value) => setFilters((prev) => ({ ...prev, customerName: normalizeSemiValue(value) || '' }))}
+              optionList={customerOptions.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
           <SemiFilterItem label="产品解决方案">
@@ -360,12 +385,15 @@ export default function IssueList() {
               optionList={productOptions.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="当前状态">
-            <SemiInput
-              placeholder="请输入当前状态"
+          <SemiFilterItem label="异常情况">
+            <SemiSelect
+              placeholder="全部"
               showClear
-              value={filters.currentStatus}
-              onChange={(value) => setFilters((prev) => ({ ...prev, currentStatus: value }))}
+              multiple
+              maxTagCount={2}
+              value={filters.anomalySituation}
+              onChange={(value) => setFilters((prev) => ({ ...prev, anomalySituation: value as string[] }))}
+              optionList={ISSUE_ANOMALY_OPTIONS_WITH_NONE.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
           <SemiFilterItem label="客户经理">
@@ -383,10 +411,11 @@ export default function IssueList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</SemiButton>
-              <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>
+              {canDelete && <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>}
             </>
           }
           freeze={
@@ -434,10 +463,10 @@ export default function IssueList() {
                 {ISSUE_ANOMALY_OPTIONS_WITH_NONE.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
               </Select>
             </Form.Item>
-            <Form.Item name="cause" label="原因" style={{ marginBottom: 0 }}>
+            <Form.Item name="cause" label="原因" style={{ marginBottom: 0, width: 656 }}>
               <TextArea rows={3} maxLength={1000} showCount placeholder="请输入原因（1000 字以内）" />
             </Form.Item>
-            <Form.Item name="followUpPlan" label="后续计划" style={{ marginBottom: 0 }}>
+            <Form.Item name="followUpPlan" label="后续计划" style={{ marginBottom: 0, width: 656 }}>
               <TextArea rows={3} maxLength={1000} showCount placeholder="请输入后续计划（1000 字以内）" />
             </Form.Item>
             <Space size="middle" wrap style={{ width: '100%' }}>
@@ -446,10 +475,8 @@ export default function IssueList() {
                   {issueCategories.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
                 </Select>
               </Form.Item>
-              <Form.Item name="followResponsibility" label="跟进责任" style={{ marginBottom: 0, width: 320 }}>
-                <Select allowClear>
-                  {followResponsibilities.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
-                </Select>
+              <Form.Item label="跟进责任（按状态自动判定）" style={{ marginBottom: 0, width: 320 }}>
+                <Input readOnly value={statusToFollow[modalForm.getFieldValue('issueStatus')] || '-'} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
@@ -467,7 +494,7 @@ export default function IssueList() {
                 </Select>
               </Form.Item>
             </Space>
-            <Form.Item name="currentProgress" label="目前进度" style={{ marginBottom: 0 }}>
+            <Form.Item name="currentProgress" label="目前进度" style={{ marginBottom: 0, width: 656 }}>
               <TextArea rows={3} maxLength={2000} showCount placeholder="请输入目前进度" />
             </Form.Item>
           </Space>

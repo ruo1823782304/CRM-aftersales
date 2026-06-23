@@ -57,6 +57,9 @@ public class CrmInvoice extends BaseEntity
     @Excel(name = "是否需要变更", sort = 2)
     private String needChange;
 
+    /** 是否生成变更（是/否）—— 仅 needChange=是 时填写，两者皆是触发生成变更；列表默认隐藏，不入导入模板 */
+    private String generateChange;
+
     /** 预计变更时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
     @Excel(name = "预计变更时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 3)
@@ -82,6 +85,10 @@ public class CrmInvoice extends BaseEntity
     @JsonFormat(pattern = "yyyy-MM-dd")
     @Excel(name = "应开票时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 8)
     private Date invoiceDueDate;
+
+    /** 实开票时间（隐藏字段，源数据导入；不入导入/导出模板，供 G-2 当年筛选/G-3 判 focus 用） */
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private Date actualInvoiceTime;
 
     /** 合同编号 */
     @Excel(name = "合同编号", sort = 10)
@@ -141,6 +148,9 @@ public class CrmInvoice extends BaseEntity
     public String getNeedChange() { return needChange; }
     public void setNeedChange(String needChange) { this.needChange = needChange; }
 
+    public String getGenerateChange() { return generateChange; }
+    public void setGenerateChange(String generateChange) { this.generateChange = generateChange; }
+
     public Date getExpectedChangeTime() { return expectedChangeTime; }
     public void setExpectedChangeTime(Date expectedChangeTime) { this.expectedChangeTime = expectedChangeTime; }
 
@@ -158,6 +168,9 @@ public class CrmInvoice extends BaseEntity
 
     public Date getInvoiceDueDate() { return invoiceDueDate; }
     public void setInvoiceDueDate(Date invoiceDueDate) { this.invoiceDueDate = invoiceDueDate; }
+
+    public Date getActualInvoiceTime() { return actualInvoiceTime; }
+    public void setActualInvoiceTime(Date actualInvoiceTime) { this.actualInvoiceTime = actualInvoiceTime; }
 
     public String getContractNo() { return contractNo; }
     public void setContractNo(String contractNo) { this.contractNo = contractNo; }

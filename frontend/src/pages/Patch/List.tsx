@@ -10,10 +10,13 @@ import {
 } from '../../api/patch';
 import { getProductModes } from '../../api/contract';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
+import { usePermission } from '../../contexts/PermissionContext';
+import { submitWeek } from '../../api/weeklyReport';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
+import { useSearchParams } from 'react-router-dom';
 import {
   normalizeSemiValue,
   SemiDataPage,
@@ -63,8 +66,26 @@ const initialFilters: PatchFilterState = {
   timeRange: undefined,
 };
 
+const buildDashboardPatchParams = (urlParams: URLSearchParams) => {
+  const params: Record<string, any> = {};
+  ['productModule', 'patchVersion', 'receiverConfirmed', 'updated', 'updatedStatus', 'patchPushStatus'].forEach((key) => {
+    const value = urlParams.get(key);
+    if (value) params[key] = value;
+  });
+  return params;
+};
+
+const buildDashboardPatchFilters = (urlParams: URLSearchParams): PatchFilterState => ({
+  ...initialFilters,
+  customerName: urlParams.get('customerName') || '',
+  productModule: urlParams.get('productModule') || undefined,
+  updated: urlParams.get('updated') || undefined,
+});
+
 export default function PatchList() {
   const { modal, message } = App.useApp();
+  const { canDelete } = usePermission();
+  const [urlParams] = useSearchParams();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<PatchRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -73,8 +94,8 @@ export default function PatchList() {
   const [pageSize, setPageSize] = useState(20);
   const [modalOpen, setModalOpen] = useState(false);
   const [currentRecord, setCurrentRecord] = useState<PatchRecord | null>(null);
-  const [searchParams, setSearchParams] = useState<Record<string, any>>({});
-  const [filters, setFilters] = useState<PatchFilterState>(initialFilters);
+  const [searchParams, setSearchParams] = useState<Record<string, any>>(() => buildDashboardPatchParams(urlParams));
+  const [filters, setFilters] = useState<PatchFilterState>(() => buildDashboardPatchFilters(urlParams));
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [productModes, setProductModes] = useState<string[]>([]);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
@@ -206,6 +227,19 @@ export default function PatchList() {
     } catch (err: any) {
       message.error(getImportErrorMessage(err));
     }
+  };
+
+  const handleSubmitWeek = () => {
+    modal.confirm({
+      title: '提交本周数据',
+      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
+      okText: '是', cancelText: '否',
+      onOk() {
+        return submitWeek('patch').then(() => {
+          message.success('本周数据已提交');
+        });
+      },
+    });
   };
 
   const handleDelete = () => {
@@ -363,10 +397,11 @@ export default function PatchList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</SemiButton>
-              <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>删除</SemiButton>
+              {canDelete && <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>删除</SemiButton>}
             </>
           }
           freeze={

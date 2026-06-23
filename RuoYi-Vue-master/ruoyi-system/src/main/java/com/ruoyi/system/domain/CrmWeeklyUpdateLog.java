@@ -31,6 +31,12 @@ public class CrmWeeklyUpdateLog extends BaseEntity
     /** 是否有数据变化 */
     private Integer hasChange;
 
+    /** 是否已显式提交本周数据(0未/1已) */
+    private Integer submitted;
+
+    /** 提交本周数据的时间 */
+    private Date submitTime;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -51,4 +57,10 @@ public class CrmWeeklyUpdateLog extends BaseEntity
 
     public Integer getHasChange() { return hasChange; }
     public void setHasChange(Integer hasChange) { this.hasChange = hasChange; }
+
+    public Integer getSubmitted() { return submitted; }
+    public void setSubmitted(Integer submitted) { this.submitted = submitted; }
+
+    public Date getSubmitTime() { return submitTime; }
+    public void setSubmitTime(Date submitTime) { this.submitTime = submitTime; }
 }

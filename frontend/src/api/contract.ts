@@ -5,7 +5,6 @@ export interface ContractQuery {
   productMode?: string;
   focus?: string;
   responsible?: string;
-  isConcluded?: string;
   'params[dataScope]'?: string;
   pageNum?: number;
   pageSize?: number;

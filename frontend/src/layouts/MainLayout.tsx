@@ -6,13 +6,15 @@ import {
   DollarOutlined, ToolOutlined, BuildOutlined, HeartOutlined,
   SettingOutlined, UserOutlined, BellOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, LogoutOutlined, TeamOutlined,
-  BarChartOutlined, CameraOutlined,
+  BarChartOutlined, CameraOutlined, SolutionOutlined, DatabaseOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import { getInfo } from '../api/auth';
 import { listTodos } from '../api/todo';
 import request from '../utils/request';
 import { PermissionProvider, usePermission, type PermissionState } from '../contexts/PermissionContext';
+import OverdueAlert from '../pages/TaskDispatch/OverdueAlert';
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -38,6 +40,7 @@ function buildMenuItems(permission: PermissionState): MenuItem[] {
   return [
     getItem('首页看板', '/dashboard', <HomeOutlined />),
     getItem('我的待办', '/todo', <UnorderedListOutlined />),
+    getItem('任务下发', '/task-dispatch', <ThunderboltOutlined />),
     permission.isLeader && getItem('任务汇总', '/task-summary', <BarChartOutlined />, [
       getItem('周报汇总', '/task-summary/weekly'),
       getItem('周报分析', '/task-summary/weekly-analysis'),
@@ -65,12 +68,18 @@ function buildMenuItems(permission: PermissionState): MenuItem[] {
     getItem('补丁推送', '/patch', <BuildOutlined />, [
       getItem('补丁信息', '/patch/list'),
       getItem('补丁异常', '/patch/anomaly'),
-      getItem('补丁任务', '/patch/task'),
     ]),
     getItem('客户关怀', '/care', <HeartOutlined />, [
       getItem('客户服务', '/care/service'),
       getItem('客户服务异常', '/care/anomaly'),
       getItem('客户服务已完成', '/care/done'),
+    ]),
+    getItem('结项转售后', '/handover', <SolutionOutlined />, [
+      getItem('结项转售后信息', '/handover/list'),
+      getItem('结项转售后异常', '/handover/anomaly'),
+    ]),
+    getItem('摸家底', '/mojiadi', <DatabaseOutlined />, [
+      getItem('摸家底信息', '/mojiadi/list'),
     ]),
     settingsChildren.length > 0 && getItem('系统设置', '/settings', <SettingOutlined />, settingsChildren),
   ].filter(Boolean) as MenuItem[];
@@ -179,7 +188,7 @@ function MainLayoutContent() {
           borderBottom: '1px solid rgba(255,255,255,0.1)',
         }}>
           <Text strong style={{ color: '#fff', fontSize: collapsed ? 14 : 16, whiteSpace: 'nowrap' }}>
-            {collapsed ? 'CRM' : '客户服务管理系统'}
+            {collapsed ? 'CRM' : '客服看板系统'}
           </Text>
         </div>
         <Menu
@@ -233,6 +242,7 @@ function MainLayoutContent() {
           </Space>
         </Header>
         <Content style={{ margin: '0 16px 0', padding: 20, background: '#f5f7fa', borderRadius: '0 0 10px 10px', flex: 1, overflowY: 'auto' }}>
+          <OverdueAlert />
           <Outlet />
         </Content>
       </Layout>

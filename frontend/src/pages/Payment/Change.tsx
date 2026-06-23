@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { App, Input as AntInput, Button as AntButton, DatePicker as AntDatePicker, Tag, Modal, Tooltip } from '../../components/SemiAntCompat';
-import { IconSearch, IconStop, IconSend, IconExport } from '@douyinfe/semi-icons';
-import { Button, Input } from '@douyinfe/semi-ui';
+import { IconSearch, IconSend, IconExport, IconImport, IconDownload } from '@douyinfe/semi-icons';
+import { Button, Input, Select } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
-import { listPaymentChanges, submitPaymentChange, concludePaymentChange, dispatchPaymentChange, generatePaymentChanges, exportPaymentChanges } from '../../api/paymentChange';
+import { listPaymentChanges, submitPaymentChange, dispatchPaymentChange, generatePaymentChanges, exportPaymentChanges, importPaymentChanges, downloadPaymentChangeTemplate } from '../../api/paymentChange';
 import { usePermission } from '../../contexts/PermissionContext';
 import { useHighlightRow } from '../../hooks/useHighlightRow';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -20,6 +20,23 @@ import {
 
 const { TextArea } = AntInput;
 
+/**
+ * 变更原因输入单元格。
+ * 非受控（defaultValue）+ ref 收集，避免每次按键触发整表重渲染打断中文输入法合成。
+ */
+function ReasonCell({ recordId, defaultValue, reasonRef }: {
+  recordId: number;
+  defaultValue: string;
+  reasonRef: React.MutableRefObject<Record<number, string>>;
+}) {
+  return (
+    <TextArea size="small" rows={2} maxLength={2000}
+      defaultValue={defaultValue}
+      onChange={(e: any) => { reasonRef.current[recordId] = e.target.value; }}
+      placeholder="请输入变更原因" style={{ fontSize: 12 }} />
+  );
+}
+
 const defaultWidths: Record<string, number> = {
   responsible: 100, customerName: 130, contractName: 140,
   changeRound: 120, changeAmount: 120, changeCount: 100,
@@ -30,17 +47,28 @@ const defaultWidths: Record<string, number> = {
 
 const statusTagMap: Record<string, { color: string; text: string }> = {
   '待提交': { color: 'default', text: '待提交' },
+  '待审批': { color: 'processing', text: '待审批' },
+  '已完结': { color: 'success', text: '已完结' },
   '已提交': { color: 'processing', text: '已提交' },
 };
+
+const statusOptions = [
+  { label: '全部', value: '' },
+  { label: '待提交', value: '待提交' },
+  { label: '待审批', value: '待审批' },
+  { label: '已完结', value: '已完结' },
+];
 
 type PaymentChangeFilterState = {
   customerName: string;
   responsible: string;
+  status: string;
 };
 
 const initialFilters: PaymentChangeFilterState = {
   customerName: '',
   responsible: '',
+  status: '',
 };
 
 export default function PaymentChange() {
@@ -52,15 +80,18 @@ export default function PaymentChange() {
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [filters, setFilters] = useState<PaymentChangeFilterState>(initialFilters);
-  const { isLeader } = usePermission();
+  const { isLeader, roleLevel } = usePermission();
 
   const [editingChangedTime, setEditingChangedTime] = useState<Record<number, any>>({});
-  const [editingReason, setEditingReason] = useState<Record<number, string>>({});
+  // 变更原因用 ref 收集，避免按键触发整表重渲染（会打断中文输入法合成）
+  const reasonRef = useRef<Record<number, string>>({});
+  const [reloadKey, setReloadKey] = useState(0);
 
   const searchCardRef = useRef<HTMLDivElement>(null);
   const [searchBarH, setSearchBarH] = useState(72);
   const topScrollRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [noteModalVisible, setNoteModalVisible] = useState(false);
   const [noteModalRecord, setNoteModalRecord] = useState<any>(null);
@@ -111,7 +142,9 @@ export default function PaymentChange() {
     }, []
   );
 
-  const canSubmit = true;
+  // admin/sysadmin 拥有全部操作权限：既能提交又能审批
+  const isAdmin = roleLevel === 'admin' || roleLevel === 'sysadmin';
+  const canSubmit = !isLeader || isAdmin;
   const canApprove = isLeader;
 
   const fetchData = useCallback(async (page?: number, size?: number) => {
@@ -120,6 +153,7 @@ export default function PaymentChange() {
       const params = {
         customerName: filters.customerName.trim() || undefined,
         responsible: filters.responsible.trim() || undefined,
+        status: filters.status || undefined,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
@@ -133,7 +167,8 @@ export default function PaymentChange() {
         cr[r.id] = r.changeReason || '';
       });
       setEditingChangedTime(ct);
-      setEditingReason(cr);
+      reasonRef.current = cr;
+      setReloadKey(k => k + 1);
     } finally { setLoading(false); }
   }, [filters, pageNum, pageSize]);
 
@@ -148,7 +183,7 @@ export default function PaymentChange() {
 
   const handleSubmit = async (record: any) => {
     const changedTime = editingChangedTime[record.id];
-    const reason = editingReason[record.id];
+    const reason = reasonRef.current[record.id];
     if (!changedTime) { message.warning('请先选择变更后时间'); return; }
     if (!reason || !reason.trim()) { message.warning('请先填写变更原因'); return; }
     await submitPaymentChange({
@@ -172,6 +207,7 @@ export default function PaymentChange() {
     const params = {
       customerName: filters.customerName.trim() || undefined,
       responsible: filters.responsible.trim() || undefined,
+      status: filters.status || undefined,
     };
     const blob = await exportPaymentChanges(params);
     triggerDownload(blob as unknown as Blob, '回款变更数据.xlsx');
@@ -183,19 +219,31 @@ export default function PaymentChange() {
     finally { setLoading(false); }
   };
 
+  const handleTemplateExport = async () => {
+    const blob = await downloadPaymentChangeTemplate();
+    triggerDownload(blob as unknown as Blob, '回款变更导入模板.xlsx');
+  };
+
+  const handleImport = () => fileInputRef.current?.click();
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('file', file);
+    e.target.value = '';
+    const res = await importPaymentChanges(formData);
+    const cnt = res?.data?.successCount ?? 0;
+    message.success(`导入完成，成功 ${cnt} 条`);
+    fetchData();
+  };
+
   const handleOpenNote = (record: any) => {
     setNoteModalRecord(record);
     setNoteText('');
     setNoteModalVisible(true);
   };
 
-  const handleNoteAndConclude = async () => {
-    if (!noteText || !noteText.trim()) { message.warning('请填写审批结果'); return; }
-    await concludePaymentChange(noteModalRecord.id, noteText.trim());
-    message.success('已审批并办结');
-    setNoteModalVisible(false);
-    fetchData();
-  };
 
   const handleNoteAndDispatch = async () => {
     if (!noteText || !noteText.trim()) { message.warning('请填写审批结果'); return; }
@@ -243,10 +291,8 @@ export default function PaymentChange() {
           return record.changeReason ? <Tooltip title={record.changeReason}><span>{record.changeReason}</span></Tooltip> : '-';
         }
         return (
-          <TextArea size="small" rows={2} maxLength={2000}
-            value={editingReason[record.id] ?? ''}
-            onChange={(e) => setEditingReason(prev => ({ ...prev, [record.id]: e.target.value }))}
-            placeholder="请输入变更原因" style={{ fontSize: 12 }} />
+          <ReasonCell key={`${record.id}:${reloadKey}`} recordId={record.id}
+            defaultValue={reasonRef.current[record.id] ?? ''} reasonRef={reasonRef} />
         );
       },
     },
@@ -273,7 +319,7 @@ export default function PaymentChange() {
           {canSubmit && record.status === '待提交' && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleSubmit(record)}>提交</Button>
           )}
-          {canApprove && record.status === '已提交' && (
+          {canApprove && record.status === '待审批' && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>处理</Button>
           )}
         </div>
@@ -316,13 +362,24 @@ export default function PaymentChange() {
               onChange={(value) => setFilters((prev) => ({ ...prev, responsible: value }))}
             />
           </SemiFilterItem>
+          <SemiFilterItem label="审批状态">
+            <Select
+              style={{ width: '100%' }}
+              optionList={statusOptions}
+              value={filters.status}
+              onChange={(value) => setFilters((prev) => ({ ...prev, status: (value as string) ?? '' }))}
+            />
+          </SemiFilterItem>
         </SemiFilterGrid>
         <SemiToolbar
           actions={
             <>
               <Button theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</Button>
               <Button theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</Button>
+              <Button theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</Button>
+              <Button theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</Button>
               <Button theme="light" type="secondary" loading={loading} onClick={handleGenerate}>生成变更</Button>
+              <input ref={fileInputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={handleFileChange} />
             </>
           }
           freeze={
@@ -363,8 +420,7 @@ export default function PaymentChange() {
       <Modal title="领导审批" open={noteModalVisible} onCancel={() => setNoteModalVisible(false)}
         footer={[
           <AntButton key="cancel" onClick={() => setNoteModalVisible(false)}>取消</AntButton>,
-          <AntButton key="dispatch" icon={<IconSend />} onClick={handleNoteAndDispatch}>审批并下发</AntButton>,
-          <AntButton key="conclude" type="primary" danger icon={<IconStop />} onClick={handleNoteAndConclude}>审批并办结</AntButton>,
+          <AntButton key="dispatch" type="primary" icon={<IconSend />} onClick={handleNoteAndDispatch}>审批并下发</AntButton>,
         ]}
         destroyOnClose width={640}
       >

@@ -46,7 +46,7 @@ public class CrmPatchAnomaly extends BaseEntity
 
     /** 补丁推送时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Excel(name = "补丁推送时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss", sort = 7)
+    @Excel(name = "补丁推送时间", width = 30, dateFormat = "yyyy/MM/dd", sort = 7)
     private Date patchPushTime;
 
     /** 接收人 */

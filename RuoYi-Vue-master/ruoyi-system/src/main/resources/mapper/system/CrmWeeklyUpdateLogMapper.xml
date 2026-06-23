@@ -12,6 +12,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="weekKey"     column="week_key"     />
         <result property="recordCount" column="record_count" />
         <result property="hasChange"   column="has_change"   />
+        <result property="submitted"   column="submitted"    />
+        <result property="submitTime"  column="submit_time"  />
         <result property="updateTime"  column="update_time"  />
         <result property="createTime"  column="create_time"  />
     </resultMap>
@@ -27,13 +29,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <insert id="insertCrmWeeklyUpdateLog" parameterType="CrmWeeklyUpdateLog" useGeneratedKeys="true" keyProperty="id">
-        insert into crm_weekly_update_log (user_id, user_name, module_type, week_key, record_count, has_change, create_time, update_time)
-        values (#{userId}, #{userName}, #{moduleType}, #{weekKey}, #{recordCount}, #{hasChange}, now(), now())
+        insert into crm_weekly_update_log (user_id, user_name, module_type, week_key, record_count, has_change, submitted, submit_time, create_time, update_time)
+        values (#{userId}, #{userName}, #{moduleType}, #{weekKey}, #{recordCount}, #{hasChange}, #{submitted}, #{submitTime}, now(), now())
     </insert>
 
     <update id="updateCrmWeeklyUpdateLog" parameterType="CrmWeeklyUpdateLog">
         update crm_weekly_update_log
-        set record_count = #{recordCount}, has_change = #{hasChange}, update_time = now()
+        set record_count = #{recordCount}, has_change = #{hasChange}, submitted = #{submitted}, submit_time = #{submitTime}, update_time = now()
         where id = #{id}
     </update>
 </mapper>

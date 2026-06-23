@@ -4,6 +4,7 @@ export interface PatchTaskQuery {
   productModule?: string;
   patchVersion?: string;
   status?: string;
+  year?: number;
   pageNum?: number;
   pageSize?: number;
 }
@@ -27,6 +28,7 @@ export const createPatchTask = (data: {
   patchVersion: string;
   version: string;
   opsPatchVersion?: string;
+  suggestUpdateTime: string;
   targetUserIds: number[];
 }) => request.post<any, { msg: string }>('/crm/patchTask', data);
 

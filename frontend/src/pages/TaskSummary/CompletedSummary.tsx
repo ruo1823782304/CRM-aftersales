@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { App, Table, Button, Space, Upload, Spin, Tabs, Tag, Typography, Empty } from 'antd';
+import { App, Table, Button, Space, Upload, Spin, Tabs, Tag, Typography, Empty, Card, Select } from 'antd';
 import {
   UploadOutlined, DownloadOutlined, ExportOutlined,
   MergeCellsOutlined, ReloadOutlined,
@@ -7,6 +7,7 @@ import {
 import {
   downloadCompletedTemplate, importCompletedData, getLatestUpload,
   getSheetData, getSheetColumns, consolidateCompleted, exportCompleted, syncCompleted,
+  importCompletedHistory,
 } from '../../api/completed';
 import { getImportErrorMessage } from '../../utils/importError';
 
@@ -30,10 +31,15 @@ interface SheetState {
 
 export default function CompletedSummary() {
   const { modal, message } = App.useApp();
+  const currentYear = new Date().getFullYear();
+  const historyYearOptions = Array.from({ length: 6 }, (_, index) => currentYear - 1 - index)
+    .map(year => ({ label: `${year}年`, value: year }));
   const [uploadId, setUploadId] = useState<number | null>(null);
   const [uploadInfo, setUploadInfo] = useState<any>(null);
   const [activeSheet, setActiveSheet] = useState(SHEETS[0].key);
   const [uploading, setUploading] = useState(false);
+  const [historyUploading, setHistoryUploading] = useState(false);
+  const [historyYear, setHistoryYear] = useState(currentYear - 1);
   const [pageLoading, setPageLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [sheetStates, setSheetStates] = useState<Record<string, SheetState>>(() => {
@@ -139,6 +145,22 @@ export default function CompletedSummary() {
       message.error(getImportErrorMessage(err));
     }
     setUploading(false);
+    return false;
+  };
+
+  const handleHistoryUpload = async (file: File) => {
+    setHistoryUploading(true);
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      await importCompletedHistory(formData, historyYear);
+      message.success('导入完成');
+      await loadLatestUpload();
+    } catch (err: any) {
+      message.error(getImportErrorMessage(err));
+    } finally {
+      setHistoryUploading(false);
+    }
     return false;
   };
 
@@ -335,6 +357,27 @@ export default function CompletedSummary() {
             />
           </div>
         )}
+
+        <Card title="历史数据导入" style={{ marginTop: 16 }}>
+          <Space wrap>
+            <Select
+              value={historyYear}
+              onChange={setHistoryYear}
+              style={{ width: 120 }}
+              options={historyYearOptions}
+            />
+            <Upload
+              showUploadList={false}
+              accept=".xlsx,.xls"
+              beforeUpload={(file) => { handleHistoryUpload(file); return false; }}
+            >
+              <Button icon={<UploadOutlined />} loading={historyUploading}>
+                导入{historyYear}年数据
+              </Button>
+            </Upload>
+            <Tag color="blue">用于同期取值，不覆盖当前已完成快照</Tag>
+          </Space>
+        </Card>
       </div>
     </Spin>
   );

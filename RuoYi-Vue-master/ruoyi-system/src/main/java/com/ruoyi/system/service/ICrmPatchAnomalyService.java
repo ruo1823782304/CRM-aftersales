@@ -20,9 +20,6 @@ public interface ICrmPatchAnomalyService
     /** 领导提交批注 */
     int submitNote(CrmPatchAnomaly anomaly);
 
-    /** 领导办结 */
-    int conclude(Long id);
-
     /** 领导下发（状态回到待提交，用户继续处理） */
     int dispatch(Long id, String leaderNote);
 

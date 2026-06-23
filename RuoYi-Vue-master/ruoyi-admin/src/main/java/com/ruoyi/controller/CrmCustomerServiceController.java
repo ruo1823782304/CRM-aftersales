@@ -71,6 +71,15 @@ public class CrmCustomerServiceController extends BaseController
     public AjaxResult remove(@PathVariable Long[] ids)
     {
         if (!CrmRoleLevelUtils.canDelete()) { return AjaxResult.error("无操作权限"); }
+        // 数据权限：非超管只能删除自身可操作范围内（本人/本部门及以下）的记录
+        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        if (operableUserIds != null) {
+            for (CrmCustomerService t : customerServiceService.selectByIds(ids)) {
+                if (!CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
+                    return AjaxResult.error("无权删除他人数据");
+                }
+            }
+        }
         return toAjax(customerServiceService.deleteByIds(ids));
     }
 
@@ -87,6 +96,13 @@ public class CrmCustomerServiceController extends BaseController
                     .map(s -> Long.parseLong(s.trim()))
                     .toArray(Long[]::new);
             list = customerServiceService.selectByIds(idArr);
+            // 选中行导出同样受数据权限约束：剔除超出当前用户可操作范围的记录
+            Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+            if (operableUserIds != null) {
+                list = list.stream()
+                        .filter(r -> CrmDataScopeUtils.isOperable(operableUserIds, r.getResponsibleUserId()))
+                        .collect(java.util.stream.Collectors.toList());
+            }
         } else {
             list = customerServiceService.selectList(query);
         }
@@ -166,6 +182,11 @@ public class CrmCustomerServiceController extends BaseController
             }
         }
 
+        // 数据权限门禁：仅允许导入客户经理在当前用户可操作范围内的行
+        // （staff=仅本人 / leader=本部门及以下 / admin=不限）
+        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        int skipNoPermission = 0;
+
         int currentYear = Calendar.getInstance().get(Calendar.YEAR);
         int successCount = 0;
         List<Map<String, Object>> failDetails = new ArrayList<>();
@@ -181,6 +202,11 @@ public class CrmCustomerServiceController extends BaseController
                 CrmCustomerService svc = new CrmCustomerService();
                 svc.setCustomerName(customerName);
                 svc.setResponsible(getByHeaders(row, hMap, "客户经理"));
+                // 客户经理须在当前用户可操作范围内，否则跳过（不允许导入他人/超范围数据）
+                if (operableUserIds != null) {
+                    Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(svc.getResponsible());
+                    if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                }
                 svc.setCustomerGrade(getByHeaders(row, hMap, "客户分级"));
                 svc.setVisitFreq(getIntByHeaders(row, hMap, "回访频率"));
                 svc.setInspectionFreq(getIntByHeaders(row, hMap, "巡检频率"));
@@ -194,7 +220,7 @@ public class CrmCustomerServiceController extends BaseController
             } catch (Exception e) {
                 Map<String, Object> fail = new HashMap<>();
                 fail.put("row", i + 1);
-                fail.put("msg", e.getMessage());
+                fail.put("msg", CrmImportUtils.toFriendlyImportMsg(e));
                 failDetails.add(fail);
             }
         }
@@ -204,6 +230,10 @@ public class CrmCustomerServiceController extends BaseController
         resultData.put("successCount", successCount);
         resultData.put("failCount", failDetails.size());
         resultData.put("failDetails", failDetails);
+        resultData.put("skipCount", skipNoPermission);
+        if (skipNoPermission > 0) {
+            resultData.put("skipSummary", "客户经理非本人/超出可操作范围 " + skipNoPermission + " 条");
+        }
         return AjaxResult.success("导入完成", resultData);
     }
 

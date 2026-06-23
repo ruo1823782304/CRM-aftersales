@@ -62,9 +62,136 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </if>
     </sql>
 
+    <!-- crm_project_handover（字段：responsible_user_id, service_manager） -->
+    <sql id="scopeHandover">
+        <if test="userIds != null">
+            AND (
+                ${alias}responsible_user_id IN
+                <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                <if test="names != null">
+                    OR (
+                        ${alias}responsible_user_id IS NULL
+                        AND ${alias}service_manager IN
+                        <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                    )
+                </if>
+            )
+        </if>
+    </sql>
+
+    <!-- crm_mojiadi（字段：responsible_user_id, service_manager） -->
+    <sql id="scopeMojiadi">
+        <if test="userIds != null">
+            AND (
+                ${alias}responsible_user_id IN
+                <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                <if test="names != null">
+                    OR (
+                        ${alias}responsible_user_id IS NULL
+                        AND ${alias}service_manager IN
+                        <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                    )
+                </if>
+            )
+        </if>
+    </sql>
+
     <!-- ===== 新签统计 ===== -->
 
-    <!-- 月度应签：按 sign_date（预计签署时间）分月汇总 estimated_amount（不论 is_signed/is_concluded）
+    <!-- 预测新签：按关注标识(focus)分组，仅近期 4 档；预计维护金额求和 + 涉及产品数量计数 -->
+    <select id="selectContractForecast" parameterType="map" resultType="java.util.HashMap">
+        SELECT focus,
+               COALESCE(SUM(estimated_amount), 0) AS estimatedAmount,
+               COUNT(*) AS productCount
+        FROM crm_contract
+        WHERE focus IN ('2周', '4周', '6周', '已超期')
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+        GROUP BY focus
+    </select>
+
+    <!-- 预测维度：产品数(COUNT) + 客户数(COUNT DISTINCT customer_name)；应完成=全部，已完成/待完成及其明细各自独立去重 -->
+    <select id="selectContractForecastProgress" parameterType="map" resultType="java.util.HashMap">
+        SELECT '应完成' AS status,
+               COUNT(DISTINCT customer_name) AS customerCount,
+               COUNT(*) AS productCount,
+               COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
+        FROM crm_contract
+        WHERE 1=1
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+        UNION ALL
+        SELECT '已完成' AS status,
+               COUNT(DISTINCT customer_name) AS customerCount,
+               COUNT(*) AS productCount,
+               COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
+        FROM crm_contract
+        WHERE (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+        UNION ALL
+        SELECT '待完成' AS status,
+               COUNT(DISTINCT customer_name) AS customerCount,
+               COUNT(*) AS productCount,
+               COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
+        FROM crm_contract
+        WHERE NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+        UNION ALL
+        SELECT '超期待完成' AS status,
+               COUNT(DISTINCT customer_name) AS customerCount,
+               COUNT(*) AS productCount,
+               COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
+        FROM crm_contract
+        WHERE NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+          AND focus = '已超期'
+          AND COALESCE(can_sign, '是') != '否'
+          AND COALESCE(current_status, '') NOT LIKE '%不再续费%'
+          AND COALESCE(current_status, '') NOT LIKE '%不续费%'
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+        UNION ALL
+        SELECT '正常待完成' AS status,
+               COUNT(DISTINCT customer_name) AS customerCount,
+               COUNT(*) AS productCount,
+               COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
+        FROM crm_contract
+        WHERE NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+          AND (focus IS NULL OR focus != '已超期')
+          AND COALESCE(can_sign, '是') != '否'
+          AND COALESCE(current_status, '') NOT LIKE '%不再续费%'
+          AND COALESCE(current_status, '') NOT LIKE '%不续费%'
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+        UNION ALL
+        SELECT '不能完成' AS status,
+               COUNT(DISTINCT customer_name) AS customerCount,
+               COUNT(*) AS productCount,
+               COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
+        FROM crm_contract
+        WHERE NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+          AND (
+            COALESCE(can_sign, '是') = '否'
+            OR COALESCE(current_status, '') LIKE '%不再续费%'
+            OR COALESCE(current_status, '') LIKE '%不续费%'
+          )
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+    </select>
+
+    <!-- 已完成与预测分析：在已完成范围内，按合同字段「签署金额变更方向」(增加/减少/相等) 分组；
+         方向为空的归"未填写"。客户数=去重；金额=预测/实际/差异。与合同列表 amount_change_direction 筛选同源、可下钻对账 -->
+    <select id="selectContractGrowthByDirection" parameterType="map" resultType="java.util.HashMap">
+        SELECT CASE WHEN amount_change_direction IS NULL OR amount_change_direction = '' THEN '未填写'
+                    ELSE amount_change_direction END AS growthType,
+               COUNT(DISTINCT customer_name) AS customerCount,
+               COUNT(*) AS productCount,
+               COALESCE(SUM(estimated_amount), 0) AS estimatedAmount,
+               COALESCE(SUM(actual_amount), 0) AS actualAmount,
+               COALESCE(SUM(COALESCE(actual_amount, 0) - COALESCE(estimated_amount, 0)), 0) AS diffAmount
+        FROM crm_contract
+        WHERE (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+        GROUP BY CASE WHEN amount_change_direction IS NULL OR amount_change_direction = '' THEN '未填写'
+                      ELSE amount_change_direction END
+        ORDER BY FIELD(growthType, '增加', '减少', '相等', '未填写')
+    </select>
+
+    <!-- 月度应签：按 sign_date（预计签署时间）分月汇总 estimated_amount
          已签部分由 Service 从 crm_completed_data 计算后合并 -->
     <select id="selectContractMonthlyStats" parameterType="map" resultType="java.util.HashMap">
         SELECT DATE_FORMAT(sign_date, '%Y-%m') AS month,
@@ -79,8 +206,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectContractYearSummary" parameterType="map" resultType="java.util.HashMap">
         SELECT
-          COALESCE(SUM(CASE WHEN is_signed = '是' THEN actual_amount ELSE 0 END), 0) AS signedAmount,
-          COALESCE(SUM(CASE WHEN is_signed != '是' OR is_signed IS NULL THEN estimated_amount ELSE 0 END), 0) AS unsignedAmount
+          COALESCE(SUM(CASE WHEN focus = '已完成' THEN actual_amount ELSE 0 END), 0) AS signedAmount,
+          COALESCE(SUM(CASE WHEN focus != '已完成' OR focus IS NULL THEN estimated_amount ELSE 0 END), 0) AS unsignedAmount
         FROM crm_contract
         WHERE maintain_start IS NOT NULL
           AND YEAR(maintain_start) = #{year}
@@ -94,7 +221,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                COALESCE(SUM(c.estimated_amount), 0) AS totalAmount
         FROM crm_contract_anomaly a
         LEFT JOIN crm_contract c ON a.contract_id = c.id
-        WHERE a.status != '已办结'
+        WHERE a.contract_id IN (SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>)
           <include refid="scopeResponsible"><property name="alias" value="c."/></include>
         GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
                  COALESCE(NULLIF(a.anomaly_detail, ''), '未填写')
@@ -123,16 +250,45 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                                 SEPARATOR '; ') AS details
             FROM crm_contract c
             INNER JOIN crm_contract_anomaly a ON a.contract_id = c.id
-            WHERE a.status != '已办结'
+            WHERE c.id IN (SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>)
               <include refid="scopeResponsible"><property name="alias" value="c."/></include>
             GROUP BY c.id
         ) t
         GROUP BY t.responsible, t.customerName
         ORDER BY t.responsible, t.customerName
-        LIMIT 200
+        LIMIT 5000
     </select>
 
     <!-- ===== 开票统计 ===== -->
+
+    <!-- 预测开票：按 是否需要变更(need_change) × 关注标识(focus) 分组，仅近期 4 档；开票金额求和 + 开票笔次计数 -->
+    <select id="selectInvoiceForecast" parameterType="map" resultType="java.util.HashMap">
+        SELECT focus,
+               COALESCE(SUM(amount), 0) AS amount,
+               COUNT(*) AS roundCount
+        FROM crm_invoice
+        WHERE focus IN ('2周', '4周', '6周', '已超期')
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+        GROUP BY focus
+    </select>
+
+    <select id="selectInvoicePendingChangeDetails" parameterType="map" resultType="java.util.HashMap">
+        SELECT c.id,
+               COALESCE(NULLIF(c.responsible, ''), i.responsible) AS responsible,
+               DATE_FORMAT(c.create_time, '%Y-%m-%d') AS applyTime,
+               COALESCE(NULLIF(c.customer_name, ''), i.customer_name) AS customerName,
+               c.change_round AS changeRound,
+               COALESCE(c.change_count, 0) AS changeCount,
+               COALESCE(c.cumulative_change_time, '') AS cumulativeChangeTime,
+               DATE_FORMAT(c.first_invoice_time, '%Y-%m-%d') AS beforeTime,
+               DATE_FORMAT(c.changed_time, '%Y-%m-%d') AS afterTime
+        FROM crm_invoice_change c
+        LEFT JOIN crm_invoice i ON c.invoice_id = i.id
+        WHERE c.status != '已完结'
+          <include refid="scopeResponsible"><property name="alias" value="i."/></include>
+        ORDER BY c.create_time DESC, c.id DESC
+        LIMIT 5000
+    </select>
 
     <!-- 月度应开票：按 invoice_due_date（应开票时间）分月汇总 amount
          已开票部分由 Service 从 crm_completed_data 计算后合并 -->
@@ -163,7 +319,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         FROM crm_invoice_anomaly ia
         LEFT JOIN crm_invoice i ON ia.invoice_id = i.id
         WHERE ia.create_time >= DATE_SUB(CURDATE(), INTERVAL 6 WEEK)
-          AND ia.status != '已办结'
+          AND ia.invoice_id IN (SELECT id FROM crm_invoice WHERE <include refid="com.ruoyi.system.mapper.CrmInvoiceMapper.invoiceAnomalyConditions"/>)
           <include refid="scopeResponsible"><property name="alias" value="i."/></include>
         GROUP BY ia.anomaly_category
         ORDER BY ia.anomaly_category
@@ -176,13 +332,42 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                ia.anomaly_detail AS situation
         FROM crm_invoice_anomaly ia
         LEFT JOIN crm_invoice i ON ia.invoice_id = i.id
-        WHERE ia.status != '已办结'
+        WHERE ia.invoice_id IN (SELECT id FROM crm_invoice WHERE <include refid="com.ruoyi.system.mapper.CrmInvoiceMapper.invoiceAnomalyConditions"/>)
           <include refid="scopeResponsible"><property name="alias" value="i."/></include>
         ORDER BY ia.create_time DESC
-        LIMIT 200
+        LIMIT 5000
     </select>
 
     <!-- ===== 回款统计 ===== -->
+
+    <!-- 预测回款：按 是否需要变更(need_change) × 关注标识(focus) 分组，仅近期 4 档；回款金额求和 + 回款笔次计数 -->
+    <select id="selectPaymentForecast" parameterType="map" resultType="java.util.HashMap">
+        SELECT focus,
+               COALESCE(SUM(amount), 0) AS amount,
+               COUNT(*) AS roundCount
+        FROM crm_payment
+        WHERE focus IN ('2周', '4周', '6周', '已超期')
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+        GROUP BY focus
+    </select>
+
+    <select id="selectPaymentPendingChangeDetails" parameterType="map" resultType="java.util.HashMap">
+        SELECT c.id,
+               COALESCE(NULLIF(c.responsible, ''), p.responsible) AS responsible,
+               DATE_FORMAT(c.create_time, '%Y-%m-%d') AS applyTime,
+               COALESCE(NULLIF(c.customer_name, ''), p.customer_name) AS customerName,
+               c.change_round AS changeRound,
+               COALESCE(c.change_count, 0) AS changeCount,
+               COALESCE(c.cumulative_change_time, '') AS cumulativeChangeTime,
+               DATE_FORMAT(c.first_payment_time, '%Y-%m-%d') AS beforeTime,
+               DATE_FORMAT(c.changed_time, '%Y-%m-%d') AS afterTime
+        FROM crm_payment_change c
+        LEFT JOIN crm_payment p ON c.payment_id = p.id
+        WHERE c.status != '已完结'
+          <include refid="scopeResponsible"><property name="alias" value="p."/></include>
+        ORDER BY c.create_time DESC, c.id DESC
+        LIMIT 5000
+    </select>
 
     <!-- 月度应回款：按 payment_due_date（应回款时间）分月汇总 amount
          已回款部分由 Service 从 crm_completed_data 计算后合并 -->
@@ -213,7 +398,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         FROM crm_payment_anomaly pa
         LEFT JOIN crm_payment p ON pa.payment_id = p.id
         WHERE pa.create_time >= DATE_SUB(CURDATE(), INTERVAL 6 WEEK)
-          AND pa.status != '已办结'
+          AND pa.payment_id IN (SELECT id FROM crm_payment WHERE <include refid="com.ruoyi.system.mapper.CrmPaymentMapper.paymentAnomalyConditions"/>)
           <include refid="scopeResponsible"><property name="alias" value="p."/></include>
         GROUP BY pa.anomaly_category
         ORDER BY pa.anomaly_category
@@ -226,10 +411,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                pa.anomaly_detail AS situation
         FROM crm_payment_anomaly pa
         LEFT JOIN crm_payment p ON pa.payment_id = p.id
-        WHERE pa.status != '已办结'
+        WHERE pa.payment_id IN (SELECT id FROM crm_payment WHERE <include refid="com.ruoyi.system.mapper.CrmPaymentMapper.paymentAnomalyConditions"/>)
           <include refid="scopeResponsible"><property name="alias" value="p."/></include>
         ORDER BY pa.create_time DESC
-        LIMIT 200
+        LIMIT 5000
     </select>
 
     <!-- ===== 售后问题 ===== -->
@@ -238,8 +423,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         SELECT anomaly_situation AS category, COUNT(*) AS count
         FROM crm_issue
         WHERE anomaly_situation IS NOT NULL
-          AND anomaly_situation != ''
-          AND anomaly_situation != '无'
+          AND trim(anomaly_situation) NOT IN ('', '无', '无问题')
           <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
         GROUP BY anomaly_situation
         ORDER BY count DESC
@@ -254,14 +438,125 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                current_progress AS currentProgress
         FROM crm_issue
         WHERE anomaly_situation IS NOT NULL
-          AND anomaly_situation != ''
-          AND anomaly_situation != '无'
+          AND trim(anomaly_situation) NOT IN ('', '无', '无问题')
           <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
         ORDER BY create_time DESC
-        LIMIT 200
+        LIMIT 5000
+    </select>
+
+    <!-- 问题汇总：按问题状态(issue_status)分组计数 -->
+    <select id="selectIssueStatusSummary" parameterType="map" resultType="java.util.HashMap">
+        SELECT issue_status AS status, COUNT(*) AS count
+        FROM crm_issue
+        WHERE issue_status IS NOT NULL
+          AND issue_status != ''
+          <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
+        GROUP BY issue_status
+    </select>
+
+    <!-- 问题处理情况：按客户经理(primary_responsible)分组，各状态拆列计数 -->
+    <select id="selectIssueByManager" parameterType="map" resultType="java.util.HashMap">
+        SELECT primary_responsible AS manager,
+               COUNT(*) AS total,
+               SUM(CASE WHEN issue_status = '技术支持处理中' THEN 1 ELSE 0 END) AS techSupport,
+               SUM(CASE WHEN issue_status = '客户验证中' THEN 1 ELSE 0 END) AS customerVerify,
+               SUM(CASE WHEN issue_status = '研发处理中' THEN 1 ELSE 0 END) AS rdProcessing,
+               SUM(CASE WHEN issue_status = '客服沟通中' THEN 1 ELSE 0 END) AS serviceComm,
+               SUM(CASE WHEN issue_status = '已解决' THEN 1 ELSE 0 END) AS resolved,
+               SUM(CASE WHEN issue_status = '挂起' THEN 1 ELSE 0 END) AS suspended
+        FROM crm_issue
+        WHERE primary_responsible IS NOT NULL
+          AND primary_responsible != ''
+          <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
+        GROUP BY primary_responsible
+        ORDER BY total DESC
     </select>
 
     <!-- ===== 补丁推送 ===== -->
+
+    <!-- 补丁推送情况：按客户经理(service_manager)分组，应推送/实际推送/未推送计数 -->
+    <select id="selectPatchByManager" parameterType="map" resultType="java.util.HashMap">
+        SELECT service_manager AS manager,
+               COUNT(*) AS shouldPush,
+               SUM(CASE WHEN patch_push_time IS NOT NULL THEN 1 ELSE 0 END) AS pushed,
+               SUM(CASE WHEN patch_push_time IS NULL THEN 1 ELSE 0 END) AS notPushed
+        FROM crm_patch
+        WHERE service_manager IS NOT NULL
+          AND service_manager != ''
+          <include refid="scopeServiceManager"><property name="alias" value=""/></include>
+        GROUP BY service_manager
+        ORDER BY shouldPush DESC
+    </select>
+
+    <select id="selectPatchOverallStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COUNT(DISTINCT patch_version) AS patchVersionCount,
+               COUNT(DISTINCT customer_name) AS customerCount,
+               COUNT(*) AS shouldPushCustomerCount,
+               SUM(CASE WHEN patch_push_time IS NOT NULL THEN 1 ELSE 0 END) AS pushedCustomerCount,
+               SUM(CASE WHEN receiver_confirmed = '是' THEN 1 ELSE 0 END) AS confirmedReceived,
+               SUM(CASE WHEN updated = '是' THEN 1 ELSE 0 END) AS updatedCount,
+               SUM(CASE WHEN updated != '是' OR updated IS NULL THEN 1 ELSE 0 END) AS notUpdatedCount
+        FROM crm_patch
+        WHERE 1 = 1
+          <include refid="scopeServiceManager"><property name="alias" value=""/></include>
+    </select>
+
+    <select id="selectPatchModuleStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(product_module, ''), '未填写') AS productModule,
+               COUNT(DISTINCT patch_version) AS patchVersionCount,
+               COUNT(DISTINCT customer_name) AS customerCount,
+               COUNT(*) AS shouldPushCustomerCount,
+               SUM(CASE WHEN patch_push_time IS NOT NULL THEN 1 ELSE 0 END) AS pushedCustomerCount,
+               SUM(CASE WHEN patch_push_time IS NULL THEN 1 ELSE 0 END) AS notPushedCustomerCount,
+               SUM(CASE WHEN receiver_confirmed = '是' THEN 1 ELSE 0 END) AS confirmedReceived,
+               SUM(CASE WHEN updated = '是' THEN 1 ELSE 0 END) AS updatedCount,
+               SUM(CASE WHEN updated != '是' OR updated IS NULL THEN 1 ELSE 0 END) AS notUpdatedCount
+        FROM crm_patch
+        WHERE 1 = 1
+          <include refid="scopeServiceManager"><property name="alias" value=""/></include>
+        GROUP BY COALESCE(NULLIF(product_module, ''), '未填写')
+        ORDER BY patchVersionCount DESC, shouldPushCustomerCount DESC, productModule
+    </select>
+
+    <select id="selectPatchTaskModuleStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(t.product_module, ''), '未填写') AS productModule,
+               COALESCE(NULLIF(t.patch_version, ''), '未填写') AS patchVersion,
+               COALESCE(NULLIF(t.version, ''), '未填写') AS version,
+               COALESCE(NULLIF(t.ops_patch_version, ''), '') AS opsPatchVersion,
+               DATE_FORMAT(MIN(t.suggest_update_time), '%Y-%m-%d') AS suggestUpdateTime,
+               COUNT(DISTINCT t.id) AS taskCount,
+               COUNT(d.id) AS shouldPushCustomerCount,
+               SUM(CASE WHEN d.status = '已确认' THEN 1 ELSE 0 END) AS confirmedCustomerCount,
+               SUM(CASE WHEN d.id IS NOT NULL AND (d.status != '已确认' OR d.status IS NULL) THEN 1 ELSE 0 END) AS pendingCustomerCount
+        FROM crm_patch_task t
+        LEFT JOIN crm_patch_task_detail d ON d.task_id = t.id
+        WHERE COALESCE(t.suggest_update_time, t.create_time) IS NOT NULL
+          AND YEAR(COALESCE(t.suggest_update_time, t.create_time)) = #{year}
+        GROUP BY COALESCE(NULLIF(t.product_module, ''), '未填写'),
+                 COALESCE(NULLIF(t.patch_version, ''), '未填写'),
+                 COALESCE(NULLIF(t.version, ''), '未填写'),
+                 COALESCE(NULLIF(t.ops_patch_version, ''), '')
+        ORDER BY MIN(COALESCE(t.suggest_update_time, t.create_time)) DESC, productModule, patchVersion
+    </select>
+
+    <select id="selectPatchDetails" parameterType="map" resultType="java.util.HashMap">
+        SELECT service_manager AS serviceManager,
+               customer_name AS customerName,
+               product_module AS productModule,
+               patch_version AS patchVersion,
+               DATE_FORMAT(patch_notify_time, '%Y-%m-%d') AS patchNotifyTime,
+               DATE_FORMAT(patch_push_time, '%Y-%m-%d') AS patchPushTime,
+               receiver,
+               receiver_confirmed AS receiverConfirmed,
+               DATE_FORMAT(suggest_update_time, '%Y-%m-%d') AS suggestUpdateTime,
+               DATE_FORMAT(customer_update_time, '%Y-%m-%d') AS customerUpdateTime,
+               updated
+        FROM crm_patch
+        WHERE 1 = 1
+          <include refid="scopeServiceManager"><property name="alias" value=""/></include>
+        ORDER BY patch_notify_time DESC, id DESC
+        LIMIT 5000
+    </select>
 
     <select id="selectPatchMonthlyStats" parameterType="map" resultType="java.util.HashMap">
         SELECT DATE_FORMAT(suggest_update_time, '%Y-%m') AS month,
@@ -278,7 +573,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         SELECT pa.anomaly_category AS category, COUNT(*) AS count
         FROM crm_patch_anomaly pa
         LEFT JOIN crm_patch p ON pa.patch_id = p.id
-        WHERE pa.status != '已办结'
+        WHERE pa.patch_id IN (SELECT id FROM crm_patch WHERE <include refid="com.ruoyi.system.mapper.CrmPatchAnomalyMapper.patchAnomalyConditions"/>)
           <include refid="scopeServiceManager"><property name="alias" value="p."/></include>
         GROUP BY pa.anomaly_category
         ORDER BY pa.anomaly_category
@@ -292,10 +587,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                pa.anomaly_detail AS situation
         FROM crm_patch_anomaly pa
         LEFT JOIN crm_patch p ON pa.patch_id = p.id
-        WHERE pa.status != '已办结'
+        WHERE pa.patch_id IN (SELECT id FROM crm_patch WHERE <include refid="com.ruoyi.system.mapper.CrmPatchAnomalyMapper.patchAnomalyConditions"/>)
           <include refid="scopeServiceManager"><property name="alias" value="p."/></include>
         ORDER BY pa.create_time DESC
-        LIMIT 200
+        LIMIT 5000
     </select>
 
     <!-- ===== 客户服务 ===== -->
@@ -326,7 +621,48 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                    (SELECT COUNT(*) FROM crm_customer_service_done d
                     WHERE d.customer_name = s.customer_name AND d.service_type = '服务报告'
                     AND YEAR(d.completion_time) = s.service_year)
-               ), 0) AS serviceReportDone
+               ), 0) AS serviceReportDone,
+               COALESCE((
+                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
+                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
+                   WHERE ss.responsible = s.responsible
+                     AND ss.service_year = #{year}
+                     AND a.deadline_date IS NOT NULL
+                     AND a.deadline_date &lt; CURDATE()
+                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
+               ), 0) AS overduePending,
+               COALESCE((
+                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
+                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
+                   WHERE ss.responsible = s.responsible AND ss.service_year = #{year}
+                     AND a.service_type = '回访'
+                     AND a.deadline_date IS NOT NULL AND a.deadline_date &lt; CURDATE()
+                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
+               ), 0) AS visitOverdue,
+               COALESCE((
+                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
+                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
+                   WHERE ss.responsible = s.responsible AND ss.service_year = #{year}
+                     AND a.service_type = '巡检'
+                     AND a.deadline_date IS NOT NULL AND a.deadline_date &lt; CURDATE()
+                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
+               ), 0) AS inspectionOverdue,
+               COALESCE((
+                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
+                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
+                   WHERE ss.responsible = s.responsible AND ss.service_year = #{year}
+                     AND a.service_type = '问题追踪记录表'
+                     AND a.deadline_date IS NOT NULL AND a.deadline_date &lt; CURDATE()
+                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
+               ), 0) AS issueTrackingOverdue,
+               COALESCE((
+                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
+                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
+                   WHERE ss.responsible = s.responsible AND ss.service_year = #{year}
+                     AND a.service_type = '服务报告'
+                     AND a.deadline_date IS NOT NULL AND a.deadline_date &lt; CURDATE()
+                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
+               ), 0) AS serviceReportOverdue
         FROM crm_customer_service s
         WHERE s.service_year = #{year}
           <include refid="scopeResponsible"><property name="alias" value="s."/></include>
@@ -340,7 +676,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                COUNT(*) AS count
         FROM crm_customer_service_anomaly a
         LEFT JOIN crm_customer_service s ON a.service_id = s.id
-        WHERE a.status != '已办结'
+        WHERE (SELECT COUNT(*) FROM crm_customer_service_done d
+               WHERE d.customer_name = s.customer_name AND d.service_type = a.service_type
+               AND YEAR(d.completion_time) = s.service_year) &lt; a.expected_count
           <include refid="scopeResponsible"><property name="alias" value="s."/></include>
         GROUP BY a.service_type, a.anomaly_category
         ORDER BY a.service_type, a.anomaly_category
@@ -351,7 +689,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectContractAnomalyTrend" parameterType="map" resultType="java.util.HashMap">
         SELECT DATE_FORMAT(a.create_time, '%Y-%m') AS period,
                COUNT(*) AS total,
-               SUM(CASE WHEN a.status = '已办结' THEN 1 ELSE 0 END) AS resolved
+               SUM(CASE WHEN a.contract_id NOT IN (SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>) THEN 1 ELSE 0 END) AS resolved
         FROM crm_contract_anomaly a
         LEFT JOIN crm_contract c ON a.contract_id = c.id
         WHERE a.create_time >= DATE_SUB(CURDATE(), INTERVAL #{months} MONTH)
@@ -363,7 +701,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectInvoiceAnomalyTrend" parameterType="map" resultType="java.util.HashMap">
         SELECT DATE_FORMAT(ia.create_time, '%Y-%m') AS period,
                COUNT(*) AS total,
-               SUM(CASE WHEN ia.status = '已办结' THEN 1 ELSE 0 END) AS resolved
+               SUM(CASE WHEN ia.invoice_id NOT IN (SELECT id FROM crm_invoice WHERE <include refid="com.ruoyi.system.mapper.CrmInvoiceMapper.invoiceAnomalyConditions"/>) THEN 1 ELSE 0 END) AS resolved
         FROM crm_invoice_anomaly ia
         LEFT JOIN crm_invoice i ON ia.invoice_id = i.id
         WHERE ia.create_time >= DATE_SUB(CURDATE(), INTERVAL #{months} MONTH)
@@ -375,7 +713,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectPaymentAnomalyTrend" parameterType="map" resultType="java.util.HashMap">
         SELECT DATE_FORMAT(pa.create_time, '%Y-%m') AS period,
                COUNT(*) AS total,
-               SUM(CASE WHEN pa.status = '已办结' THEN 1 ELSE 0 END) AS resolved
+               SUM(CASE WHEN pa.payment_id NOT IN (SELECT id FROM crm_payment WHERE <include refid="com.ruoyi.system.mapper.CrmPaymentMapper.paymentAnomalyConditions"/>) THEN 1 ELSE 0 END) AS resolved
         FROM crm_payment_anomaly pa
         LEFT JOIN crm_payment p ON pa.payment_id = p.id
         WHERE pa.create_time >= DATE_SUB(CURDATE(), INTERVAL #{months} MONTH)
@@ -387,7 +725,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectPatchAnomalyTrend" parameterType="map" resultType="java.util.HashMap">
         SELECT DATE_FORMAT(pa.create_time, '%Y-%m') AS period,
                COUNT(*) AS total,
-               SUM(CASE WHEN pa.status = '已办结' THEN 1 ELSE 0 END) AS resolved
+               SUM(CASE WHEN pa.patch_id NOT IN (SELECT id FROM crm_patch WHERE <include refid="com.ruoyi.system.mapper.CrmPatchAnomalyMapper.patchAnomalyConditions"/>) THEN 1 ELSE 0 END) AS resolved
         FROM crm_patch_anomaly pa
         LEFT JOIN crm_patch p ON pa.patch_id = p.id
         WHERE pa.create_time >= DATE_SUB(CURDATE(), INTERVAL #{months} MONTH)
@@ -399,13 +737,163 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectServiceAnomalyTrend" parameterType="map" resultType="java.util.HashMap">
         SELECT DATE_FORMAT(a.create_time, '%Y-%m') AS period,
                COUNT(*) AS total,
-               SUM(CASE WHEN a.status = '已办结' THEN 1 ELSE 0 END) AS resolved
+               SUM(CASE WHEN (SELECT COUNT(*) FROM crm_customer_service_done d
+                              WHERE d.customer_name = s.customer_name AND d.service_type = a.service_type
+                              AND YEAR(d.completion_time) = s.service_year) >= a.expected_count THEN 1 ELSE 0 END) AS resolved
         FROM crm_customer_service_anomaly a
         LEFT JOIN crm_customer_service s ON a.service_id = s.id
         WHERE a.create_time >= DATE_SUB(CURDATE(), INTERVAL #{months} MONTH)
           <include refid="scopeResponsible"><property name="alias" value="s."/></include>
         GROUP BY DATE_FORMAT(a.create_time, '%Y-%m')
         ORDER BY period
+    </select>
+
+    <!-- ===== 异常统计卡片：按 等级×具体分类 分组（未填写归「未分类」） ===== -->
+
+    <!-- 新签异常：按维护开始时间，全部历史 + 未来90天，实时过滤源合同仍触发的 -->
+    <select id="selectContractAnomalyDetailStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(a.anomaly_category, ''), '未分类') AS category,
+               COALESCE(NULLIF(a.anomaly_detail, ''), '未分类') AS detail,
+               COUNT(*) AS productCount,
+               COALESCE(SUM(c.estimated_amount), 0) AS amount
+        FROM crm_contract_anomaly a
+        LEFT JOIN crm_contract c ON a.contract_id = c.id
+        WHERE a.contract_id IN (SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>)
+          AND c.maintain_start IS NOT NULL
+          AND c.maintain_start &lt;= DATE_ADD(CURDATE(), INTERVAL 90 DAY)
+          <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+        GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
+                 COALESCE(NULLIF(a.anomaly_detail, ''), '未分类')
+    </select>
+
+    <!-- 开票异常：按应开票时间，未来6周（含已超期），实时过滤源发票仍触发的 -->
+    <select id="selectInvoiceAnomalyDetailStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(a.anomaly_category, ''), '未分类') AS category,
+               COALESCE(NULLIF(a.anomaly_detail, ''), '未分类') AS detail,
+               COUNT(*) AS count,
+               COALESCE(SUM(i.amount), 0) AS amount
+        FROM crm_invoice_anomaly a
+        LEFT JOIN crm_invoice i ON a.invoice_id = i.id
+        WHERE a.invoice_id IN (SELECT id FROM crm_invoice WHERE <include refid="com.ruoyi.system.mapper.CrmInvoiceMapper.invoiceAnomalyConditions"/>)
+          AND i.invoice_due_date IS NOT NULL
+          AND i.invoice_due_date &lt;= DATE_ADD(CURDATE(), INTERVAL 6 WEEK)
+          <include refid="scopeResponsible"><property name="alias" value="i."/></include>
+        GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
+                 COALESCE(NULLIF(a.anomaly_detail, ''), '未分类')
+    </select>
+
+    <!-- 回款异常：按应回款时间，未来6周（含已超期），实时过滤源回款仍触发的 -->
+    <select id="selectPaymentAnomalyDetailStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(a.anomaly_category, ''), '未分类') AS category,
+               COALESCE(NULLIF(a.anomaly_detail, ''), '未分类') AS detail,
+               COUNT(*) AS count,
+               COALESCE(SUM(p.amount), 0) AS amount
+        FROM crm_payment_anomaly a
+        LEFT JOIN crm_payment p ON a.payment_id = p.id
+        WHERE a.payment_id IN (SELECT id FROM crm_payment WHERE <include refid="com.ruoyi.system.mapper.CrmPaymentMapper.paymentAnomalyConditions"/>)
+          AND p.payment_due_date IS NOT NULL
+          AND p.payment_due_date &lt;= DATE_ADD(CURDATE(), INTERVAL 6 WEEK)
+          <include refid="scopeResponsible"><property name="alias" value="p."/></include>
+        GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
+                 COALESCE(NULLIF(a.anomaly_detail, ''), '未分类')
+    </select>
+
+    <!-- 补丁推送异常：按 等级×具体分类，实时过滤源补丁仍触发的 -->
+    <select id="selectPatchAnomalyDetailStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(a.anomaly_category, ''), '未分类') AS category,
+               COALESCE(NULLIF(a.anomaly_detail, ''), '未分类') AS detail,
+               COUNT(*) AS count
+        FROM crm_patch_anomaly a
+        LEFT JOIN crm_patch p ON a.patch_id = p.id
+        WHERE a.patch_id IN (SELECT id FROM crm_patch WHERE <include refid="com.ruoyi.system.mapper.CrmPatchAnomalyMapper.patchAnomalyConditions"/>)
+          <include refid="scopeServiceManager"><property name="alias" value="p."/></include>
+        GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
+                 COALESCE(NULLIF(a.anomaly_detail, ''), '未分类')
+    </select>
+
+    <!-- 售后问题异常：按异常情况(含「无」、空值归未分类) -->
+    <select id="selectIssueSituationStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(anomaly_situation, ''), '未分类') AS situation,
+               COUNT(*) AS count
+        FROM crm_issue
+        <where>
+            <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
+        </where>
+        GROUP BY COALESCE(NULLIF(anomaly_situation, ''), '未分类')
+    </select>
+
+    <!-- ===== 结项转售后 ===== -->
+
+    <select id="selectHandoverStatusStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT flow_status AS status, COUNT(*) AS count
+        FROM crm_project_handover
+        <where>
+            flow_status IS NOT NULL AND flow_status != ''
+            <include refid="scopeHandover"><property name="alias" value=""/></include>
+        </where>
+        GROUP BY flow_status
+    </select>
+
+    <select id="selectHandoverMonthlyStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT DATE_FORMAT(flow_arrive_time, '%Y-%m') AS month,
+               COUNT(*) AS count
+        FROM crm_project_handover
+        WHERE flow_arrive_time IS NOT NULL
+          AND YEAR(flow_arrive_time) = #{year}
+          <include refid="scopeHandover"><property name="alias" value=""/></include>
+        GROUP BY DATE_FORMAT(flow_arrive_time, '%Y-%m')
+        ORDER BY month
+    </select>
+
+    <select id="selectHandoverAnomalyStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(a.anomaly_situation, ''), '未分类') AS situation,
+               COUNT(*) AS count
+        FROM crm_project_handover_anomaly a
+        LEFT JOIN crm_project_handover h ON a.handover_id = h.id
+        WHERE a.handover_id IN (SELECT id FROM crm_project_handover WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>)
+          <include refid="scopeHandover"><property name="alias" value="h."/></include>
+        GROUP BY COALESCE(NULLIF(a.anomaly_situation, ''), '未分类')
+    </select>
+
+    <!-- 结项异常按人明细：谁/客户/项目/异常原因（已打回 or 超期未处理） -->
+    <select id="selectHandoverAnomalyByManager" parameterType="map" resultType="java.util.HashMap">
+        SELECT h.service_manager AS responsible,
+               h.customer_name   AS customerName,
+               h.project_name    AS projectName,
+               COALESCE(NULLIF(a.anomaly_situation, ''), '未分类') AS situation
+        FROM crm_project_handover_anomaly a
+        LEFT JOIN crm_project_handover h ON a.handover_id = h.id
+        WHERE a.handover_id IN (SELECT id FROM crm_project_handover WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>)
+          <include refid="scopeHandover"><property name="alias" value="h."/></include>
+        ORDER BY h.service_manager, h.customer_name
+        LIMIT 5000
+    </select>
+
+    <!-- ===== 摸家底 ===== -->
+
+    <select id="selectMojiadiManagerStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(service_manager, ''), '未填写') AS serviceManager,
+               SUM(CASE
+                     WHEN COALESCE(update_time, create_time) &gt;= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+                      AND COALESCE(update_time, create_time) &lt; DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY)
+                     THEN 1 ELSE 0
+                   END) AS thisWeek,
+               SUM(CASE
+                     WHEN COALESCE(update_time, create_time) &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                      AND COALESCE(update_time, create_time) &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
+                     THEN 1 ELSE 0
+                   END) AS thisMonth,
+               SUM(CASE
+                     WHEN COALESCE(update_time, create_time) &gt;= MAKEDATE(YEAR(CURDATE()), 1)
+                      AND COALESCE(update_time, create_time) &lt; MAKEDATE(YEAR(CURDATE()) + 1, 1)
+                     THEN 1 ELSE 0
+                   END) AS thisYear
+        FROM crm_mojiadi
+        WHERE 1 = 1
+          <include refid="scopeMojiadi"><property name="alias" value=""/></include>
+        GROUP BY COALESCE(NULLIF(service_manager, ''), '未填写')
+        HAVING thisWeek &gt; 0 OR thisMonth &gt; 0 OR thisYear &gt; 0
+        ORDER BY thisYear DESC, thisMonth DESC, thisWeek DESC, serviceManager
     </select>
 
     <!-- 按部门层级获取可见用户姓名（本部门 + 所有下级部门） -->

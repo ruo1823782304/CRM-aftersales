@@ -25,4 +25,9 @@ public interface CrmCompletedUploadMapper
     public int updateCrmCompletedUpload(CrmCompletedUpload upload);
 
     public int deleteByUploaderId(@Param("uploaderId") Long uploaderId);
+
+    public int deleteCurrentByUploaderId(@Param("uploaderId") Long uploaderId);
+
+    public int deleteByUploaderIdAndStatus(@Param("uploaderId") Long uploaderId,
+                                           @Param("status") String status);
 }

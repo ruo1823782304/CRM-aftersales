@@ -13,6 +13,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="version"         column="version"           />
         <result property="patchVersion"    column="patch_version"     />
         <result property="opsPatchVersion" column="ops_patch_version" />
+        <result property="suggestUpdateTime" column="suggest_update_time" />
         <result property="status"          column="status"            />
         <result property="confirmTime"     column="confirm_time"      />
         <result property="createTime"      column="create_time"       />
@@ -21,7 +22,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <sql id="selectVo">
         select id, task_id, service_manager, customer_name, product_module, version,
-               patch_version, ops_patch_version, status, confirm_time, create_time, update_time
+               patch_version, ops_patch_version, suggest_update_time, status, confirm_time, create_time, update_time
         from crm_patch_task_detail
     </sql>
 
@@ -53,11 +54,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <insert id="batchInsertDetails">
         insert into crm_patch_task_detail
-        (task_id, service_manager, customer_name, product_module, version, patch_version, ops_patch_version, status, create_time)
+        (task_id, service_manager, customer_name, product_module, version, patch_version, ops_patch_version, suggest_update_time, status, create_time)
         values
         <foreach collection="list" item="item" separator=",">
             (#{item.taskId}, #{item.serviceManager}, #{item.customerName}, #{item.productModule},
-             #{item.version}, #{item.patchVersion}, #{item.opsPatchVersion}, '待确认', NOW())
+             #{item.version}, #{item.patchVersion}, #{item.opsPatchVersion}, #{item.suggestUpdateTime}, '待确认', NOW())
         </foreach>
     </insert>
 

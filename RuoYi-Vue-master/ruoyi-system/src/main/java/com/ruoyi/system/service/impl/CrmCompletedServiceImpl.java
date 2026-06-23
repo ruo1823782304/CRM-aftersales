@@ -90,6 +90,7 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
     }
 
     private static final String UPLOAD_STATUS_UPLOADED = "已上传";
+    private static final String HISTORY_STATUS_PREFIX = "历史导入-";
     private static final String SYNC_FIELD_PAYMENT_ROUND = "回款笔次";
 
     private static final String[] XINQIAN_SHEET_TYPES =
@@ -97,6 +98,22 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
 
     @Override
     public Map<String, Object> importData(MultipartFile file, Long userId, String userName, Long deptId)
+    {
+        return importDataInternal(file, userId, userName, deptId, UPLOAD_STATUS_UPLOADED, true);
+    }
+
+    @Override
+    public Map<String, Object> importHistoryData(MultipartFile file, Integer year, Long userId, String userName, Long deptId)
+    {
+        if (year == null || year < 2000 || year > 2100)
+        {
+            throw new RuntimeException("历史年份不正确");
+        }
+        return importDataInternal(file, userId, userName, deptId, HISTORY_STATUS_PREFIX + year, false);
+    }
+
+    private Map<String, Object> importDataInternal(MultipartFile file, Long userId, String userName, Long deptId,
+                                                   String status, boolean replaceCurrentUploads)
     {
         String batchNo = UUID.randomUUID().toString().replace("-", "");
         Map<String, Object> result = new LinkedHashMap<>();
@@ -119,15 +136,25 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
                 }
             }
 
-            // 删除该用户旧数据
+            // 删除该用户旧数据。普通导入只替换当前快照；历史导入只替换同一年历史快照。
             List<CrmCompletedUpload> oldUploads = uploadMapper.selectByUploaderId(userId);
             for (CrmCompletedUpload old : oldUploads)
             {
-                dataMapper.deleteByUploadId(old.getId());
+                boolean shouldDelete = replaceCurrentUploads
+                    ? !isHistoryUpload(old)
+                    : status.equals(old.getStatus());
+                if (shouldDelete) dataMapper.deleteByUploadId(old.getId());
             }
             if (!oldUploads.isEmpty())
             {
-                uploadMapper.deleteByUploaderId(userId);
+                if (replaceCurrentUploads)
+                {
+                    uploadMapper.deleteCurrentByUploaderId(userId);
+                }
+                else
+                {
+                    uploadMapper.deleteByUploaderIdAndStatus(userId, status);
+                }
             }
 
             // 创建上传记录
@@ -137,7 +164,7 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
             upload.setDeptId(deptId);
             upload.setBatchNo(batchNo);
             upload.setFileName(file.getOriginalFilename());
-            upload.setStatus("已上传");
+            upload.setStatus(status);
             uploadMapper.insertCrmCompletedUpload(upload);
 
             // 逐sheet解析
@@ -220,6 +247,8 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
             }
             result.put("id", upload.getId());
             result.put("fileName", upload.getFileName());
+            result.put("year", parseHistoryYear(status));
+            result.put("status", status);
         }
         catch (RuntimeException e)
         {
@@ -532,10 +561,32 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
         {
             // 管理员：查询所有人的最新上传记录
             List<CrmCompletedUpload> list = uploadMapper.selectList(new CrmCompletedUpload());
-            return list.isEmpty() ? null : list.get(0);
+            return firstCurrentUpload(list);
         }
         List<CrmCompletedUpload> list = uploadMapper.selectByUploaderId(userId);
-        return list.isEmpty() ? null : list.get(0);
+        return firstCurrentUpload(list);
+    }
+
+    private CrmCompletedUpload firstCurrentUpload(List<CrmCompletedUpload> list)
+    {
+        if (list == null) return null;
+        for (CrmCompletedUpload upload : list)
+        {
+            if (!isHistoryUpload(upload)) return upload;
+        }
+        return null;
+    }
+
+    private boolean isHistoryUpload(CrmCompletedUpload upload)
+    {
+        return upload != null && upload.getStatus() != null && upload.getStatus().startsWith(HISTORY_STATUS_PREFIX);
+    }
+
+    private Integer parseHistoryYear(String status)
+    {
+        if (status == null || !status.startsWith(HISTORY_STATUS_PREFIX)) return null;
+        try { return Integer.parseInt(status.substring(HISTORY_STATUS_PREFIX.length())); }
+        catch (Exception e) { return null; }
     }
 
     private List<Long> getResponsibleUserIdScope(Map<String, Object> params)
@@ -579,7 +630,7 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
             case NUMERIC:
                 if (DateUtil.isCellDateFormatted(cell))
                 {
-                    java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+                    java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy/MM/dd");
                     return sdf.format(cell.getDateCellValue());
                 }
                 double d = cell.getNumericCellValue();

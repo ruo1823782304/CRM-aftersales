@@ -29,6 +29,18 @@ public class CrmTodoQuery extends BaseEntity
     @DateTimeFormat(pattern = "yyyy-MM-dd")
     private Date endTime;
 
+    /** 当前登录用户ID（后端注入，用于代办归属判断） */
+    private Long currentUserId;
+
+    /** 当前登录用户昵称（后端注入，责任人姓名兜底匹配） */
+    private String currentNickName;
+
+    public Long getCurrentUserId() { return currentUserId; }
+    public void setCurrentUserId(Long currentUserId) { this.currentUserId = currentUserId; }
+
+    public String getCurrentNickName() { return currentNickName; }
+    public void setCurrentNickName(String currentNickName) { this.currentNickName = currentNickName; }
+
     public String getCustomerName() { return customerName; }
     public void setCustomerName(String customerName) { this.customerName = customerName; }
 

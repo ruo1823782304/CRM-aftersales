@@ -43,6 +43,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="receiver != null and receiver != ''"> and receiver like concat('%', #{receiver}, '%')</if>
             <if test="receiverConfirmed != null and receiverConfirmed != ''"> and receiver_confirmed = #{receiverConfirmed}</if>
             <if test="updated != null and updated != ''"> and updated = #{updated}</if>
+            <if test="patchPushStatus != null and patchPushStatus == 'pushed'"> and patch_push_time is not null</if>
+            <if test="patchPushStatus != null and patchPushStatus == 'notPushed'"> and patch_push_time is null</if>
+            <if test="updatedStatus != null and updatedStatus == 'updated'"> and updated = '是'</if>
+            <if test="updatedStatus != null and updatedStatus == 'notUpdated'"> and (updated != '是' or updated is null)</if>
             <if test="beginPatchPushTime != null and beginPatchPushTime != ''"> and patch_push_time &gt;= #{beginPatchPushTime}</if>
             <if test="endPatchPushTime != null and endPatchPushTime != ''"> and patch_push_time &lt;= #{endPatchPushTime}</if>
             <if test="params != null and params.responsibleUserIdScope != null">

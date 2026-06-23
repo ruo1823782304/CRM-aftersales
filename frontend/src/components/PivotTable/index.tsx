@@ -1,7 +1,9 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
-import type { FieldDef, PivotConfig, ValueField, AggType, DropZoneType, ViewMode, ChartType } from './types';
+import { Select, Button } from '@douyinfe/semi-ui';
+import { IconClose } from '@douyinfe/semi-icons';
+import type { FieldDef, PivotConfig, ValueField, AggType, DropZoneType, ViewMode, ChartType, FilterItem } from './types';
 import { normalizeConfig, DEFAULT_NUMBER_FORMAT } from './types';
-import { computePivot } from './pivotEngine';
+import { computePivot, getUniqueValues } from './pivotEngine';
 import FieldPanel from './FieldPanel';
 import DropZone from './DropZone';
 import PivotGrid from './PivotGrid';
@@ -44,15 +46,6 @@ export default function PivotTable({ data, fields, initialConfig, onConfigChange
 
   const handleDrop = useCallback((zone: DropZoneType, field: FieldDef, from: DropZoneType) => {
     const newConfig: PivotConfig = { ...config };
-
-    if (from !== 'available') {
-      const removeFrom = (arr: any[]) => arr.filter((f: any) => f.field !== field.field);
-      if (from === 'rows') newConfig.rows = removeFrom(config.rows);
-      if (from === 'cols') newConfig.cols = removeFrom(config.cols);
-      if (from === 'values') newConfig.values = removeFrom(config.values);
-      if (from === 'filters') newConfig.filters = removeFrom(config.filters);
-      if (from === 'slicers') newConfig.slicers = removeFrom(config.slicers || []);
-    }
 
     if (zone === 'rows' && !config.rows.find(f => f.field === field.field)) {
       newConfig.rows = [...(newConfig.rows || config.rows), field];
@@ -162,6 +155,13 @@ export default function PivotTable({ data, fields, initialConfig, onConfigChange
         />
       </div>
 
+      <FilterControls
+        filters={config.filters}
+        fields={fields}
+        data={data}
+        onChange={(filters) => updateConfig({ ...config, filters })}
+      />
+
       {showChart && hasPivot && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
           <ViewSwitcher value={viewMode} onChange={handleViewModeChange} />
@@ -171,6 +171,82 @@ export default function PivotTable({ data, fields, initialConfig, onConfigChange
       <div style={{ marginTop: 8 }}>
         {renderContent(viewMode, showChart, hasPivot, result, chartType, isSingleRowDim, handleChartTypeChange)}
       </div>
+    </div>
+  );
+}
+
+function FilterControls({
+  filters,
+  fields,
+  data,
+  onChange,
+}: {
+  filters: FilterItem[];
+  fields: FieldDef[];
+  data: Record<string, any>[];
+  onChange: (filters: FilterItem[]) => void;
+}) {
+  if (!filters.length) return null;
+
+  const handleValuesChange = (field: string, values: string[]) => {
+    onChange(filters.map(f => f.field === field ? { ...f, values } : f));
+  };
+
+  const handleRemove = (field: string) => {
+    onChange(filters.filter(f => f.field !== field));
+  };
+
+  const clearAll = () => {
+    onChange(filters.map(f => ({ ...f, values: [] })));
+  };
+
+  return (
+    <div style={{
+      display: 'flex',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 8,
+      padding: '8px 12px',
+      marginTop: 8,
+      border: '1px solid var(--semi-color-border)',
+      borderRadius: 4,
+      background: 'var(--semi-color-fill-0)',
+    }}>
+      <span style={{ fontSize: 12, color: 'var(--semi-color-text-2)', fontWeight: 500 }}>筛选条件</span>
+      {filters.map(filter => {
+        const def = fields.find(f => f.field === filter.field);
+        const options = getUniqueValues(data, filter.field).map(v => ({ value: v, label: v }));
+        return (
+          <div key={filter.field} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ fontSize: 12, color: 'var(--semi-color-text-1)' }}>
+              {def?.title || filter.field}：
+            </span>
+            <Select
+              size="small"
+              multiple
+              filter
+              maxTagCount={2}
+              placeholder="全部"
+              value={filter.values}
+              style={{ minWidth: 180 }}
+              optionList={options}
+              onChange={value => handleValuesChange(
+                filter.field,
+                (Array.isArray(value) ? value : value != null ? [value] : []) as string[],
+              )}
+            />
+            <IconClose
+              style={{ cursor: 'pointer', color: 'var(--semi-color-text-2)', fontSize: 12 }}
+              onClick={() => handleRemove(filter.field)}
+            />
+          </div>
+        );
+      })}
+      {filters.some(f => f.values.length > 0) && (
+        <Button size="small" theme="borderless" icon={<IconClose />} onClick={clearAll}>
+          清除筛选
+        </Button>
+      )}
     </div>
   );
 }

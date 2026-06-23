@@ -44,6 +44,9 @@ export const importIssues = (formData: FormData) =>
 export const getProductSolutions = () =>
   request.get<any, { data: string[] }>('/crm/issue/productSolutions');
 
+export const getIssueCustomerNames = () =>
+  request.get<any, { data: string[] }>('/crm/issue/customerNames');
+
 // ========== 问题异常 ==========
 
 export const listIssueAnomalies = (params: IssueQuery) =>
@@ -52,14 +55,14 @@ export const listIssueAnomalies = (params: IssueQuery) =>
 export const markAnomaly = (data: { id: number; anomalySituation: string }) =>
   request.put('/crm/issue/anomaly/markAnomaly', data);
 
+export const generateIssueAnomalies = () =>
+  request.get<any, { data: number; msg: string }>('/crm/issue/anomaly/generate');
+
 export const submitIssueProgress = (data: any) =>
   request.put('/crm/issue/anomaly/progress', data);
 
 export const submitIssueNote = (data: { id: number; leaderNote: string }) =>
   request.put('/crm/issue/anomaly/note', data);
-
-export const concludeIssueAnomaly = (id: number) =>
-  request.put(`/crm/issue/anomaly/conclude/${id}`);
 
 export const dispatchIssueAnomaly = (id: number, leaderNote: string) =>
   request.put(`/crm/issue/anomaly/dispatch/${id}`, { leaderNote });

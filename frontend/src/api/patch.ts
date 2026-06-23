@@ -3,7 +3,11 @@ import request from '../utils/request';
 export interface PatchQuery {
   customerName?: string;
   productModule?: string;
+  patchVersion?: string;
+  receiverConfirmed?: string;
   updated?: string;
+  updatedStatus?: string;
+  patchPushStatus?: string;
   beginPatchPushTime?: string;
   endPatchPushTime?: string;
   pageNum?: number;

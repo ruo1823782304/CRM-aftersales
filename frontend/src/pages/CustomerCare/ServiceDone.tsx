@@ -8,6 +8,8 @@ import {
   listServiceDone, addServiceDone, deleteServiceDone,
   exportServiceDone, downloadDoneTemplate, importServiceDone,
 } from '../../api/customerServiceDone';
+import { submitWeek } from '../../api/weeklyReport';
+import { usePermission } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -49,6 +51,7 @@ const initialFilters: DoneFilterState = {
 
 export default function ServiceDone() {
   const { modal, message } = App.useApp();
+  const { canDelete } = usePermission();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<DoneRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -166,6 +169,19 @@ export default function ServiceDone() {
     fetchData();
   };
 
+  const handleSubmitWeek = () => {
+    modal.confirm({
+      title: '提交本周数据',
+      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
+      okText: '是', cancelText: '否',
+      onOk() {
+        return submitWeek('customer_service').then(() => {
+          message.success('本周数据已提交');
+        });
+      },
+    });
+  };
+
   const handleDelete = () => {
     if (!selectedRowKeys.length) { message.warning('请先选择要删除的记录'); return; }
     const ids = [...selectedRowKeys] as number[];
@@ -252,11 +268,12 @@ export default function ServiceDone() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openAddModal}>新增</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>数据导入</SemiButton>
-              <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>
+              {canDelete && <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>}
             </>
           }
           freeze={

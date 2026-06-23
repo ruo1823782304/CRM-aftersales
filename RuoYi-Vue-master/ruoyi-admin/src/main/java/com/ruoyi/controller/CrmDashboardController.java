@@ -101,6 +101,23 @@ public class CrmDashboardController extends BaseController
         return success(dashboardService.getServiceStats(y));
     }
 
+    /** 结项转售后统计 */
+    @PreAuthorize("@ss.hasPermi('system:dashboard:list')")
+    @GetMapping("/handoverStats")
+    public AjaxResult handoverStats(@RequestParam(required = false) Integer year)
+    {
+        int y = year != null ? year : LocalDate.now().getYear();
+        return success(dashboardService.getHandoverStats(y));
+    }
+
+    /** 摸家底统计 */
+    @PreAuthorize("@ss.hasPermi('system:dashboard:list')")
+    @GetMapping("/mojiadiStats")
+    public AjaxResult mojiadiStats()
+    {
+        return success(dashboardService.getMojiadiStats());
+    }
+
     /** 环比同比趋势数据 */
     @PreAuthorize("@ss.hasPermi('system:dashboard:list')")
     @GetMapping("/anomalyTrend")
@@ -109,6 +126,14 @@ public class CrmDashboardController extends BaseController
         @RequestParam(required = false, defaultValue = "12") Integer months)
     {
         return success(dashboardService.getAnomalyTrend(module, months));
+    }
+
+    /** 异常统计卡片：按 等级×具体分类 分组 */
+    @PreAuthorize("@ss.hasPermi('system:dashboard:list')")
+    @GetMapping("/anomalyStats")
+    public AjaxResult anomalyStats(@RequestParam String module)
+    {
+        return success(dashboardService.getAnomalyStats(module));
     }
 
     /** Card 3: 开票变更统计 */

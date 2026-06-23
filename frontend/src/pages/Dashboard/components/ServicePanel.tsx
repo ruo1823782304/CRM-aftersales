@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Row, Col, Table, Spin, Empty, Tag, Progress } from 'antd';
-import AnomalyCharts from './AnomalyCharts';
+import { Table, Spin, Empty } from 'antd';
+import AnomalyStatsTable from './AnomalyStatsTable';
+import SectionHeader from './SectionHeader';
+import { exportTableToCsv } from '../utils/exportTable';
 import { getServiceStats } from '../../../api/dashboard';
+
+const num = (value: any) => Number(value) || 0;
 
 const ServicePanel: React.FC = () => {
   const [data, setData] = useState<any>(null);
@@ -18,126 +22,81 @@ const ServicePanel: React.FC = () => {
   if (loading) return <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>;
   if (!data) return <Empty />;
 
-  const { progressByManager = [], anomalyStats = [], anomalyTrend = [] } = data;
-
-  const totalCustomers = progressByManager.reduce((s: number, r: any) => s + (Number(r.customerCount) || 0), 0);
-  const anomalyCount = anomalyStats.reduce((s: number, r: any) => s + (Number(r.count) || 0), 0);
-
-  const progressColumns = [
-    { title: '客户经理', dataIndex: 'responsible', width: 80 },
-    { title: '客户数', dataIndex: 'customerCount', width: 60, align: 'right' as const },
-    {
-      title: '回访',
-      key: 'visit',
-      width: 120,
-      render: (_: any, r: any) => {
-        const done = Number(r.visitDone) || 0;
-        const expected = Number(r.visitExpected) || 0;
-        const pct = expected > 0 ? Math.round(done / expected * 100) : 0;
-        return <Progress percent={pct} size="small" format={() => `${done}/${expected}`} />;
-      },
-    },
-    {
-      title: '巡检',
-      key: 'inspection',
-      width: 120,
-      render: (_: any, r: any) => {
-        const done = Number(r.inspectionDone) || 0;
-        const expected = Number(r.inspectionExpected) || 0;
-        const pct = expected > 0 ? Math.round(done / expected * 100) : 0;
-        return <Progress percent={pct} size="small" format={() => `${done}/${expected}`} />;
-      },
-    },
-    {
-      title: '问题追踪',
-      key: 'issueTracking',
-      width: 120,
-      render: (_: any, r: any) => {
-        const done = Number(r.issueTrackingDone) || 0;
-        const expected = Number(r.issueTrackingExpected) || 0;
-        const pct = expected > 0 ? Math.round(done / expected * 100) : 0;
-        return <Progress percent={pct} size="small" format={() => `${done}/${expected}`} />;
-      },
-    },
-    {
-      title: '服务报告',
-      key: 'serviceReport',
-      width: 120,
-      render: (_: any, r: any) => {
-        const done = Number(r.serviceReportDone) || 0;
-        const expected = Number(r.serviceReportExpected) || 0;
-        const pct = expected > 0 ? Math.round(done / expected * 100) : 0;
-        return <Progress percent={pct} size="small" format={() => `${done}/${expected}`} />;
-      },
-    },
-  ];
+  const { progressByManager = [] } = data;
+  const progressRows = progressByManager.map((r: any, i: number) => {
+    const expected = num(r.visitExpected) + num(r.inspectionExpected) + num(r.issueTrackingExpected) + num(r.serviceReportExpected);
+    const done = num(r.visitDone) + num(r.inspectionDone) + num(r.issueTrackingDone) + num(r.serviceReportDone);
+    return {
+      ...r,
+      key: i,
+      pendingCount: Math.max(expected - done, 0),
+      overduePending: num(r.overduePending),
+      visitOverdue: num(r.visitOverdue),
+      inspectionOverdue: num(r.inspectionOverdue),
+      issueTrackingOverdue: num(r.issueTrackingOverdue),
+      serviceReportOverdue: num(r.serviceReportOverdue),
+    };
+  });
 
   return (
     <div>
-      <Row gutter={16} style={{ marginBottom: 16 }}>
-        <Col span={8}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#0071e3' }}>
-              {totalCustomers}
-            </div>
-            <div className="stat-label">服务客户总数</div>
-          </div>
-        </Col>
-        <Col span={8}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#52C41A' }}>
-              {progressByManager.length}
-            </div>
-            <div className="stat-label">客户经理数</div>
-          </div>
-        </Col>
-        <Col span={8}>
-          <div className="stat-mini-card">
-            <div className="stat-value" style={{ color: '#FF4D4F' }}>
-              {anomalyCount}
-            </div>
-            <div className="stat-label">异常数量</div>
-          </div>
-        </Col>
-      </Row>
-
       <div className="chart-container" style={{ marginBottom: 16 }}>
-        <div className="chart-title">客户经理服务完成进度</div>
-        {progressByManager.length > 0 ? (
+        <SectionHeader
+          title="人员进度"
+          onExport={() => exportTableToCsv('客户服务人员进度', [
+            { title: '责任人', get: (r: any) => r.responsible },
+            { title: '客户数', get: (r: any) => num(r.customerCount) },
+            { title: '回访应完成', get: (r: any) => num(r.visitExpected) },
+            { title: '回访已完成', get: (r: any) => num(r.visitDone) },
+            { title: '巡检应完成', get: (r: any) => num(r.inspectionExpected) },
+            { title: '巡检已完成', get: (r: any) => num(r.inspectionDone) },
+            { title: '问题追踪应完成', get: (r: any) => num(r.issueTrackingExpected) },
+            { title: '问题追踪已完成', get: (r: any) => num(r.issueTrackingDone) },
+            { title: '服务报告应完成', get: (r: any) => num(r.serviceReportExpected) },
+            { title: '服务报告已完成', get: (r: any) => num(r.serviceReportDone) },
+            { title: '待完成', get: (r: any) => r.pendingCount },
+            { title: '超期待完成(合计)', get: (r: any) => r.overduePending },
+            { title: '回访超期', get: (r: any) => r.visitOverdue },
+            { title: '巡检超期', get: (r: any) => r.inspectionOverdue },
+            { title: '问题追踪超期', get: (r: any) => r.issueTrackingOverdue },
+            { title: '服务报告超期', get: (r: any) => r.serviceReportOverdue },
+          ], progressRows)}
+        />
+        {progressRows.length > 0 ? (
           <Table
-            dataSource={progressByManager.map((r: any, i: number) => ({ ...r, key: i }))}
-            columns={progressColumns}
+            dataSource={progressRows}
+            columns={[
+              { title: '责任人', dataIndex: 'responsible', width: 90, fixed: 'left' as const },
+              { title: '客户数', dataIndex: 'customerCount', width: 70, align: 'right' as const },
+              { title: '回访应完成', dataIndex: 'visitExpected', align: 'right' as const },
+              { title: '回访已完成', dataIndex: 'visitDone', align: 'right' as const },
+              { title: '巡检应完成', dataIndex: 'inspectionExpected', align: 'right' as const },
+              { title: '巡检已完成', dataIndex: 'inspectionDone', align: 'right' as const },
+              { title: '问题追踪应完成', dataIndex: 'issueTrackingExpected', align: 'right' as const },
+              { title: '问题追踪已完成', dataIndex: 'issueTrackingDone', align: 'right' as const },
+              { title: '服务报告应完成', dataIndex: 'serviceReportExpected', align: 'right' as const },
+              { title: '服务报告已完成', dataIndex: 'serviceReportDone', align: 'right' as const },
+              { title: '待完成', dataIndex: 'pendingCount', align: 'right' as const },
+              {
+                title: '超期待完成',
+                children: [
+                  { title: '合计', dataIndex: 'overduePending', align: 'right' as const, width: 70 },
+                  { title: '回访', dataIndex: 'visitOverdue', align: 'right' as const, width: 70 },
+                  { title: '巡检', dataIndex: 'inspectionOverdue', align: 'right' as const, width: 70 },
+                  { title: '问题追踪', dataIndex: 'issueTrackingOverdue', align: 'right' as const, width: 80 },
+                  { title: '服务报告', dataIndex: 'serviceReportOverdue', align: 'right' as const, width: 80 },
+                ],
+              },
+            ]}
             pagination={false}
             size="small"
             className="anomaly-detail-table"
-            scroll={{ x: 700 }}
+            scroll={{ x: 1600 }}
           />
         ) : <Empty description="暂无数据" />}
       </div>
 
-      {anomalyStats.length > 0 && (
-        <Row gutter={16} style={{ marginBottom: 16 }}>
-          <Col span={24}>
-            <div className="chart-container">
-              <div className="chart-title">服务异常统计</div>
-              <Table
-                dataSource={anomalyStats.map((r: any, i: number) => ({ ...r, key: i }))}
-                columns={[
-                  { title: '服务类型', dataIndex: 'serviceType', width: 120 },
-                  { title: '异常类别', dataIndex: 'category', width: 100,
-                    render: (v: string) => <Tag color="orange">{v}</Tag> },
-                  { title: '数量', dataIndex: 'count', width: 80, align: 'right' as const },
-                ]}
-                pagination={false}
-                size="small"
-                className="anomaly-detail-table"
-              />
-            </div>
-          </Col>
-        </Row>
-      )}
-
-      <AnomalyCharts trendData={anomalyTrend} />
+      <AnomalyStatsTable module="service" />
     </div>
   );
 };

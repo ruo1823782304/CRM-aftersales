@@ -104,6 +104,16 @@ public class CrmInspectionController extends BaseController
     public AjaxResult remove(@PathVariable Long[] ids)
     {
         if (!CrmRoleLevelUtils.canDelete()) { return AjaxResult.error("无操作权限"); }
+        // 数据权限：非超管只能删除自身可操作范围内（本人/本部门及以下）的记录
+        java.util.Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        if (operableUserIds != null) {
+            for (Long id : ids) {
+                CrmInspection t = crmInspectionService.selectCrmInspectionById(id);
+                if (t != null && !CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
+                    return AjaxResult.error("无权删除他人数据");
+                }
+            }
+        }
         return toAjax(crmInspectionService.deleteCrmInspectionByIds(ids));
     }
 }

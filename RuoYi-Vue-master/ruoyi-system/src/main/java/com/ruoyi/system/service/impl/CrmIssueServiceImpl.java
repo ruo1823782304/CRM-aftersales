@@ -1,8 +1,11 @@
 package com.ruoyi.system.service.impl;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +16,8 @@ import com.ruoyi.system.mapper.CrmIssueMapper;
 import com.ruoyi.system.service.ICrmIssueService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
+import com.ruoyi.common.core.domain.entity.SysUser;
+import java.util.Collections;
 
 /**
  * 售后问题Service业务层处理
@@ -54,6 +59,10 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     public int updateIssue(CrmIssue issue)
     {
         fillResponsibleUserId(issue);
+        // 跟进责任一律以问题状态为准：状态有值时按映射重算并覆盖（状态为空则保持原值不动）
+        if (issue.getIssueStatus() != null) {
+            issue.setFollowResponsibility(deriveFollowResponsibility(issue.getIssueStatus()));
+        }
         issue.setUpdateTime(DateUtils.getNowDate());
         int rows = issueMapper.updateIssue(issue);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "issue", rows); } catch (Exception ignored) {}
@@ -67,27 +76,58 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     }
 
     /**
-     * 导入：先删除所有非异常问题，再批量插入新数据
+     * 导入：先按范围清空全部问题（不区分是否异常），再批量插入新数据。
+     * 清空范围：admin 清空全部；其他人（含组长/部门经理）只清空本人负责的数据，
+     * 不清空下属或他人的数据。
+     * 返回 {inserted: 实际插入条数, skipped: 空列表（保留字段供前端兼容）}。
      */
     @Override
     @Transactional
-    public int importIssues(List<CrmIssue> list)
+    public Map<String, Object> importIssues(List<CrmIssue> list)
     {
-        issueMapper.deleteNonAnomalyIssues();
-        if (list != null && !list.isEmpty()) {
+        CrmIssue scopeQuery = new CrmIssue();
+        SysUser currentUser = SecurityUtils.getLoginUser().getUser();
+        if (currentUser != null && !currentUser.isAdmin())
+        {
+            // 非 admin：仅清空本人数据（按 user_id，兼容旧数据按昵称回退）
+            scopeQuery.getParams().put("responsibleUserIdScope", Collections.singletonList(currentUser.getUserId()));
+            scopeQuery.getParams().put("responsibleScope", Collections.singletonList(currentUser.getNickName()));
+        }
+        // admin：不设范围，清空全部问题
+        issueMapper.deleteIssuesInScope(scopeQuery);
+
+        List<CrmIssue> toInsert = new ArrayList<>();
+        if (list != null && !list.isEmpty())
+        {
             for (CrmIssue issue : list)
             {
                 fillResponsibleUserId(issue);
+                // 跟进责任一律以问题状态为准：忽略 Excel 中该列的值，按状态映射重算
+                issue.setFollowResponsibility(deriveFollowResponsibility(issue.getIssueStatus()));
+                toInsert.add(issue);
             }
-            issueMapper.batchInsert(list);
+            if (!toInsert.isEmpty())
+            {
+                issueMapper.batchInsert(toInsert);
+            }
         }
-        return list != null ? list.size() : 0;
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("inserted", toInsert.size());
+        result.put("skipped", new ArrayList<String>());
+        return result;
     }
 
     @Override
     public List<String> selectDistinctProductSolutions()
     {
         return issueMapper.selectDistinctProductSolutions();
+    }
+
+    @Override
+    public List<String> selectDistinctCustomerNames()
+    {
+        return issueMapper.selectDistinctCustomerNames();
     }
 
     @Override
@@ -106,6 +146,12 @@ public class CrmIssueServiceImpl implements ICrmIssueService
         issue.setRetainDays(days);
         if (days == null) { issue.setRetainNature(null); return; }
         issue.setRetainNature(days > 7 ? "历史问题" : "新增问题");
+    }
+
+    @Override
+    public int generateAnomalies()
+    {
+        return issueMapper.generateAnomalies();
     }
 
     @Override
@@ -138,17 +184,16 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     @Override
     public int submitProgress(CrmIssue issue)
     {
-        String username = SecurityUtils.getUsername();
-        String entry = nowStr() + " " + username + "：" + issue.getCurrentProgress().trim();
-        CrmIssue existing = issueMapper.selectIssueById(issue.getId());
-
         CrmIssue upd = new CrmIssue();
         upd.setId(issue.getId());
-        upd.setCurrentProgress(appendHistory(existing != null ? existing.getCurrentProgress() : null, entry));
+        // 问题异常的「目前进度」= 问题清单同一字段：生成异常后已预填，提交即覆盖保存
+        // （可直接提交或编辑后提交，不再追加时间戳历史，避免重复叠加）
+        upd.setCurrentProgress(issue.getCurrentProgress() != null ? issue.getCurrentProgress().trim() : null);
         upd.setAnomalySituation(issue.getAnomalySituation());
         upd.setIssueCategory(issue.getIssueCategory());
-        upd.setFollowResponsibility(issue.getFollowResponsibility());
         upd.setIssueStatus(issue.getIssueStatus());
+        // 跟进责任一律按 issueStatus 派生（此处直连 mapper，需显式派生）
+        upd.setFollowResponsibility(deriveFollowResponsibility(issue.getIssueStatus()));
         upd.setSubmitStatus("已提交");
         upd.setUpdateTime(DateUtils.getNowDate());
         return issueMapper.updateIssue(upd);
@@ -173,19 +218,6 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     }
 
     /**
-     * 办结
-     */
-    @Override
-    public int conclude(Long id)
-    {
-        CrmIssue upd = new CrmIssue();
-        upd.setId(id);
-        upd.setSubmitStatus("已办结");
-        upd.setUpdateTime(DateUtils.getNowDate());
-        return issueMapper.updateIssue(upd);
-    }
-
-    /**
      * 下发：追加批注，状态→待提交
      */
     @Override
@@ -203,6 +235,28 @@ public class CrmIssueServiceImpl implements ICrmIssueService
         upd.setSubmitStatus("待提交");
         upd.setUpdateTime(DateUtils.getNowDate());
         return issueMapper.updateIssue(upd);
+    }
+
+    /**
+     * 按问题状态派生跟进责任（映射唯一实现，一律以状态为准）。
+     * 状态为空或不在已知枚举内 → 返回 null（不臆造）。
+     */
+    private String deriveFollowResponsibility(String issueStatus)
+    {
+        if (issueStatus == null) return null;
+        switch (issueStatus.trim()) {
+            case "已解决":
+            case "技术支持处理中":
+                return "技术支持";
+            case "研发处理中":
+                return "产品";
+            case "客户验证中":
+            case "客服沟通中":
+            case "挂起":
+                return "客服";
+            default:
+                return null;
+        }
     }
 
     private void fillResponsibleUserId(CrmIssue issue)

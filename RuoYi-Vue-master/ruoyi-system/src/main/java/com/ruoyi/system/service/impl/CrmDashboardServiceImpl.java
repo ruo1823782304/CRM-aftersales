@@ -48,6 +48,7 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private static final DateTimeFormatter DTF = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter DF = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final String HISTORY_STATUS_PREFIX = "历史导入-";
 
     // ===== Card 1: 已完成统计 =====
 
@@ -59,15 +60,16 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         // 1. 获取最新上传记录（全局，不按上传人过滤）
         CrmCompletedUpload query = new CrmCompletedUpload();
         List<CrmCompletedUpload> uploads = uploadMapper.selectList(query);
-        CrmCompletedUpload currentUpload = uploads.isEmpty() ? null : uploads.get(0);
+        CrmCompletedUpload currentUpload = firstCurrentUpload(uploads);
         if (currentUpload == null)
         {
             result.put("hasData", false);
             return result;
         }
 
-        // 2. 根据dataScope确定可见人员姓名集合
-        Set<String> visibleNames = buildVisibleNames(dataScope, nickName, deptId);
+        // 2. 可见人员姓名集合：统一走 CrmDataScopeUtils（基于 responsible_user_id，按当前登录人），
+        //    与 ②③ 及各 SQL 看板块同源；入参 dataScope/nickName/deptId 已不再使用。
+        Set<String> visibleNames = visibleNamesByUserScope();
 
         // 3. 获取当前数据并按人员归属过滤
         int currentYear = LocalDate.now().getYear();
@@ -82,9 +84,10 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
 
         // 4. 去年同期数据
         List<CrmCompletedData> lastYearData = Collections.emptyList();
+        int lastYear = currentYear - 1;
         for (CrmCompletedUpload u : uploads)
         {
-            if (u.getCreateTime() != null && getYear(u.getCreateTime()) == currentYear - 1)
+            if (isUploadForYear(u, lastYear))
             {
                 lastYearData = filterByVisibleNames(
                     dataMapper.selectByUploadId(u.getId()), visibleNames);
@@ -110,31 +113,6 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         result.put("huikuan", huikuan);
 
         return result;
-    }
-
-    /**
-     * 根据dataScope构建可见人员姓名集合
-     * null/"1" = 全部（admin），"4" = 本部门及以下，"5" = 仅本人
-     */
-    private Set<String> buildVisibleNames(String dataScope, String nickName, Long deptId)
-    {
-        // admin 或 dataScope=1（全部数据权限）：不过滤
-        if (dataScope == null || "1".equals(dataScope))
-        {
-            return null;
-        }
-        // dataScope=5：仅本人
-        if ("5".equals(dataScope))
-        {
-            Set<String> names = new HashSet<>();
-            names.add(nickName);
-            return names;
-        }
-        // dataScope=3/4：本部门（及以下）
-        List<String> names = dashboardMapper.selectVisibleNickNames(deptId);
-        Set<String> nameSet = new HashSet<>(names);
-        nameSet.add(nickName);
-        return nameSet;
     }
 
     /**
@@ -282,19 +260,26 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         switch (sheetType)
         {
             case "xinqian_standard":
-            case "xinqian_work_order":
-                return json.getOrDefault("大类", "其他");
+                return "标准维护";
             case "xinqian_product":
-                return "制度包-产品维度";
+                return "制度升级";
+            case "xinqian_work_order":
             case "xinqian_commerce":
-                return "商务";
+                return "非专职商务";
             case "kaipiao":
-                return json.getOrDefault("开票大类", "其他");
+                return mapAmountCategory(json.getOrDefault("开票大类", "其他"));
             case "huikuan":
-                return json.getOrDefault("回款大类", "其他");
+                return mapAmountCategory(json.getOrDefault("回款大类", "其他"));
             default:
                 return null;
         }
+    }
+
+    /** 开票/回款大类显示口径归并：原始值「商务款项」展示为「非专职商务」，其余原样 */
+    private String mapAmountCategory(String raw)
+    {
+        if ("商务款项".equals(raw)) return "非专职商务";
+        return raw;
     }
 
     private BigDecimal getAmount(String sheetType, Map<String, String> json)
@@ -399,6 +384,18 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         Map<String, BigDecimal> actuals = computeMonthlyActuals(year,
             new String[]{"xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce"});
         result.put("monthlyStats", mergeMonthlyActuals(monthly, actuals));
+        result.put("forecast", dashboardMapper.selectContractForecast(buildScopeParams()));
+        result.put("forecastProgress", dashboardMapper.selectContractForecastProgress(buildScopeParams()));
+        // ③已完成与预测分析：在已完成范围内按合同字段「签署金额变更方向」(增加/减少/相等) 分组，
+        //   与合同列表 amount_change_direction 筛选同源，可点击下钻对账。completedActualAmount=已完成实际金额合计。
+        List<Map<String, Object>> growthRows = dashboardMapper.selectContractGrowthByDirection(buildScopeParams());
+        result.put("growthStats", growthRows);
+        BigDecimal completedActual = BigDecimal.ZERO;
+        for (Map<String, Object> g : growthRows)
+        {
+            completedActual = completedActual.add(toBig(g.get("actualAmount")));
+        }
+        result.put("completedActualAmount", completedActual);
         result.put("yearSummary", dashboardMapper.selectContractYearSummary(scopeWithYear(year)));
         result.put("anomalyByCategory", dashboardMapper.selectContractAnomalyByCategory(buildScopeParams()));
         result.put("anomalyDetails", dashboardMapper.selectContractAnomalyDetails(buildScopeParams()));
@@ -413,6 +410,8 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         List<Map<String, Object>> monthly = dashboardMapper.selectInvoiceMonthlyStats(scopeWithYear(year));
         Map<String, BigDecimal> actuals = computeMonthlyActuals(year, new String[]{"kaipiao"});
         result.put("monthlyStats", mergeMonthlyActuals(monthly, actuals));
+        result.put("forecast", dashboardMapper.selectInvoiceForecast(buildScopeParams()));
+        result.put("pendingChanges", dashboardMapper.selectInvoicePendingChangeDetails(buildScopeParams()));
         result.put("yearSummary", dashboardMapper.selectInvoiceYearSummary(scopeWithYear(year)));
         result.put("anomalyStats", dashboardMapper.selectInvoiceAnomalyStats6Weeks(buildScopeParams()));
         result.put("anomalyDetails", dashboardMapper.selectInvoiceAnomalyDetails(buildScopeParams()));
@@ -427,6 +426,8 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         List<Map<String, Object>> monthly = dashboardMapper.selectPaymentMonthlyStats(scopeWithYear(year));
         Map<String, BigDecimal> actuals = computeMonthlyActuals(year, new String[]{"huikuan"});
         result.put("monthlyStats", mergeMonthlyActuals(monthly, actuals));
+        result.put("forecast", dashboardMapper.selectPaymentForecast(buildScopeParams()));
+        result.put("pendingChanges", dashboardMapper.selectPaymentPendingChangeDetails(buildScopeParams()));
         result.put("yearSummary", dashboardMapper.selectPaymentYearSummary(scopeWithYear(year)));
         result.put("anomalyStats", dashboardMapper.selectPaymentAnomalyStats6Weeks(buildScopeParams()));
         result.put("anomalyDetails", dashboardMapper.selectPaymentAnomalyDetails(buildScopeParams()));
@@ -441,30 +442,7 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     private Map<String, BigDecimal> computeMonthlyActuals(int year, String[] sheetTypes)
     {
         Map<String, BigDecimal> result = new LinkedHashMap<>();
-        List<CrmCompletedUpload> uploads = uploadMapper.selectList(new CrmCompletedUpload());
-        if (uploads.isEmpty()) return result;
-        CrmCompletedUpload currentUpload = uploads.get(0);
-
-        // 按当前登录用户数据权限过滤
-        String dataScope = null;
-        String nickName = null;
-        Long deptId = null;
-        try
-        {
-            com.ruoyi.common.core.domain.model.LoginUser loginUser =
-                com.ruoyi.common.utils.SecurityUtils.getLoginUser();
-            if (loginUser != null && loginUser.getUser() != null)
-            {
-                dataScope = loginUser.getUser().getDataScope();
-                nickName = loginUser.getUser().getNickName();
-                deptId = loginUser.getDeptId();
-            }
-        }
-        catch (Exception ignored) {}
-        Set<String> visibleNames = buildVisibleNames(dataScope, nickName, deptId);
-        List<CrmCompletedData> rows = filterByVisibleNames(
-            dataMapper.selectByUploadId(currentUpload.getId()), visibleNames);
-
+        List<CrmCompletedData> rows = currentVisibleData();
         Set<String> typeSet = new HashSet<>(Arrays.asList(sheetTypes));
         for (CrmCompletedData row : rows)
         {
@@ -479,6 +457,72 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
             result.merge(month, amount, BigDecimal::add);
         }
         return result;
+    }
+
+    /**
+     * 当前最新已完成 upload，按登录用户数据权限过滤后的全部行。
+     * 数据权限口径与 completedStats(①已完成新签) 完全一致，保证看板各块"已完成"同源可对账。
+     */
+    private List<CrmCompletedData> currentVisibleData()
+    {
+        List<CrmCompletedUpload> uploads = uploadMapper.selectList(new CrmCompletedUpload());
+        if (uploads.isEmpty()) return Collections.emptyList();
+        CrmCompletedUpload upload = firstCurrentUpload(uploads);
+        if (upload == null) return Collections.emptyList();
+        return filterByVisibleNames(dataMapper.selectByUploadId(upload.getId()), visibleNamesByUserScope());
+    }
+
+    private CrmCompletedUpload firstCurrentUpload(List<CrmCompletedUpload> uploads)
+    {
+        if (uploads == null) return null;
+        for (CrmCompletedUpload upload : uploads)
+        {
+            if (!isHistoryUpload(upload)) return upload;
+        }
+        return null;
+    }
+
+    private boolean isHistoryUpload(CrmCompletedUpload upload)
+    {
+        return upload != null && upload.getStatus() != null && upload.getStatus().startsWith(HISTORY_STATUS_PREFIX);
+    }
+
+    private boolean isUploadForYear(CrmCompletedUpload upload, int year)
+    {
+        if (upload == null) return false;
+        if ((HISTORY_STATUS_PREFIX + year).equals(upload.getStatus())) return true;
+        return !isHistoryUpload(upload) && upload.getCreateTime() != null && getYear(upload.getCreateTime()) == year;
+    }
+
+    /**
+     * 已完成快照可见姓名集合：与 SQL 业务表同一套数据权限口径（基于 responsible_user_id，按当前登录人）。
+     * 复用 CrmDataScopeUtils.setResponsibleScope 解析出的 responsibleScope
+     * （= 可见 user_id 集合对应的昵称），保证 ①已完成新签 / ②③ 与各 SQL 看板块可见范围一致。
+     * 返回 null = 不过滤（超管 / 全部数据权限）。
+     */
+    private Set<String> visibleNamesByUserScope()
+    {
+        CrmContract tmp = new CrmContract();
+        CrmDataScopeUtils.setResponsibleScope(tmp);
+        if (tmp.getParams().get("responsibleUserIdScope") == null) return null; // 不过滤
+        Set<String> names = new HashSet<>();
+        Object scope = tmp.getParams().get("responsibleScope");
+        if (scope instanceof Collection)
+        {
+            for (Object n : (Collection<?>) scope)
+            {
+                if (n != null) names.add(String.valueOf(n).trim());
+            }
+        }
+        return names;
+    }
+
+    private BigDecimal toBig(Object o)
+    {
+        if (o == null) return BigDecimal.ZERO;
+        if (o instanceof BigDecimal) return (BigDecimal) o;
+        try { return new BigDecimal(String.valueOf(o)); }
+        catch (Exception e) { return BigDecimal.ZERO; }
     }
 
     /**
@@ -523,6 +567,8 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("anomalyStats", dashboardMapper.selectIssueAnomalyStats(buildScopeParams()));
         result.put("anomalyDetails", dashboardMapper.selectIssueAnomalyDetails(buildScopeParams()));
+        result.put("statusSummary", dashboardMapper.selectIssueStatusSummary(buildScopeParams()));
+        result.put("byManager", dashboardMapper.selectIssueByManager(buildScopeParams()));
         return result;
     }
 
@@ -531,6 +577,11 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("monthlyStats", dashboardMapper.selectPatchMonthlyStats(scopeWithYear(year)));
+        result.put("overallStats", dashboardMapper.selectPatchOverallStats(buildScopeParams()));
+        result.put("moduleStats", dashboardMapper.selectPatchModuleStats(buildScopeParams()));
+        result.put("taskModuleStats", dashboardMapper.selectPatchTaskModuleStats(scopeWithYear(year)));
+        result.put("details", dashboardMapper.selectPatchDetails(buildScopeParams()));
+        result.put("byManager", dashboardMapper.selectPatchByManager(buildScopeParams()));
         result.put("anomalyStats", dashboardMapper.selectPatchAnomalyStats(buildScopeParams()));
         result.put("anomalyDetails", dashboardMapper.selectPatchAnomalyDetails(buildScopeParams()));
         result.put("anomalyTrend", dashboardMapper.selectPatchAnomalyTrend(scopeWithMonths(12)));
@@ -548,6 +599,25 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     }
 
     @Override
+    public Map<String, Object> getHandoverStats(int year)
+    {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("statusStats", dashboardMapper.selectHandoverStatusStats(buildScopeParams()));
+        result.put("monthlyStats", dashboardMapper.selectHandoverMonthlyStats(scopeWithYear(year)));
+        result.put("anomalyStats", dashboardMapper.selectHandoverAnomalyStats(buildScopeParams()));
+        result.put("anomalyByManager", dashboardMapper.selectHandoverAnomalyByManager(buildScopeParams()));
+        return result;
+    }
+
+    @Override
+    public Map<String, Object> getMojiadiStats()
+    {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("managerStats", dashboardMapper.selectMojiadiManagerStats(buildScopeParams()));
+        return result;
+    }
+
+    @Override
     public List<Map<String, Object>> getAnomalyTrend(String module, int months)
     {
         Map<String, Object> p = scopeWithMonths(months);
@@ -560,6 +630,27 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
             case "service": return dashboardMapper.selectServiceAnomalyTrend(p);
             default: return Collections.emptyList();
         }
+    }
+
+    @Override
+    public Map<String, Object> getAnomalyStats(String module)
+    {
+        Map<String, Object> p = buildScopeParams();
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<Map<String, Object>> rows;
+        switch (module)
+        {
+            case "contract": rows = dashboardMapper.selectContractAnomalyDetailStats(p); break;
+            case "invoice":  rows = dashboardMapper.selectInvoiceAnomalyDetailStats(p); break;
+            case "payment":  rows = dashboardMapper.selectPaymentAnomalyDetailStats(p); break;
+            case "patch":    rows = dashboardMapper.selectPatchAnomalyDetailStats(p); break;
+            case "issue":    rows = dashboardMapper.selectIssueSituationStats(p); break;
+            case "service":  rows = dashboardMapper.selectServiceAnomalyStats(p); break;
+            case "handover": rows = dashboardMapper.selectHandoverAnomalyStats(p); break;
+            default:         rows = Collections.emptyList();
+        }
+        result.put("rows", rows);
+        return result;
     }
 
     // ===== 工具方法 =====
@@ -656,7 +747,6 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         Map<String, Long> statusCount = new LinkedHashMap<>();
         statusCount.put("待处理", 0L);
         statusCount.put("处理中", 0L);
-        statusCount.put("已办结", 0L);
         long total = 0;
         if (statusRows != null)
         {

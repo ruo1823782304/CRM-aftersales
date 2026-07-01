@@ -6,6 +6,8 @@ import java.lang.reflect.Field;
 import java.text.SimpleDateFormat;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.temporal.IsoFields;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
@@ -27,6 +29,7 @@ import com.ruoyi.system.mapper.*;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.system.service.ISysDeptService;
 import com.ruoyi.system.service.ISysUserService;
+import com.ruoyi.system.utils.CrmWorkdayCalendar;
 
 /**
  * 周报汇总Service实现
@@ -73,15 +76,38 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
     @Autowired
     private CrmMojiadiMapper mojiadiMapper;
 
+    @Autowired
+    private CrmWorkdayCalendar workdayCalendar;
+
     private static final String[] MODULE_TYPES = {"contract", "invoice", "payment", "issue", "patch", "customer_service", "handover", "mojiadi"};
     private static final String[] MODULE_NAMES = {"合同新签", "开票管理", "回款管理", "售后问题", "补丁推送", "客户关怀", "结项转售后", "摸家底"};
+
+    /** 周报"周"的切换时点：每周第一个工作日 20:00（之前仍归上一周，矩阵不变红、数据不清零） */
+    private static final LocalTime WEEK_ROLLOVER_TIME = LocalTime.of(20, 0);
+
+    /**
+     * 当前"报告周"对应的自然周周一。
+     *
+     * <p>报告周 N 的有效区间为 [第一个工作日(N) 20:00, 第一个工作日(N+1) 20:00)。
+     * 在本自然周第一个工作日 20:00 之前，仍算作上一报告周（提交矩阵保持上周状态，
+     * 便于在切换前完成汇总快照）；到点后翻入本周 → 矩阵变红、计数清零。</p>
+     */
+    private LocalDate reportingWeekMonday()
+    {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate isoMonday = now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate firstWorkday = workdayCalendar.firstWorkdayOfWeek(isoMonday);
+        LocalDateTime rollover = LocalDateTime.of(firstWorkday, WEEK_ROLLOVER_TIME);
+        // 尚未到本周切换时点 → 归属上一自然周
+        return now.isBefore(rollover) ? isoMonday.minusWeeks(1) : isoMonday;
+    }
 
     @Override
     public String getCurrentWeekKey()
     {
-        LocalDate now = LocalDate.now();
-        int weekNum = now.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
-        int year = now.get(IsoFields.WEEK_BASED_YEAR);
+        LocalDate ref = reportingWeekMonday();
+        int weekNum = ref.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
+        int year = ref.get(IsoFields.WEEK_BASED_YEAR);
         return String.format("%d-W%02d", year, weekNum);
     }
 
@@ -200,9 +226,8 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         {
             weekKey = getCurrentWeekKey();
         }
-        LocalDate now = LocalDate.now();
-        // 本周一和下周一
-        LocalDate weekStart = now.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        // 报告周的本周一和下周一（切换时点为第一个工作日 20:00，与提交矩阵口径一致）
+        LocalDate weekStart = reportingWeekMonday();
         LocalDate weekEnd = weekStart.plusDays(7);
         String wsStr = weekStart.toString() + " 00:00:00";
         String weStr = weekEnd.toString() + " 00:00:00";
@@ -297,16 +322,19 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             weekKey = getCurrentWeekKey();
         }
 
-        // 仅纳入"已显式提交对应模块"的下属数据：moduleType -> 已提交下属姓名集合
+        // 仅纳入"已显式提交对应模块"的下属数据：moduleType -> 已提交下属姓名集合。
+        // admin 例外：汇总表与周报分析口径一致，纳入其数据权限范围内全部数据（不论是否提交）。
+        boolean adminScope = userId != null && 1L == userId;
+        Set<String> allNames = adminScope ? getSubordinateNames(null) : Collections.emptySet();
         Map<String, Set<String>> submittedNamesByModule = getSubmittedNamesByModule(weekKey, deptId);
-        Set<String> contractSubmitters = submittedNamesByModule.getOrDefault("contract", Collections.emptySet());
-        Set<String> invoiceSubmitters = submittedNamesByModule.getOrDefault("invoice", Collections.emptySet());
-        Set<String> paymentSubmitters = submittedNamesByModule.getOrDefault("payment", Collections.emptySet());
-        Set<String> issueSubmitters = submittedNamesByModule.getOrDefault("issue", Collections.emptySet());
-        Set<String> patchSubmitters = submittedNamesByModule.getOrDefault("patch", Collections.emptySet());
-        Set<String> csSubmitters = submittedNamesByModule.getOrDefault("customer_service", Collections.emptySet());
-        Set<String> handoverSubmitters = submittedNamesByModule.getOrDefault("handover", Collections.emptySet());
-        Set<String> mojiadiSubmitters = submittedNamesByModule.getOrDefault("mojiadi", Collections.emptySet());
+        Set<String> contractSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("contract", Collections.emptySet());
+        Set<String> invoiceSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("invoice", Collections.emptySet());
+        Set<String> paymentSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("payment", Collections.emptySet());
+        Set<String> issueSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("issue", Collections.emptySet());
+        Set<String> patchSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("patch", Collections.emptySet());
+        Set<String> csSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("customer_service", Collections.emptySet());
+        Set<String> handoverSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("handover", Collections.emptySet());
+        Set<String> mojiadiSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("mojiadi", Collections.emptySet());
 
         // 查询各模块数据
         Map<String, Object> summaryData = new LinkedHashMap<>();
@@ -388,6 +416,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         snapshot.setDeptId(deptId);
         snapshot.setStatus("已汇总");
         snapshot.setFilePath(filePath);
+        snapshot.setCreateTime(new Date());
         try
         {
             snapshot.setSummaryJson(new ObjectMapper().writeValueAsString(summaryData));
@@ -424,8 +453,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
     public void snapshotTrend()
     {
         String weekKey = getCurrentWeekKey();
-        LocalDate now = LocalDate.now();
-        LocalDate weekStart = now.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate weekStart = reportingWeekMonday();
         LocalDate weekEnd = weekStart.plusDays(7);
         String wsStr = weekStart.toString() + " 00:00:00";
         String weStr = weekEnd.toString() + " 00:00:00";
@@ -488,6 +516,21 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         return result;
     }
 
+    /** 本部门及所有子部门下全部用户的昵称（不论是否提交，供 admin 等"看全部"口径使用） */
+    @Override
+    public Set<String> getSubordinateNames(Long deptId)
+    {
+        Set<String> names = new LinkedHashSet<>();
+        for (SysUser u : getSubordinateUsers(deptId))
+        {
+            if (u.getNickName() != null && !u.getNickName().trim().isEmpty())
+            {
+                names.add(u.getNickName().trim());
+            }
+        }
+        return names;
+    }
+
     /** 获取本部门及所有子部门下的用户（提交矩阵按此列行） */
     private List<SysUser> getSubordinateUsers(Long deptId)
     {
@@ -507,7 +550,9 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         deptIds.add(deptId);
         for (SysDept dept : allDepts)
         {
-            if (dept.getAncestors() != null && dept.getAncestors().contains(String.valueOf(deptId)))
+            // 按逗号拆分精确匹配祖先ID，避免 contains 误匹配（如 deptId=10 命中 "100"）
+            if (dept.getAncestors() != null
+                && Arrays.asList(dept.getAncestors().split(",")).contains(String.valueOf(deptId)))
             {
                 deptIds.add(dept.getDeptId());
             }
@@ -577,6 +622,11 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
     {
         Sheet sheet = wb.createSheet(sheetName);
 
+        // 金额列统一两位小数显示（仅展示，不改底层数值）；日期统一按天 yyyy/MM/dd
+        org.apache.poi.ss.usermodel.CellStyle amountStyle = wb.createCellStyle();
+        amountStyle.setDataFormat(wb.createDataFormat().getFormat("0.00"));
+        SimpleDateFormat dateOnlyFmt = new SimpleDateFormat("yyyy/MM/dd");
+
         // 收集带 @Excel 的字段并按 sort 升序排列
         List<Field> fields = new ArrayList<>();
         for (Field f : clazz.getDeclaredFields())
@@ -604,6 +654,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
                 Object v;
                 try { v = f.get(obj); } catch (IllegalAccessException e) { v = null; }
 
+                Excel ex = f.getAnnotation(Excel.class);
                 Cell cell = row.createCell(i);
                 if (v == null)
                 {
@@ -611,13 +662,16 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
                 }
                 else if (v instanceof Date)
                 {
-                    String fmt = f.getAnnotation(Excel.class).dateFormat();
-                    if (StringUtils.isEmpty(fmt)) fmt = "yyyy-MM-dd";
-                    cell.setCellValue(new SimpleDateFormat(fmt).format((Date) v));
+                    // 汇总下载统一按天展示 yyyy/MM/dd
+                    cell.setCellValue(dateOnlyFmt.format((Date) v));
                 }
                 else if (v instanceof Number)
                 {
                     cell.setCellValue(((Number) v).doubleValue());
+                    if (ex.name() != null && ex.name().contains("金额"))
+                    {
+                        cell.setCellStyle(amountStyle);
+                    }
                 }
                 else
                 {

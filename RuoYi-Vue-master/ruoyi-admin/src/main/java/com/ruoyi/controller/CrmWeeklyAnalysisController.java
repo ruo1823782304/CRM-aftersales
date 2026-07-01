@@ -5,10 +5,11 @@ import java.io.PrintWriter;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import jakarta.servlet.http.HttpServletResponse;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -37,12 +38,14 @@ import com.ruoyi.system.utils.CrmDataScopeUtils;
 public class CrmWeeklyAnalysisController extends BaseController
 {
     private static final String[] FOCUS_ORDER = {"2周", "4周", "6周", "已超期"};
-    private static final String[] CONTRACT_FORECAST_ORDER = {"2周", "4周", "6周", "60天内", "已超期"};
+    private static final String[] CONTRACT_FORECAST_ORDER = {"2周", "4周", "6周", "60天内", "90天内", "已超期"};
     private static final String[] CHANGE_FORECAST_ORDER = {"2周", "4周", "6周", "已超期"};
     private static final String NEED_CHANGE_YES = "需要变更";
     private static final String NEED_CHANGE_NO = "无需变更";
-    private static final SimpleDateFormat DATE_FMT = new SimpleDateFormat("yyyy-MM-dd");
-    private static final SimpleDateFormat DATE_TIME_FMT = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+    private static final String UNCLASSIFIED = "未分类";
+    // DateTimeFormatter 线程安全，替代非线程安全的 SimpleDateFormat（静态字段在并发请求下会日期错乱）
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Autowired
@@ -95,13 +98,24 @@ public class CrmWeeklyAnalysisController extends BaseController
     {
         int y = year != null ? year : LocalDate.now().getYear();
         Map<String, Object> completed = getCompletedStatsForCurrentUser();
+        // 是否可展示周报分析：以"本周本模块在管辖范围内是否有人显式提交"为准。
+        // 不能再用"提交人业务数据是否非空"判断——当提交人（如管理员/上级）本身不在 responsible 名单时，
+        // 即便已提交并汇总，过滤后的业务数据也会为空，导致提交+汇总后仍被误判为"无周报数据"。
+        boolean hasWeeklyData = !getSubmittedNames(moduleType).isEmpty();
         Map<String, Object> submittedModuleData = buildSubmittedModuleData(moduleType, manager, customerName);
-        Map<String, Object> moduleData = !isModuleDataEmpty(submittedModuleData)
-            ? submittedModuleData
-            : filterModuleData(getDashboardModuleData(moduleType, y), manager, customerName);
-        moduleData = enrich246AnalysisData(moduleType, moduleData, manager, customerName);
+        Map<String, Object> moduleData = hasWeeklyData
+            ? enrich246AnalysisData(moduleType, submittedModuleData, manager, customerName)
+            : new LinkedHashMap<>();
+        if (hasWeeklyData)
+        {
+            List<Map<String, Object>> weeklyAnomalyStats = buildWeeklyAnomalyStats(moduleType, manager, customerName);
+            if (!weeklyAnomalyStats.isEmpty())
+            {
+                moduleData.put("weeklyAnomalyStats", weeklyAnomalyStats);
+            }
+        }
         List<CrmWeeklyTrend> trend = weeklyReportService.getTrend(12);
-        CrmWeeklySnapshot snapshot = getOrCreateCurrentSnapshot();
+        CrmWeeklySnapshot snapshot = getCurrentSnapshot();
         Map<String, Object> snapshotSummary = parseSnapshotSummary(snapshot);
         List<Map<String, Object>> summaryCards = buildSummaryCards(moduleType, completed, moduleData);
         appendSnapshotCard(summaryCards, moduleType, snapshotSummary);
@@ -113,15 +127,15 @@ public class CrmWeeklyAnalysisController extends BaseController
         result.put("manager", safe(manager));
         result.put("customerName", safe(customerName));
         result.put("currentWeek", weeklyReportService.getCurrentWeekKey());
-        result.put("lastUpdated", DATE_TIME_FMT.format(new Date()));
+        result.put("lastUpdated", LocalDateTime.now().format(DATE_TIME_FMT));
+        result.put("hasWeeklyData", hasWeeklyData);
         result.put("summaryCards", summaryCards);
         result.put("sections", moduleData);
         result.put("completed", pickCompletedSection(moduleType, completed));
         result.put("weeklySnapshot", buildSnapshotInfo(snapshot, snapshotSummary));
         result.put("riskRanking", buildRiskRanking(moduleType, moduleData));
         result.put("trend", trend);
-        result.put("hasLastYearData", hasLastYearData(moduleType, completed));
-        result.put("drillableMetrics", buildDrillableMetrics(moduleType));
+        result.put("drillableMetrics", buildDrillableMetrics(summaryCards));
         return success(result);
     }
 
@@ -136,13 +150,18 @@ public class CrmWeeklyAnalysisController extends BaseController
                              @RequestParam(required = false) String customerName,
                              @RequestParam(required = false) String status,
                              @RequestParam(required = false) String focus,
-                             @RequestParam(required = false) String needChange)
+                             @RequestParam(required = false) String needChange,
+                             @RequestParam(required = false) String anomalyCategory,
+                             @RequestParam(required = false) String anomalyDetail,
+                             @RequestParam(required = false) String anomalySituation,
+                             @RequestParam(required = false) String serviceType)
     {
-        List<Map<String, Object>> rows = buildDetailRows(moduleType, metricKey, range, year, manager, customerName, status, focus, needChange);
+        List<Map<String, Object>> rows = buildDetailRows(moduleType, metricKey, range, year, manager, customerName,
+            status, focus, needChange, anomalyCategory, anomalyDetail, anomalySituation, serviceType);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("rows", rows);
         result.put("total", rows.size());
-        result.put("generatedAt", DATE_TIME_FMT.format(new Date()));
+        result.put("generatedAt", LocalDateTime.now().format(DATE_TIME_FMT));
         return success(result);
     }
 
@@ -158,9 +177,14 @@ public class CrmWeeklyAnalysisController extends BaseController
                        @RequestParam(required = false) String status,
                        @RequestParam(required = false) String focus,
                        @RequestParam(required = false) String needChange,
+                       @RequestParam(required = false) String anomalyCategory,
+                       @RequestParam(required = false) String anomalyDetail,
+                       @RequestParam(required = false) String anomalySituation,
+                       @RequestParam(required = false) String serviceType,
                        HttpServletResponse response) throws IOException
     {
-        List<Map<String, Object>> rows = buildDetailRows(moduleType, metricKey, range, year, manager, customerName, status, focus, needChange);
+        List<Map<String, Object>> rows = buildDetailRows(moduleType, metricKey, range, year, manager, customerName,
+            status, focus, needChange, anomalyCategory, anomalyDetail, anomalySituation, serviceType);
         String fileName = URLEncoder.encode("周报分析明细_" + moduleType + ".csv", StandardCharsets.UTF_8);
         response.setCharacterEncoding("UTF-8");
         response.setContentType("text/csv;charset=UTF-8");
@@ -341,32 +365,6 @@ public class CrmWeeklyAnalysisController extends BaseController
         return success();
     }
 
-    private Map<String, Object> getDashboardModuleData(String moduleType, int year)
-    {
-        switch (moduleType)
-        {
-            case "contract":
-                return dashboardService.getContractStats(year);
-            case "invoice":
-                return dashboardService.getInvoiceStats(year);
-            case "payment":
-                return dashboardService.getPaymentStats(year);
-            case "issue":
-                return dashboardService.getIssueStats();
-            case "patch":
-                return dashboardService.getPatchStats(year);
-            case "service":
-            case "customer_service":
-                return dashboardService.getServiceStats(year);
-            case "handover":
-                return dashboardService.getHandoverStats(year);
-            case "mojiadi":
-                return dashboardService.getMojiadiStats();
-            default:
-                return new LinkedHashMap<>();
-        }
-    }
-
     private Map<String, Object> getCompletedStatsForCurrentUser()
     {
         LoginUser loginUser = SecurityUtils.getLoginUser();
@@ -453,6 +451,65 @@ public class CrmWeeklyAnalysisController extends BaseController
         return data;
     }
 
+    private List<Map<String, Object>> buildWeeklyAnomalyStats(String moduleType, String manager, String customerName)
+    {
+        String module = normalizeModule(moduleType);
+        if ("issue".equals(module)) return buildWeeklyIssueSituationStats(manager, customerName);
+        if ("handover".equals(module)) return buildWeeklyHandoverSituationStats(manager, customerName);
+        return Collections.emptyList();
+    }
+
+    private List<Map<String, Object>> buildWeeklyIssueSituationStats(String manager, String customerName)
+    {
+        CrmIssue q = new CrmIssue();
+        q.setPrimaryResponsible(trimToNull(manager));
+        q.setCustomerName(trimToNull(customerName));
+        CrmDataScopeUtils.setResponsibleScope(q);
+
+        Set<String> submitters = getSubmittedNames("issue");
+        if (submitters.isEmpty()) return Collections.emptyList();
+        List<CrmIssue> submittedRows = new ArrayList<>();
+        for (CrmIssue issue : issueMapper.selectIssueList(q))
+        {
+            if (matchesSubmitted(submitters, issue.getPrimaryResponsible())) submittedRows.add(issue);
+        }
+
+        Map<String, Map<String, Object>> stats = new LinkedHashMap<>();
+        for (CrmIssue issue : submittedRows)
+        {
+            String situation = classificationValue(issue.getAnomalySituation());
+            Map<String, Object> row = stats.computeIfAbsent(situation, k -> statRow("situation", k));
+            addCount(row, "count", 1);
+        }
+        return new ArrayList<>(stats.values());
+    }
+
+    private List<Map<String, Object>> buildWeeklyHandoverSituationStats(String manager, String customerName)
+    {
+        CrmProjectHandover q = new CrmProjectHandover();
+        q.setServiceManager(trimToNull(manager));
+        q.setCustomerName(trimToNull(customerName));
+        CrmDataScopeUtils.setResponsibleScope(q);
+
+        Set<String> submitters = getSubmittedNames("handover");
+        if (submitters.isEmpty()) return Collections.emptyList();
+        List<CrmProjectHandover> submittedRows = new ArrayList<>();
+        for (CrmProjectHandover handover : projectHandoverMapper.selectList(q))
+        {
+            if (matchesSubmitted(submitters, handover.getServiceManager())) submittedRows.add(handover);
+        }
+
+        Map<String, Map<String, Object>> stats = new LinkedHashMap<>();
+        for (CrmProjectHandover handover : submittedRows)
+        {
+            String situation = handoverAnomalySituation(handover);
+            if (isBlank(situation)) continue;
+            Map<String, Object> row = stats.computeIfAbsent(situation, k -> statRow("situation", k));
+            addCount(row, "count", 1);
+        }
+        return new ArrayList<>(stats.values());
+    }
+
     private List<CrmContract> queryContractAnalysisRows(String manager, String customerName)
     {
         CrmContract q = new CrmContract();
@@ -460,14 +517,13 @@ public class CrmWeeklyAnalysisController extends BaseController
         q.setCustomerName(trimToNull(customerName));
         CrmDataScopeUtils.setResponsibleScope(q);
         Set<String> submitters = getSubmittedNames("contract");
-        List<CrmContract> rows = new ArrayList<>();
+        if (submitters.isEmpty()) return Collections.emptyList();
         List<CrmContract> submittedRows = new ArrayList<>();
         for (CrmContract c : contractMapper.selectCrmContractList(q))
         {
-            rows.add(c);
             if (matchesSubmitted(submitters, c.getResponsible())) submittedRows.add(c);
         }
-        return submittedRows.isEmpty() ? rows : submittedRows;
+        return submittedRows;
     }
 
     private List<CrmInvoice> queryInvoiceAnalysisRows(String manager, String customerName)
@@ -477,15 +533,14 @@ public class CrmWeeklyAnalysisController extends BaseController
         q.setCustomerName(trimToNull(customerName));
         CrmDataScopeUtils.setResponsibleScope(q);
         Set<String> submitters = getSubmittedNames("invoice");
-        List<CrmInvoice> rows = new ArrayList<>();
+        if (submitters.isEmpty()) return Collections.emptyList();
         List<CrmInvoice> submittedRows = new ArrayList<>();
         for (CrmInvoice inv : invoiceMapper.selectCrmInvoiceList(q))
         {
             if (!inOrder(CHANGE_FORECAST_ORDER, inv.getFocus())) continue;
-            rows.add(inv);
             if (matchesSubmitted(submitters, inv.getResponsible())) submittedRows.add(inv);
         }
-        return submittedRows.isEmpty() ? rows : submittedRows;
+        return submittedRows;
     }
 
     private List<CrmPayment> queryPaymentAnalysisRows(String manager, String customerName)
@@ -495,15 +550,14 @@ public class CrmWeeklyAnalysisController extends BaseController
         q.setCustomerName(trimToNull(customerName));
         CrmDataScopeUtils.setResponsibleScope(q);
         Set<String> submitters = getSubmittedNames("payment");
-        List<CrmPayment> rows = new ArrayList<>();
+        if (submitters.isEmpty()) return Collections.emptyList();
         List<CrmPayment> submittedRows = new ArrayList<>();
         for (CrmPayment pay : paymentMapper.selectCrmPaymentList(q))
         {
             if (!inOrder(CHANGE_FORECAST_ORDER, pay.getFocus())) continue;
-            rows.add(pay);
             if (matchesSubmitted(submitters, pay.getResponsible())) submittedRows.add(pay);
         }
-        return submittedRows.isEmpty() ? rows : submittedRows;
+        return submittedRows;
     }
 
     private List<Map<String, Object>> buildContractForecastByFocus(List<CrmContract> contracts)
@@ -798,13 +852,14 @@ public class CrmWeeklyAnalysisController extends BaseController
             if (!submitters.contains(h.getServiceManager()) || !matchesText(h.getServiceManager(), manager) || !matchesText(h.getCustomerName(), customerName)) continue;
             String status = safeValue(h.getFlowStatus(), "未填状态");
             addCount(statusStats.computeIfAbsent(status, k -> statRow("status", k)), "count", 1);
-            if ("已打回".equals(status) || "待处理".equals(status) || "是".equals(h.getHasLegacyIssue()))
+            String situation = handoverAnomalySituation(h);
+            if (!isBlank(situation))
             {
                 Map<String, Object> row = basicRow(h.getServiceManager(), h.getCustomerName(), status);
                 row.put("projectNo", h.getProjectNo());
                 row.put("projectName", h.getProjectName());
                 row.put("projectManager", h.getProjectManager());
-                row.put("situation", "是".equals(h.getHasLegacyIssue()) ? "有遗留问题" : status);
+                row.put("situation", situation);
                 row.put("reason", h.getLegacyIssueSolution());
                 anomalies.add(row);
             }
@@ -968,6 +1023,13 @@ public class CrmWeeklyAnalysisController extends BaseController
         try
         {
             LoginUser loginUser = SecurityUtils.getLoginUser();
+            // admin 不受"本周已提交人"约束：周报分析直接展示其数据权限范围内的全部数据。
+            // 把"提交人集合"视为范围内全部用户姓名，使后续 responsible 交集不再剔除任何记录，
+            // 从而 admin 始终能看到全部数据，且无需任何人先点提交。
+            if (loginUser != null && loginUser.getUser() != null && loginUser.getUser().isAdmin())
+            {
+                return normalizeSubmittedNames(weeklyReportService.getSubordinateNames(null));
+            }
             String weeklyModule = "service".equals(moduleType) ? "customer_service" : moduleType;
             Map<String, Set<String>> submitted = weeklyReportService.getSubmittedNamesByModule(weeklyReportService.getCurrentWeekKey(), currentWeeklyDeptId(loginUser));
             return normalizeSubmittedNames(submitted.getOrDefault(weeklyModule, Collections.emptySet()));
@@ -989,55 +1051,6 @@ public class CrmWeeklyAnalysisController extends BaseController
             if (value != null) normalized.add(value);
         }
         return normalized;
-    }
-
-    private boolean isModuleDataEmpty(Map<String, Object> data)
-    {
-        if (data == null || data.isEmpty()) return true;
-        for (Object value : data.values())
-        {
-            if (!isEmptyAnalysisValue(value)) return false;
-        }
-        return true;
-    }
-
-    private boolean isEmptyAnalysisValue(Object value)
-    {
-        if (value == null) return true;
-        if (value instanceof Number)
-        {
-            return numericValue(value).compareTo(BigDecimal.ZERO) == 0;
-        }
-        if (value instanceof Collection)
-        {
-            for (Object item : (Collection<?>) value)
-            {
-                if (!isEmptyAnalysisValue(item)) return false;
-            }
-            return true;
-        }
-        if (value instanceof Map)
-        {
-            Map<?, ?> map = (Map<?, ?>) value;
-            if (map.isEmpty()) return true;
-            if (hasDetailIdentity(map)) return false;
-            for (Object item : map.values())
-            {
-                if (!isEmptyAnalysisValue(item)) return false;
-            }
-            return true;
-        }
-        return true;
-    }
-
-    private boolean hasDetailIdentity(Map<?, ?> row)
-    {
-        for (String key : new String[]{"id", "responsible", "manager", "serviceManager", "customerName", "contractNo", "productName", "projectNo", "projectName", "issueNo", "title"})
-        {
-            Object value = row.get(key);
-            if (value != null && trimToNull(String.valueOf(value)) != null) return true;
-        }
-        return false;
     }
 
     private String normalizeModule(String moduleType)
@@ -1123,6 +1136,34 @@ public class CrmWeeklyAnalysisController extends BaseController
         return filter == null || (value != null && value.contains(filter));
     }
 
+    private String classificationValue(String value)
+    {
+        String text = trimToNull(value);
+        return text == null ? UNCLASSIFIED : text;
+    }
+
+    private boolean matchesClassification(String value, String filter)
+    {
+        String expected = trimToNull(filter);
+        if (expected == null) return true;
+        return expected.equals(classificationValue(value));
+    }
+
+    private String handoverAnomalySituation(CrmProjectHandover handover)
+    {
+        if (handover == null) return "";
+        if ("已打回".equals(handover.getFlowStatus())) return "已打回";
+        if ("待处理".equals(handover.getFlowStatus()) && isHandoverOverdue(handover.getFlowArriveTime())) return "超期未处理";
+        return "";
+    }
+
+    private boolean isHandoverOverdue(Date flowArriveTime)
+    {
+        if (flowArriveTime == null) return false;
+        LocalDate arriveDate = flowArriveTime.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        return !arriveDate.isAfter(LocalDate.now().minusDays(7));
+    }
+
     private String safeValue(String value, String fallback)
     {
         return isBlank(value) ? fallback : value;
@@ -1146,26 +1187,23 @@ public class CrmWeeklyAnalysisController extends BaseController
 
         if ("contract".equals(moduleType))
         {
-            BigDecimal completedYear = num(section, "totalThisYear");
-            BigDecimal lastYear = num(section, "totalLastYear");
+            // 本年已完成只统计「标准维护」大类（新签维护口径），不含制度升级、非专职商务
+            BigDecimal completedYear = completedCategoryThisYear(section, "标准维护");
             Map<String, BigDecimal> progress = sumForecastProgress((List<Map<String, Object>>) moduleData.get("forecastProgress"));
             cards.add(card("contract_completed_year", "本年已完成", completedYear, "元", "normal", true));
-            cards.add(card("contract_last_year", "25年同期", lastYear, "元", lastYear.compareTo(BigDecimal.ZERO) > 0 ? "normal" : "muted", false));
-            cards.add(card("contract_pending", "待完成预测", progress.get("待完成"), "元", "warning", true));
-            cards.add(card("contract_overdue", "超期待完成", progress.get("超期待完成"), "元", "danger", true));
+            cards.add(card("contract_pending", "90天内到期应签金额", progress.get("待完成"), "元", "warning", true));
+            cards.add(card("contract_overdue", "已超期未签金额", progress.get("超期待完成"), "元", "danger", true));
             cards.add(card("contract_anomaly", "异常数量", sizeOf(moduleData.get("anomalyDetails")), "个", "danger", true));
         }
         else if ("invoice".equals(moduleType) || "payment".equals(moduleType))
         {
             String prefix = "invoice".equals(moduleType) ? "invoice" : "payment";
             BigDecimal completedYear = num(section, "totalThisYear");
-            BigDecimal lastYear = num(section, "totalLastYear");
             List<Map<String, Object>> forecast = (List<Map<String, Object>>) moduleData.get("forecast");
             BigDecimal forecastAmount = sumForecastAmount(forecast);
             BigDecimal overdueAmount = sumForecastAmountByFocus(forecast, "已超期");
             BigDecimal needChangeCount = num(moduleData, "needChangeCount");
             cards.add(card(prefix + "_completed_year", "本年已完成", completedYear, "元", "normal", true));
-            cards.add(card(prefix + "_last_year", "25年同期", lastYear, "元", lastYear.compareTo(BigDecimal.ZERO) > 0 ? "normal" : "muted", false));
             cards.add(card(prefix + "_forecast", "246预测金额", forecastAmount, "元", "warning", true));
             cards.add(card(prefix + "_overdue", "已超期金额", overdueAmount, "元", "danger", true));
             cards.add(card(prefix + "_need_change", "需要变更", needChangeCount, "笔", "danger", true));
@@ -1225,15 +1263,16 @@ public class CrmWeeklyAnalysisController extends BaseController
 
     private List<Map<String, Object>> buildDetailRows(String moduleType, String metricKey, String range, Integer year,
                                                        String manager, String customerName, String status, String focus,
-                                                       String needChange)
+                                                       String needChange, String anomalyCategory, String anomalyDetail,
+                                                       String anomalySituation, String serviceType)
     {
         String module = "customer_service".equals(moduleType) ? "service" : safe(moduleType);
         List<Map<String, Object>> rows;
         if ("contract".equals(module)) rows = contractRows(metricKey, manager, customerName, status, focus);
         else if ("invoice".equals(module)) rows = invoiceRows(metricKey, manager, customerName, status, focus, needChange);
         else if ("payment".equals(module)) rows = paymentRows(metricKey, manager, customerName, status, focus, needChange);
-        else if ("issue".equals(module)) rows = issueRows(metricKey, manager, customerName, status);
-        else if ("handover".equals(module)) rows = handoverRows(metricKey, manager, customerName, status);
+        else if ("issue".equals(module)) rows = issueRows(metricKey, manager, customerName, status, anomalySituation);
+        else if ("handover".equals(module)) rows = handoverRows(metricKey, manager, customerName, status, anomalySituation);
         else if ("service".equals(module)) rows = serviceRows(metricKey, manager, customerName, year);
         else if ("patch".equals(module)) rows = patchRows(metricKey, manager, customerName, status);
         else if ("mojiadi".equals(module)) rows = mojiadiRows(metricKey, range, manager, customerName, status);
@@ -1244,14 +1283,14 @@ public class CrmWeeklyAnalysisController extends BaseController
     private List<Map<String, Object>> filterRowsBySubmitted(String moduleType, List<Map<String, Object>> rows)
     {
         Set<String> submitters = getSubmittedNames(moduleType);
-        if (submitters.isEmpty()) return rows;
+        if (submitters.isEmpty()) return Collections.emptyList();
         List<Map<String, Object>> filtered = new ArrayList<>();
         for (Map<String, Object> row : rows)
         {
             String responsible = responsibleOf(row);
             if (matchesSubmitted(submitters, responsible)) filtered.add(row);
         }
-        return filtered.isEmpty() ? rows : filtered;
+        return filtered;
     }
 
     private String responsibleOf(Map<String, Object> row)
@@ -1407,17 +1446,23 @@ public class CrmWeeklyAnalysisController extends BaseController
         return limit(rows);
     }
 
-    private List<Map<String, Object>> issueRows(String metricKey, String manager, String customerName, String status)
+    private List<Map<String, Object>> issueRows(String metricKey, String manager, String customerName, String status, String anomalySituation)
     {
+        String situationFilter = trimToNull(anomalySituation);
         CrmIssue q = new CrmIssue();
         q.setPrimaryResponsible(trimToNull(manager));
         q.setCustomerName(trimToNull(customerName));
         q.setIssueStatus(trimToNull(status));
+        if (situationFilter != null && !UNCLASSIFIED.equals(situationFilter))
+        {
+            q.setAnomalySituation(situationFilter);
+        }
         CrmDataScopeUtils.setResponsibleScope(q);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (CrmIssue issue : issueMapper.selectIssueList(q))
         {
-            if (contains(metricKey, "anomaly") && isBlank(issue.getAnomalySituation())) continue;
+            if (!matchesClassification(issue.getAnomalySituation(), situationFilter)) continue;
+            if (contains(metricKey, "anomaly") && situationFilter == null && isBlank(issue.getAnomalySituation())) continue;
             if (contains(metricKey, "open") && "已解决".equals(issue.getIssueStatus())) continue;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", issue.getId());
@@ -1434,17 +1479,23 @@ public class CrmWeeklyAnalysisController extends BaseController
         return limit(rows);
     }
 
-    private List<Map<String, Object>> handoverRows(String metricKey, String manager, String customerName, String status)
+    private List<Map<String, Object>> handoverRows(String metricKey, String manager, String customerName, String status, String anomalySituation)
     {
+        String situationFilter = trimToNull(anomalySituation);
         CrmProjectHandover q = new CrmProjectHandover();
         q.setServiceManager(trimToNull(manager));
         q.setCustomerName(trimToNull(customerName));
-        q.setFlowStatus(trimToNull(status));
+        String flowStatus = trimToNull(status);
+        if (flowStatus == null && "已打回".equals(situationFilter)) flowStatus = "已打回";
+        if (flowStatus == null && "超期未处理".equals(situationFilter)) flowStatus = "待处理";
+        q.setFlowStatus(flowStatus);
         CrmDataScopeUtils.setResponsibleScope(q);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (CrmProjectHandover h : projectHandoverMapper.selectList(q))
         {
-            if (contains(metricKey, "anomaly") && !("已打回".equals(h.getFlowStatus()) || "待处理".equals(h.getFlowStatus()))) continue;
+            String situation = handoverAnomalySituation(h);
+            if (contains(metricKey, "anomaly") && isBlank(situation)) continue;
+            if (!matchesClassification(situation, situationFilter)) continue;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", h.getId());
             row.put("responsible", h.getServiceManager());
@@ -1453,6 +1504,7 @@ public class CrmWeeklyAnalysisController extends BaseController
             row.put("projectName", h.getProjectName());
             row.put("projectManager", h.getProjectManager());
             row.put("status", h.getFlowStatus());
+            row.put("situation", situation);
             row.put("date", fmt(h.getFlowArriveTime()));
             rows.add(row);
         }
@@ -1615,16 +1667,11 @@ public class CrmWeeklyAnalysisController extends BaseController
         return rows.size() > 8 ? rows.subList(0, 8) : rows;
     }
 
-    private List<Map<String, Object>> buildDrillableMetrics(String moduleType)
+    // 直接复用 overview 已构建好的 summaryCards 提取可下钻指标，避免重复全量构建模块数据
+    private List<Map<String, Object>> buildDrillableMetrics(List<Map<String, Object>> summaryCards)
     {
         List<Map<String, Object>> rows = new ArrayList<>();
-        Map<String, Object> moduleData = enrich246AnalysisData(
-            moduleType,
-            getDashboardModuleData(moduleType, LocalDate.now().getYear()),
-            null,
-            null
-        );
-        for (Map<String, Object> card : buildSummaryCards(moduleType, Collections.emptyMap(), moduleData))
+        for (Map<String, Object> card : summaryCards)
         {
             if (Boolean.TRUE.equals(card.get("drillable")))
             {
@@ -1637,37 +1684,12 @@ public class CrmWeeklyAnalysisController extends BaseController
         return rows;
     }
 
-    private CrmWeeklySnapshot getOrCreateCurrentSnapshot()
+    private CrmWeeklySnapshot getCurrentSnapshot()
     {
         LoginUser loginUser = SecurityUtils.getLoginUser();
         String weekKey = weeklyReportService.getCurrentWeekKey();
         List<CrmWeeklySnapshot> existing = weeklySnapshotMapper.selectByCreatorAndWeek(loginUser.getUserId(), weekKey);
-        if (existing != null && !existing.isEmpty())
-        {
-            CrmWeeklySnapshot latest = existing.get(0);
-            if (!isSnapshotEmpty(latest) || !hasSubmittedThisWeek(weekKey, currentWeeklyDeptId(loginUser)))
-            {
-                return latest;
-            }
-        }
-        if (!hasSubmittedThisWeek(weekKey, currentWeeklyDeptId(loginUser)))
-        {
-            return existing != null && !existing.isEmpty() ? existing.get(0) : null;
-        }
-        try
-        {
-            return weeklyReportService.consolidate(
-                loginUser.getUserId(),
-                loginUser.getUser().getNickName(),
-                currentWeeklyDeptId(loginUser),
-                weekKey
-            );
-        }
-        catch (Exception e)
-        {
-            logger.warn("自动生成周报分析快照失败", e);
-            return null;
-        }
+        return existing != null && !existing.isEmpty() ? existing.get(0) : null;
     }
 
     private Long currentWeeklyDeptId(LoginUser loginUser)
@@ -1675,34 +1697,6 @@ public class CrmWeeklyAnalysisController extends BaseController
         return loginUser != null && loginUser.getUser() != null && loginUser.getUser().isAdmin()
             ? null
             : loginUser.getDeptId();
-    }
-
-    private boolean hasSubmittedThisWeek(String weekKey, Long deptId)
-    {
-        try
-        {
-            List<Map<String, Object>> rows = weeklyReportService.getModuleSummary(weekKey, deptId);
-            for (Map<String, Object> row : rows)
-            {
-                if (num(row, "submittedCount").compareTo(BigDecimal.ZERO) > 0) return true;
-            }
-        }
-        catch (Exception ignored) {}
-        return false;
-    }
-
-    private boolean isSnapshotEmpty(CrmWeeklySnapshot snapshot)
-    {
-        Map<String, Object> summary = parseSnapshotSummary(snapshot);
-        if (summary.isEmpty()) return true;
-        for (Object value : summary.values())
-        {
-            if (value != null && num(Collections.singletonMap("v", value), "v").compareTo(BigDecimal.ZERO) > 0)
-            {
-                return false;
-            }
-        }
-        return true;
     }
 
     private Map<String, Object> parseSnapshotSummary(CrmWeeklySnapshot snapshot)
@@ -1759,28 +1753,6 @@ public class CrmWeeklyAnalysisController extends BaseController
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> filterModuleData(Map<String, Object> moduleData, String manager, String customerName)
-    {
-        if (moduleData == null) return new LinkedHashMap<>();
-        if (trimToNull(manager) == null && trimToNull(customerName) == null) return moduleData;
-
-        Map<String, Object> filtered = new LinkedHashMap<>();
-        for (Map.Entry<String, Object> entry : moduleData.entrySet())
-        {
-            Object value = entry.getValue();
-            if (value instanceof List)
-            {
-                filtered.put(entry.getKey(), filterMapRows(mapRows(value), manager, customerName));
-            }
-            else
-            {
-                filtered.put(entry.getKey(), value);
-            }
-        }
-        return filtered;
-    }
-
     private List<Map<String, Object>> filterMapRows(List<Map<String, Object>> rows, String manager, String customerName)
     {
         String managerFilter = trimToNull(manager);
@@ -1809,11 +1781,21 @@ public class CrmWeeklyAnalysisController extends BaseController
         return false;
     }
 
+    /** 取「已完成」区段中指定大类的本年金额（如新签的「标准维护」），缺失时返回 0 */
     @SuppressWarnings("unchecked")
-    private boolean hasLastYearData(String moduleType, Map<String, Object> completed)
+    private BigDecimal completedCategoryThisYear(Map<String, Object> section, String category)
     {
-        Map<String, Object> section = (Map<String, Object>) pickCompletedSection(moduleType, completed);
-        return section != null && num(section, "totalLastYear").compareTo(BigDecimal.ZERO) > 0;
+        if (section == null) return BigDecimal.ZERO;
+        Object rowsObj = section.get("rows");
+        if (!(rowsObj instanceof List)) return BigDecimal.ZERO;
+        for (Object o : (List<?>) rowsObj)
+        {
+            if (o instanceof Map && category.equals(((Map<?, ?>) o).get("category")))
+            {
+                return num((Map<String, Object>) o, "thisYear");
+            }
+        }
+        return BigDecimal.ZERO;
     }
 
     private Map<String, BigDecimal> sumForecastProgress(List<Map<String, Object>> rows)
@@ -1970,7 +1952,7 @@ public class CrmWeeklyAnalysisController extends BaseController
 
     private String fmt(Date date)
     {
-        return date == null ? "" : DATE_FMT.format(date);
+        return date == null ? "" : date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate().format(DATE_FMT);
     }
 
     private Date mojiadiModifiedTime(CrmMojiadi mojiadi)

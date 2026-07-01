@@ -118,10 +118,17 @@ public class CrmRoleLevelUtils
         return !LEVEL_STAFF.equals(level);
     }
 
-    /** 组长及以上可删除 */
+    /** 是否系统管理员级别（admin / sysadmin） */
+    public static boolean isAdmin()
+    {
+        String level = getCurrentRoleLevel();
+        return LEVEL_ADMIN.equals(level) || LEVEL_SYSADMIN.equals(level);
+    }
+
+    /** 删除权限：仅 admin/sysadmin（V5.4：删除收窄为仅 admin） */
     public static boolean canDelete()
     {
-        return isLeader();
+        return isAdmin();
     }
 
     /** 组长及以上可批注 */

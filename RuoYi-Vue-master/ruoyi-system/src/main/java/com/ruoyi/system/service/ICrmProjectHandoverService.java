@@ -20,6 +20,6 @@ public interface ICrmProjectHandoverService
 
     int deleteByIds(Long[] ids);
 
-    /** 导入 upsert：按 项目编号 去重 */
+    /** 导入 upsert：按 客户名称+项目名称 去重 */
     int upsert(CrmProjectHandover handover);
 }

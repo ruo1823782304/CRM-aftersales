@@ -9,7 +9,7 @@ import {
   deleteIssues, getProductSolutions, getIssueCustomerNames, markAnomaly,
 } from '../../api/issue';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
-import { usePermission } from '../../contexts/PermissionContext';
+import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -74,6 +74,7 @@ const initialFilters: IssueFilterState = {
 export default function IssueList() {
   const { modal, message } = App.useApp();
   const { canDelete } = usePermission();
+  const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -335,7 +336,9 @@ export default function IssueList() {
       title: '操作', width: 140, fixed: 'right',
       render: (_: any, record: any) => (
         <div className="semi-contract-row-actions">
-          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>修改</SemiButton>
+          {canWriteRow((record as any).primaryResponsibleUserId) && (
+            <SemiButton theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>修改</SemiButton>
+          )}
           <SemiButton theme="borderless" size="small" type="danger" onClick={() => openAnomalyModal(record)}>异常</SemiButton>
         </div>
       ),

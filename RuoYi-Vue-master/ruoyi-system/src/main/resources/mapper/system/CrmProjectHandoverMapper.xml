@@ -17,6 +17,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="flowStatus"        column="flow_status"         />
         <result property="hasLegacyIssue"    column="has_legacy_issue"    />
         <result property="legacyIssueSolution" column="legacy_issue_solution" />
+        <result property="adjustType"        column="adjust_type"         />
         <result property="createTime"        column="create_time"         />
         <result property="updateTime"        column="update_time"         />
     </resultMap>
@@ -24,7 +25,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <sql id="selectHandoverVo">
         select id, service_manager, responsible_user_id, customer_name, project_no,
                project_name, project_manager, flow_arrive_time, flow_handle_time,
-               flow_status, has_legacy_issue, legacy_issue_solution, create_time, update_time
+               flow_status, has_legacy_issue, legacy_issue_solution, adjust_type, create_time, update_time
         from crm_project_handover
     </sql>
 
@@ -45,6 +46,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="projectName != null and projectName != ''"> and project_name like concat('%', #{projectName}, '%')</if>
             <if test="serviceManager != null and serviceManager != ''"> and service_manager like concat('%', #{serviceManager}, '%')</if>
             <if test="flowStatus != null and flowStatus != ''"> and flow_status = #{flowStatus}</if>
+            <if test="adjustType != null and adjustType != ''"> and adjust_type = #{adjustType}</if>
+            <!-- V5.4：未显式筛选调整类型时，默认隐藏历史完成数据 -->
+            <if test="adjustType == null or adjustType == ''"> and (adjust_type is null or adjust_type != '历史完成')</if>
             <if test="params != null and params.responsibleUserIdScope != null">
                 and (
                     responsible_user_id in
@@ -67,9 +71,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where id = #{id}
     </select>
 
-    <select id="selectByProjectNo" resultMap="HandoverResult">
-        select id, project_no from crm_project_handover
-        where project_no = #{projectNo}
+    <select id="selectByCustomerAndProjectName" resultMap="HandoverResult">
+        select id, customer_name, project_name from crm_project_handover
+        where customer_name = #{customerName} and project_name = #{projectName}
         limit 1
     </select>
 
@@ -100,6 +104,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="flowStatus != null and flowStatus != ''">flow_status,</if>
             <if test="hasLegacyIssue != null">has_legacy_issue,</if>
             <if test="legacyIssueSolution != null">legacy_issue_solution,</if>
+            <if test="adjustType != null and adjustType != ''">adjust_type,</if>
             <if test="createTime != null">create_time,</if>
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
@@ -114,6 +119,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="flowStatus != null and flowStatus != ''">#{flowStatus},</if>
             <if test="hasLegacyIssue != null">#{hasLegacyIssue},</if>
             <if test="legacyIssueSolution != null">#{legacyIssueSolution},</if>
+            <if test="adjustType != null and adjustType != ''">#{adjustType},</if>
             <if test="createTime != null">#{createTime},</if>
         </trim>
     </insert>
@@ -132,6 +138,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="flowStatus != null">flow_status = #{flowStatus},</if>
             <if test="hasLegacyIssue != null">has_legacy_issue = #{hasLegacyIssue},</if>
             <if test="legacyIssueSolution != null">legacy_issue_solution = #{legacyIssueSolution},</if>
+            <if test="adjustType != null and adjustType != ''">adjust_type = #{adjustType},</if>
             update_time = NOW(),
         </trim>
         where id = #{id}
@@ -143,5 +150,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             #{id}
         </foreach>
     </delete>
+
+    <update id="updateAdjustTypeToHistory">
+        update crm_project_handover set adjust_type = '历史完成' where adjust_type = '本周修改'
+    </update>
 
 </mapper>

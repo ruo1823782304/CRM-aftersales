@@ -347,6 +347,10 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
                 String moduleDisplay = moduleDisplay(mods);
                 String amountText = "预计 " + est.stripTrailingZeros().toPlainString();
 
+                // 签署阶段裁剪（Bug2）：合同已签时，签署阶段之后的节点不再下发，已存在的待下发节点删除
+                int cutoff = computeSignCutoff(group);
+                boolean signed = isSigned(group);
+
                 for (int i = 0; i < NODES.length; i++)
                 {
                     String node = NODES[i];
@@ -355,7 +359,18 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
                     LocalDate winEnd = (i < NODES.length - 1) ? base.minusDays(NODE_DAYS[i + 1]) : base;
 
                     CrmDispatchTask exist = taskMapper.selectByUk(SRC_CONTRACT, taskName, node);
+                    if (i > cutoff)
+                    {
+                        // 签署阶段之后：不生成；撤回旧节点（待下发 + 已下发待处理都删除，仅保留已处理）
+                        if (exist != null && !"已处理".equals(exist.getStatus()))
+                        {
+                            taskMapper.deleteByIds(new Long[]{ exist.getId() });
+                        }
+                        continue;
+                    }
                     if (exist != null && "已处理".equals(exist.getStatus())) continue; // 冻结
+                    // 已签且该节点源标记“是”：保留为已处理记录，不再下发/提醒（源端完成信号回灌任务实例）
+                    boolean nodeDone = signed && groupNodeDone(group, i);
                     CrmDispatchTask t = exist != null ? exist : new CrmDispatchTask();
                     t.setSource(SRC_CONTRACT);
                     t.setRefId(head.getId());
@@ -373,7 +388,14 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
                     t.setWindowEnd(toDate(winEnd));
                     t.setDueDate(toDate(winEnd));
                     t.setTaskYear(year);
-                    if (exist == null)
+                    if (nodeDone)
+                    {
+                        // 签署阶段节点：置为已处理记录，保留但不再进待办/提醒
+                        t.setStatus("已处理");
+                        if (t.getProcessTime() == null) t.setProcessTime(DateUtils.getNowDate());
+                        if (exist == null) taskMapper.insert(t); else taskMapper.update(t);
+                    }
+                    else if (exist == null)
                     {
                         t.setStatus("待下发");
                         taskMapper.insert(t);
@@ -412,6 +434,60 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
         return sb.toString();
     }
 
+    /** 已签判定：分组内任一行已填合同编号即视为已签。 */
+    private static boolean isSigned(List<CrmDispatchContract> group)
+    {
+        for (CrmDispatchContract c : group)
+        {
+            if (StringUtils.isNotEmpty(c.getContractNo())) return true;
+        }
+        return false;
+    }
+
+    /** 某节点是否完成：分组内任一行该节点标志为“是”即算完成（0=90D,1=60D,2=30D,3=0D）。 */
+    private static boolean groupNodeDone(List<CrmDispatchContract> group, int nodeIndex)
+    {
+        for (CrmDispatchContract c : group)
+        {
+            String[] flags = { c.getTask90d(), c.getTask60d(), c.getTask30d(), c.getTask0d() };
+            if ("是".equals(StringUtils.trim(flags[nodeIndex]))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 计算新签节点的"签署阶段裁剪点"（Bug2）。
+     * <p>返回保留到的最大节点下标（含）：下标 {@code > cutoff} 的节点不再下发。</p>
+     * <ul>
+     *   <li>合同未签（无任一行已填合同编号）→ 返回 3，不裁剪，四节点照常生成。</li>
+     *   <li>合同已签 → 取第一个标记"是"的节点下标作为签署阶段，仅保留 0..该下标。
+     *       （90D 是→只留 90D，跳 60/30/0；90D 否、60D 是→留 90/60，跳 30/0；以此类推）</li>
+     *   <li>合同已签但无任一节点标记"是" → 返回 -1，全部不生成（即"合同编号已有则不再下发该任务"）。</li>
+     * </ul>
+     * 已签判定：分组内任一行已填合同编号即视为已签。节点标志按分组聚合：任一模块行该节点为"是"即视为该阶段完成。
+     */
+    private int computeSignCutoff(List<CrmDispatchContract> group)
+    {
+        boolean signed = isSigned(group);
+        if (!signed) return NODES.length - 1; // 未签：不裁剪
+
+        // 已签：按节点完成标志（分组内任一行"是"即算完成）定位第一个完成的阶段
+        boolean[] done = new boolean[NODES.length];
+        for (CrmDispatchContract c : group)
+        {
+            String[] flags = { c.getTask90d(), c.getTask60d(), c.getTask30d(), c.getTask0d() };
+            for (int i = 0; i < NODES.length; i++)
+            {
+                if ("是".equals(StringUtils.trim(flags[i]))) done[i] = true;
+            }
+        }
+        for (int i = 0; i < NODES.length; i++)
+        {
+            if (done[i]) return i;
+        }
+        return -1; // 已签但无节点标记完成 → 全部不生成
+    }
+
     private int generateServiceNodes(Integer year)
     {
         int count = 0;
@@ -430,6 +506,10 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
             {
                 int n = freqs[ti];
                 if (n <= 0) continue;
+                // 关联"客户服务已完成"：该客户该类型本年度已完成次数，覆盖到的任务实例不再重复下发
+                // （按次序消费前 doneCount 次，与客户服务异常的完成判定口径一致）
+                int doneCount = doneMapper.countByCustomerAndTypeAndYear(
+                        s.getCustomerName(), doneTypeOf(SVC_TYPES[ti]), year);
                 int[] months = spreadMonths(n);
                 for (int k = 0; k < n; k++)
                 {
@@ -444,6 +524,12 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
 
                     CrmDispatchTask exist = taskMapper.selectByUk(SRC_SERVICE, refKey, node);
                     if (exist != null && "已处理".equals(exist.getStatus())) continue;
+                    // 已被"已完成"记录覆盖的实例：撤回未处理的下发任务，避免与"客户服务已完成"重复
+                    if (k + 1 <= doneCount)
+                    {
+                        if (exist != null) taskMapper.deleteByIds(new Long[]{ exist.getId() });
+                        continue;
+                    }
                     CrmDispatchTask t = exist != null ? exist : new CrmDispatchTask();
                     t.setSource(SRC_SERVICE);
                     t.setRefId(s.getId());
@@ -593,6 +679,24 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     public int dispatchNow()
     {
         return taskMapper.markDispatched(DateUtils.getNowDate());
+    }
+
+    @Override
+    public Map<String, Object> taskYearOptions()
+    {
+        int currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+        List<Integer> years = taskMapper.selectDistinctYears();
+        if (years == null) years = new ArrayList<>();
+        // 始终把服务端当前年度纳入下拉，保证默认年份可选
+        if (!years.contains(currentYear))
+        {
+            years.add(currentYear);
+            years.sort(java.util.Collections.reverseOrder());
+        }
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("currentYear", currentYear);
+        r.put("years", years);
+        return r;
     }
 
     // ============================ 任务处理 ============================

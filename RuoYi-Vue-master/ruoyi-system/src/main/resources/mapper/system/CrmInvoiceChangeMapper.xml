@@ -45,10 +45,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <!-- 变更表自身即权威历史；不再按源单据 need_change 实时过滤 -->
             <if test="customerName != null and customerName != ''"> and COALESCE(NULLIF(c.customer_name,''), i.customer_name) like concat('%', #{customerName}, '%')</if>
             <if test="responsible != null and responsible != ''"> and COALESCE(NULLIF(c.responsible,''), i.responsible) like concat('%', #{responsible}, '%')</if>
-            <choose>
-                <when test="status != null and status != ''"> and c.status = #{status}</when>
-                <otherwise> and c.status != '已完结'</otherwise>
-            </choose>
+            <!-- 状态精确过滤；空(全部)时返回所有状态含已完结 -->
+            <if test="status != null and status != ''"> and c.status = #{status}</if>
             <if test="params != null and params.responsibleUserIdScope != null">
                 and (
                     i.responsible_user_id in
@@ -137,6 +135,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           and status = '待提交'
           and changed_time is null
           and (change_reason is null or change_reason = '')
+    </delete>
+
+    <!-- 按 id 批量删除（admin 可删任意状态，权限在 Controller 层 canSystemSettings 校验） -->
+    <delete id="deleteByIds">
+        delete from crm_invoice_change
+        where id in
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
     </delete>
 
     <!-- 首页变更统计：按状态分组计数 -->

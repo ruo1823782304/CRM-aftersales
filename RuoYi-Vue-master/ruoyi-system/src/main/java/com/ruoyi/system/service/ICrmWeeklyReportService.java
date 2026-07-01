@@ -26,6 +26,9 @@ public interface ICrmWeeklyReportService
     /** 获取指定周各模块已显式提交的下属姓名集合 */
     public Map<String, Set<String>> getSubmittedNamesByModule(String weekKey, Long deptId);
 
+    /** 获取本部门及所有子部门下全部用户的昵称集合（不论是否提交，供 admin 等"看全部"口径使用） */
+    public Set<String> getSubordinateNames(Long deptId);
+
     /** 获取趋势数据 */
     public List<CrmWeeklyTrend> getTrend(int weeks);
 

@@ -87,7 +87,7 @@ public class CrmContractServiceImpl implements ICrmContractService
     public int insertCrmContract(CrmContract crmContract)
     {
         fillResponsibleUserId(crmContract);
-        crmContract.setFocus(calcFocus(crmContract.getMaintainStart(), crmContract.getFocus(), crmContract.getCanSign()));
+        // 写入时原样保留来源 focus（导入/新增），不在此刻计算；由每周五定时任务统一修正
         calcDiffAmount(crmContract);
         crmContract.setCreateTime(DateUtils.getNowDate());
         int rows = crmContractMapper.insertCrmContract(crmContract);
@@ -99,7 +99,7 @@ public class CrmContractServiceImpl implements ICrmContractService
     public int updateCrmContract(CrmContract crmContract)
     {
         fillResponsibleUserId(crmContract);
-        crmContract.setFocus(calcFocus(crmContract.getMaintainStart(), crmContract.getFocus(), crmContract.getCanSign()));
+        // 写入时原样保留 focus（关注标识仅 admin 可改，校验在 Controller.edit）；由每周五定时任务统一修正
         calcDiffAmount(crmContract);
         crmContract.setUpdateTime(DateUtils.getNowDate());
         int rows = crmContractMapper.updateCrmContract(crmContract);
@@ -146,18 +146,17 @@ public class CrmContractServiceImpl implements ICrmContractService
     }
 
     @Override
-    public void refreshFocusAll()
+    public List<String> selectDistinctProductModes()
     {
-        refreshFocusDaily();
+        return crmContractMapper.selectDistinctProductModes();
     }
 
-    /** 每天凌晨 1:00 刷新所有合同的关注标识 */
-    @Scheduled(cron = "0 0 1 * * ?")
-    public void refreshFocusDaily()
+    /** 每周五凌晨 1:00 对全表关注标识统一修正一次（含导入数据）；写入时不计算，仅此处周期性重算 */
+    @Scheduled(cron = "0 0 1 * * FRI")
+    public void refreshFocusWeekly()
     {
-        CrmContract query = new CrmContract();
-        List<CrmContract> all = crmContractMapper.selectCrmContractList(query);
-        // 按新的关注标识分组，每组只发一条批量 UPDATE（关注标识种类有限，最多约 9 条），避免逐行 N 次往返
+        List<CrmContract> all = crmContractMapper.selectCrmContractList(new CrmContract());
+        // 按新的关注标识分组，每组只发一条批量 UPDATE（关注标识种类有限），避免逐行 N 次往返
         Map<String, List<Long>> focusToIds = new HashMap<>();
         for (CrmContract c : all) {
             if ("已完成".equals(c.getFocus())) {
@@ -172,12 +171,6 @@ public class CrmContractServiceImpl implements ICrmContractService
         for (Map.Entry<String, List<Long>> e : focusToIds.entrySet()) {
             crmContractMapper.updateFocusBatch(e.getValue(), e.getKey());
         }
-    }
-
-    @Override
-    public List<String> selectDistinctProductModes()
-    {
-        return crmContractMapper.selectDistinctProductModes();
     }
 
     private void fillResponsibleUserId(CrmContract crmContract)

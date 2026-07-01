@@ -36,6 +36,3 @@ export const importInvoices = (formData: FormData) =>
 
 export const deleteInvoices = (ids: number[]) =>
   request.delete(`/crm/invoice/${ids.join(',')}`);
-
-export const refreshInvoiceFocus = () =>
-  request.get('/crm/invoice/refreshFocus');

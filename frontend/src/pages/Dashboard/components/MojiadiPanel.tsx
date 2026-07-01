@@ -6,16 +6,31 @@ import { getMojiadiStats } from '../../../api/dashboard';
 
 const num = (value: any) => Number(value) || 0;
 
+const DEFAULT_MOJIADI_STATS = {
+  managerStats: [],
+};
+
 const MojiadiPanel: React.FC = () => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     getMojiadiStats()
-      .then((res: any) => setData(res.data))
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
+      .then((res: any) => {
+        if (!cancelled) setData(res.data || DEFAULT_MOJIADI_STATS);
+      })
+      .catch(() => {
+        if (!cancelled) setData(DEFAULT_MOJIADI_STATS);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const rows = useMemo(() => {

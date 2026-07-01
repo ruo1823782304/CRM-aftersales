@@ -100,8 +100,10 @@ function buildRowTree(
       _rowPath: path,
       ...cells,
     };
+    // rowDims 在每层递归已切片，当前分组维度始终是 rowDims[0]，故只有 i===0 填本层值，
+    // 更深的维度留空（祖先维度不在本切片内，render 取不到即为空，Excel 大纲样式）
     rowDims.forEach((d, i) => {
-      rowObj[`_row_${d.field}`] = i === pathPrefix.length ? k : '';
+      rowObj[`_row_${d.field}`] = i === 0 ? k : '';
     });
 
     if (restDims.length > 0) {
@@ -168,9 +170,13 @@ export function computePivot(data: Record<string, any>[], config: PivotConfig): 
   // 构建列定义
   const columns: any[] = [];
   for (const r of config.rows) {
-    columns.push({ title: r.title, dataIndex: `_row_${r.field}`, key: `_row_${r.field}`, width: 130 });
+    const di = `_row_${r.field}`;
+    // 显式 render 直接按 key 取值，避免 Semi Table 把含「.」的字段名当作嵌套路径解析（如「签署日期（原件提交）」等）
+    columns.push({ title: r.title, dataIndex: di, key: di, width: 130, render: (_: any, record: any) => record?.[di] ?? '' });
   }
-  const makeRender = (vf: ValueField) => (v: any) => {
+  // 显式按 dataIndex 从 record 取值，避免 Semi Table 把含「.」的字段名当作嵌套路径解析
+  const makeRender = (vf: ValueField, dataIndex: string) => (_: any, record: any) => {
+    const v = record?.[dataIndex];
     if (v == null || v === '' || isNaN(Number(v))) return '';
     const showAs = vf.showAs || 'raw';
     const fmt = showAs !== 'raw'
@@ -189,7 +195,7 @@ export function computePivot(data: Record<string, any>[], config: PivotConfig): 
           key: dataIndex,
           width: 115,
           align: 'right',
-          render: makeRender(vf),
+          render: makeRender(vf, dataIndex),
         });
       }
       columns.push({ title: ck, key: ck, children });
@@ -202,7 +208,7 @@ export function computePivot(data: Record<string, any>[], config: PivotConfig): 
         key: vf.field,
         width: 140,
         align: 'right',
-        render: makeRender(vf),
+        render: makeRender(vf, vf.field),
       });
     }
   }
@@ -224,8 +230,8 @@ export function computePivot(data: Record<string, any>[], config: PivotConfig): 
 
   // 图表数据：仅叶子行（最细粒度）参与图表
   const chartData = leafRows.map(row => {
-    const name = config.rows.map(r => row[`_row_${r.field}`]).filter(Boolean).join('-')
-      || (row._rowPath || []).join('-');
+    const name = (row._rowPath || []).join('-')
+      || config.rows.map(r => row[`_row_${r.field}`]).filter(Boolean).join('-');
     const item: any = { name };
     if (config.cols.length > 0) {
       for (const ck of colKeys) {

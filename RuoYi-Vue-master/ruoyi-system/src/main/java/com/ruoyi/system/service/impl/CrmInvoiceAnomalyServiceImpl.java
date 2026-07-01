@@ -17,7 +17,6 @@ import com.ruoyi.system.domain.CrmInvoiceAnomaly;
 import com.ruoyi.system.mapper.CrmInvoiceAnomalyMapper;
 import com.ruoyi.system.mapper.CrmInvoiceMapper;
 import com.ruoyi.system.service.ICrmInvoiceAnomalyService;
-import com.ruoyi.system.service.ICrmInvoiceService;
 
 /**
  * 开票异常Service业务层处理
@@ -30,9 +29,6 @@ public class CrmInvoiceAnomalyServiceImpl implements ICrmInvoiceAnomalyService
 
     @Autowired
     private CrmInvoiceMapper invoiceMapper;
-
-    @Autowired
-    private ICrmInvoiceService invoiceService;
 
     @Override
     public List<CrmInvoiceAnomaly> selectAnomalyList(CrmInvoiceAnomaly query)
@@ -107,10 +103,7 @@ public class CrmInvoiceAnomalyServiceImpl implements ICrmInvoiceAnomalyService
         // 1. 清理孤儿异常记录（发票已被删除但异常记录残留）
         anomalyMapper.deleteOrphaned();
 
-        // 2. 刷新所有发票 focus，确保查询条件基于最新值
-        invoiceService.refreshFocusAll();
-
-        // 3. 查询并生成（C-4：生成时按字段自动判定异常类别/明细，用户后续仍可手动改）
+        // 2. 查询并生成（C-4：生成时按字段自动判定异常类别/明细，用户后续仍可手动改）
         List<CrmInvoice> invoices = invoiceMapper.selectAnomalyInvoices();
         List<CrmInvoiceAnomaly> toInsert = new ArrayList<>();
         for (CrmInvoice inv : invoices) {

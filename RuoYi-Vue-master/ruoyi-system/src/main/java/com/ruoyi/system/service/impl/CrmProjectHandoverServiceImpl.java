@@ -3,6 +3,7 @@ package com.ruoyi.system.service.impl;
 import java.util.List;
 import com.ruoyi.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import com.ruoyi.system.domain.CrmProjectHandover;
 import com.ruoyi.system.mapper.CrmProjectHandoverMapper;
@@ -45,6 +46,7 @@ public class CrmProjectHandoverServiceImpl implements ICrmProjectHandoverService
     public int insert(CrmProjectHandover handover)
     {
         fillResponsibleUserId(handover);
+        fillDefaultAdjustType(handover);
         handover.setCreateTime(DateUtils.getNowDate());
         int rows = handoverMapper.insertHandover(handover);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "handover", rows); } catch (Exception ignored) {}
@@ -68,14 +70,18 @@ public class CrmProjectHandoverServiceImpl implements ICrmProjectHandoverService
     }
 
     /**
-     * 导入 upsert：按 项目编号 去重；项目编号为空时直接新增
+     * 导入 upsert：按 客户名称+项目名称 复合主键去重；任一为空时直接新增
      */
     @Override
     public int upsert(CrmProjectHandover handover)
     {
         fillResponsibleUserId(handover);
-        if (handover.getProjectNo() != null && !handover.getProjectNo().isEmpty()) {
-            CrmProjectHandover existing = handoverMapper.selectByProjectNo(handover.getProjectNo());
+        fillDefaultAdjustType(handover);
+        String customerName = handover.getCustomerName();
+        String projectName = handover.getProjectName();
+        if (customerName != null && !customerName.isEmpty()
+                && projectName != null && !projectName.isEmpty()) {
+            CrmProjectHandover existing = handoverMapper.selectByCustomerAndProjectName(customerName, projectName);
             if (existing != null) {
                 handover.setId(existing.getId());
                 return handoverMapper.updateHandover(handover);
@@ -83,6 +89,21 @@ public class CrmProjectHandoverServiceImpl implements ICrmProjectHandoverService
         }
         handover.setCreateTime(DateUtils.getNowDate());
         return handoverMapper.insertHandover(handover);
+    }
+
+    /** 每周二0点把所有「本周修改」刷为「历史完成」 */
+    @Scheduled(cron = "0 0 0 ? * TUE")
+    public void rollAdjustTypeToHistory()
+    {
+        handoverMapper.updateAdjustTypeToHistory();
+    }
+
+    private void fillDefaultAdjustType(CrmProjectHandover handover)
+    {
+        if (handover != null && (handover.getAdjustType() == null || handover.getAdjustType().trim().isEmpty()))
+        {
+            handover.setAdjustType("本周修改");
+        }
     }
 
     private void fillResponsibleUserId(CrmProjectHandover handover)

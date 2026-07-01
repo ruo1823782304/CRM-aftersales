@@ -17,7 +17,6 @@ import com.ruoyi.system.domain.CrmPaymentAnomaly;
 import com.ruoyi.system.mapper.CrmPaymentAnomalyMapper;
 import com.ruoyi.system.mapper.CrmPaymentMapper;
 import com.ruoyi.system.service.ICrmPaymentAnomalyService;
-import com.ruoyi.system.service.ICrmPaymentService;
 
 /**
  * 回款异常Service业务层处理
@@ -30,9 +29,6 @@ public class CrmPaymentAnomalyServiceImpl implements ICrmPaymentAnomalyService
 
     @Autowired
     private CrmPaymentMapper paymentMapper;
-
-    @Autowired
-    private ICrmPaymentService paymentService;
 
     @Override
     public List<CrmPaymentAnomaly> selectAnomalyList(CrmPaymentAnomaly query)
@@ -107,10 +103,7 @@ public class CrmPaymentAnomalyServiceImpl implements ICrmPaymentAnomalyService
         // 1. 清理孤儿异常记录（回款已被删除但异常记录残留）
         anomalyMapper.deleteOrphaned();
 
-        // 2. 刷新所有回款 focus，确保查询条件基于最新值
-        paymentService.refreshFocusAll();
-
-        // 3. 查询并生成（C-4：生成时按字段自动判定异常类别/明细，用户后续仍可手动改）
+        // 2. 查询并生成（C-4：生成时按字段自动判定异常类别/明细，用户后续仍可手动改）
         List<CrmPayment> payments = paymentMapper.selectAnomalyPayments();
         List<CrmPaymentAnomaly> toInsert = new ArrayList<>();
         for (CrmPayment pay : payments) {

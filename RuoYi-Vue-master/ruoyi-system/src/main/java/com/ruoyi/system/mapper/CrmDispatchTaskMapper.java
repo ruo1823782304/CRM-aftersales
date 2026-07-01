@@ -43,4 +43,7 @@ public interface CrmDispatchTaskMapper
     /** 当前用户已到期未完成的任务（登录弹窗用） */
     List<CrmDispatchTask> selectOverdueByUser(@Param("userId") Long userId,
                                               @Param("today") Date today);
+
+    /** 任务库中已有的全部年度（降序），供前端年份下拉 */
+    List<Integer> selectDistinctYears();
 }

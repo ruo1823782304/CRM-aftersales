@@ -43,7 +43,7 @@ public class CrmVisitController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmVisit crmVisit)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmVisit);
+        CrmDataScopeUtils.setResponsibleScope(crmVisit, true);
         startPage();
         List<CrmVisit> list = crmVisitService.selectCrmVisitList(crmVisit);
         return getDataTable(list);
@@ -57,7 +57,7 @@ public class CrmVisitController extends BaseController
     @PostMapping("/export")
     public void export(HttpServletResponse response, CrmVisit crmVisit)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmVisit);
+        CrmDataScopeUtils.setResponsibleScope(crmVisit, true);
         List<CrmVisit> list = crmVisitService.selectCrmVisitList(crmVisit);
         ExcelUtil<CrmVisit> util = new ExcelUtil<CrmVisit>(CrmVisit.class);
         util.exportExcel(response, list, "回访管理数据");

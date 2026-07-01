@@ -12,6 +12,8 @@ const TaskSummaryWeekly = lazy(() => import('./pages/TaskSummary/WeeklyReport'))
 const TaskSummaryWeeklyAnalysis = lazy(() => import('./pages/TaskSummary/WeeklyAnalysis'));
 const TaskSummaryCompleted = lazy(() => import('./pages/TaskSummary/CompletedSummary'));
 const TaskSummaryCompletedAnalysis = lazy(() => import('./pages/TaskSummary/CompletedAnalysis'));
+const TaskSummaryForecastAnalysis = lazy(() => import('./pages/TaskSummary/ForecastAnalysis'));
+const TaskSummaryDataQuery = lazy(() => import('./pages/TaskSummary/DataQuery'));
 
 const PatchTask = lazy(() => import('./pages/Patch/PatchTask'));
 const TaskDispatch = lazy(() => import('./pages/TaskDispatch'));
@@ -36,6 +38,7 @@ const HandoverAnomaly = lazy(() => import('./pages/ProjectHandover/Anomaly'));
 const MojiadiList = lazy(() => import('./pages/Mojiadi/List'));
 
 const UserManagement = lazy(() => import('./pages/Settings/UserManagement'));
+const OperationLog = lazy(() => import('./pages/Settings/OperationLog'));
 const RoleManagement = lazy(() => import('./pages/Settings/RoleManagement'));
 const CustomerManagement = lazy(() => import('./pages/Settings/CustomerManagement'));
 
@@ -73,6 +76,8 @@ export default function App() {
           <Route path="task-summary/weekly-analysis" element={<RequirePermission allow={(p) => p.isLeader}><TaskSummaryWeeklyAnalysis /></RequirePermission>} />
           <Route path="task-summary/completed" element={<RequirePermission allow={(p) => p.isLeader}><TaskSummaryCompleted /></RequirePermission>} />
           <Route path="task-summary/completed-analysis" element={<RequirePermission allow={(p) => p.isLeader}><TaskSummaryCompletedAnalysis /></RequirePermission>} />
+          <Route path="task-summary/forecast-analysis" element={<RequirePermission allow={(p) => p.isLeader}><TaskSummaryForecastAnalysis /></RequirePermission>} />
+          <Route path="task-summary/data-query" element={<RequirePermission allow={(p) => p.isLeader}><TaskSummaryDataQuery /></RequirePermission>} />
           <Route path="task-summary/personal" element={<Navigate to="/task-summary/weekly" replace />} />
           <Route path="task-summary/superior" element={<Navigate to="/task-summary/weekly" replace />} />
 
@@ -90,8 +95,8 @@ export default function App() {
           <Route path="issue/anomaly" element={<IssueAnomaly />} />
           <Route path="patch/list" element={<PatchList />} />
           <Route path="patch/anomaly" element={<PatchAnomaly />} />
-          {/* 已从侧边菜单移除「补丁任务」，但保留路由供首页看板/待办的深链下钻使用 */}
-          <Route path="patch/task" element={<PatchTask />} />
+          {/* 已从侧边菜单移除「补丁任务」，但保留路由供首页看板/待办的深链下钻使用；V5.4：仅 admin 可见 */}
+          <Route path="patch/task" element={<RequirePermission allow={(p) => p.canSystemSettings}><PatchTask /></RequirePermission>} />
           <Route path="care/service" element={<CareServiceList />} />
           <Route path="care/anomaly" element={<CareServiceAnomaly />} />
           <Route path="care/done" element={<CareServiceDone />} />
@@ -100,6 +105,7 @@ export default function App() {
           <Route path="mojiadi/list" element={<MojiadiList />} />
 
           <Route path="settings/users" element={<RequirePermission allow={(p) => p.canViewUserSettings}><UserManagement /></RequirePermission>} />
+          <Route path="settings/logs" element={<RequirePermission allow={(p) => p.canSystemSettings}><OperationLog /></RequirePermission>} />
           <Route path="settings/roles" element={<RequirePermission allow={(p) => p.canViewUserRoleSettings}><RoleManagement /></RequirePermission>} />
           <Route path="settings/customers" element={<RequirePermission allow={(p) => p.canSystemSettings}><CustomerManagement /></RequirePermission>} />
         </Route>

@@ -17,7 +17,6 @@ import com.ruoyi.system.service.ICrmIssueService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 import com.ruoyi.common.core.domain.entity.SysUser;
-import java.util.Collections;
 
 /**
  * 售后问题Service业务层处理
@@ -76,44 +75,63 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     }
 
     /**
-     * 导入：先按范围清空全部问题（不区分是否异常），再批量插入新数据。
-     * 清空范围：admin 清空全部；其他人（含组长/部门经理）只清空本人负责的数据，
-     * 不清空下属或他人的数据。
-     * 返回 {inserted: 实际插入条数, skipped: 空列表（保留字段供前端兼容）}。
+     * 导入：
+     * - admin：先清空全部问题，再批量插入（全量覆盖）。
+     * - 非 admin：按问题编号 upsert（存在则更新、不存在则新增），不清空、不影响文件外的历史数据。
+     * 返回 {inserted: 实际处理条数, skipped: 空列表（保留字段供前端兼容）}。
      */
     @Override
     @Transactional
     public Map<String, Object> importIssues(List<CrmIssue> list)
     {
-        CrmIssue scopeQuery = new CrmIssue();
         SysUser currentUser = SecurityUtils.getLoginUser().getUser();
-        if (currentUser != null && !currentUser.isAdmin())
-        {
-            // 非 admin：仅清空本人数据（按 user_id，兼容旧数据按昵称回退）
-            scopeQuery.getParams().put("responsibleUserIdScope", Collections.singletonList(currentUser.getUserId()));
-            scopeQuery.getParams().put("responsibleScope", Collections.singletonList(currentUser.getNickName()));
-        }
-        // admin：不设范围，清空全部问题
-        issueMapper.deleteIssuesInScope(scopeQuery);
+        boolean admin = currentUser != null && currentUser.isAdmin();
+        int processed = 0;
 
-        List<CrmIssue> toInsert = new ArrayList<>();
-        if (list != null && !list.isEmpty())
+        if (admin)
         {
+            // admin：不设范围，清空全部问题后批量插入
+            issueMapper.deleteIssuesInScope(new CrmIssue());
+            List<CrmIssue> toInsert = new ArrayList<>();
+            if (list != null && !list.isEmpty())
+            {
+                for (CrmIssue issue : list)
+                {
+                    fillResponsibleUserId(issue);
+                    issue.setFollowResponsibility(deriveFollowResponsibility(issue.getIssueStatus()));
+                    toInsert.add(issue);
+                }
+                if (!toInsert.isEmpty())
+                {
+                    issueMapper.batchInsert(toInsert);
+                }
+            }
+            processed = toInsert.size();
+        }
+        else if (list != null && !list.isEmpty())
+        {
+            // 非 admin：按问题编号 upsert，不清空历史
             for (CrmIssue issue : list)
             {
                 fillResponsibleUserId(issue);
-                // 跟进责任一律以问题状态为准：忽略 Excel 中该列的值，按状态映射重算
                 issue.setFollowResponsibility(deriveFollowResponsibility(issue.getIssueStatus()));
-                toInsert.add(issue);
-            }
-            if (!toInsert.isEmpty())
-            {
-                issueMapper.batchInsert(toInsert);
+                CrmIssue existing = issue.getIssueNo() != null ? issueMapper.selectByIssueNo(issue.getIssueNo()) : null;
+                if (existing != null)
+                {
+                    issue.setId(existing.getId());
+                    issue.setUpdateTime(DateUtils.getNowDate());
+                    issueMapper.updateIssue(issue);
+                }
+                else
+                {
+                    issueMapper.insertIssue(issue);
+                }
+                processed++;
             }
         }
 
         Map<String, Object> result = new HashMap<>();
-        result.put("inserted", toInsert.size());
+        result.put("inserted", processed);
         result.put("skipped", new ArrayList<String>());
         return result;
     }

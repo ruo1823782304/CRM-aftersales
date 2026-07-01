@@ -139,6 +139,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           and (change_reason is null or change_reason = '')
     </delete>
 
+    <!-- 按 id 批量删除（仅删除待提交状态记录，B-15 admin 删除变更记录） -->
+    <delete id="deleteByIds">
+        delete from crm_payment_change
+        where status = '待提交'
+          and id in
+        <foreach item="id" collection="array" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
     <!-- 首页变更统计：按状态分组计数 -->
     <select id="selectChangeStatusCount" parameterType="com.ruoyi.system.domain.CrmPaymentChange" resultType="map">
         select

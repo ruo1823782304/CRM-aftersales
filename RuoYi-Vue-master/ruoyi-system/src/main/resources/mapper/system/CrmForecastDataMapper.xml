@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmForecastDataMapper">
+
+    <resultMap type="CrmForecastData" id="CrmForecastDataResult">
+        <result property="id"             column="id"              />
+        <result property="uploadId"       column="upload_id"       />
+        <result property="batchNo"        column="batch_no"        />
+        <result property="forecastMonth"  column="forecast_month"  />
+        <result property="sheetType"      column="sheet_type"      />
+        <result property="rowIndex"       column="row_index"       />
+        <result property="dataJson"       column="data_json"       />
+        <result property="completeStatus" column="complete_status" />
+        <result property="responsible"    column="responsible"     />
+        <result property="customerName"   column="customer_name"   />
+        <result property="productModule"  column="product_module"  />
+        <result property="contractNo"     column="contract_no"     />
+        <result property="paymentRound"   column="payment_round"   />
+        <result property="category"       column="category"        />
+        <result property="amount"         column="amount"          />
+        <result property="income"         column="income"          />
+        <result property="createTime"     column="create_time"     />
+    </resultMap>
+
+    <select id="selectByMonthAndSheet" resultMap="CrmForecastDataResult">
+        select d.* from crm_forecast_data d
+        join crm_forecast_upload u on d.upload_id = u.id
+        where d.forecast_month = #{forecastMonth} and d.sheet_type = #{sheetType}
+        <if test="uploaderId != null"> and u.uploader_id = #{uploaderId}</if>
+        order by d.upload_id, d.row_index
+    </select>
+
+    <select id="selectByMonth" resultMap="CrmForecastDataResult">
+        select d.* from crm_forecast_data d
+        join crm_forecast_upload u on d.upload_id = u.id
+        where d.forecast_month = #{forecastMonth}
+        <if test="uploaderId != null"> and u.uploader_id = #{uploaderId}</if>
+        order by d.sheet_type, d.upload_id, d.row_index
+    </select>
+
+    <select id="selectById" resultMap="CrmForecastDataResult">
+        select * from crm_forecast_data where id = #{id}
+    </select>
+
+    <insert id="batchInsert">
+        insert into crm_forecast_data
+            (upload_id, batch_no, forecast_month, sheet_type, row_index, data_json, complete_status,
+             responsible, customer_name, product_module, contract_no, payment_round, category, amount, income, create_time, update_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.uploadId}, #{item.batchNo}, #{item.forecastMonth}, #{item.sheetType}, #{item.rowIndex}, #{item.dataJson}, #{item.completeStatus},
+             #{item.responsible}, #{item.customerName}, #{item.productModule}, #{item.contractNo}, #{item.paymentRound}, #{item.category}, #{item.amount}, #{item.income}, now(), now())
+        </foreach>
+    </insert>
+
+    <update id="updateStatus">
+        update crm_forecast_data set complete_status = #{status}, update_time = now() where id = #{id}
+    </update>
+
+    <delete id="deleteByUploadId">
+        delete from crm_forecast_data where upload_id = #{uploadId}
+    </delete>
+</mapper>

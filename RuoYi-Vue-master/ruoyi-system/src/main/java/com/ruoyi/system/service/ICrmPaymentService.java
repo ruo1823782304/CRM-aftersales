@@ -23,6 +23,4 @@ public interface ICrmPaymentService
     public int deleteCrmPaymentById(Long id);
 
     public void upsertCrmPayment(CrmPayment crmPayment);
-
-    public void refreshFocusAll();
 }

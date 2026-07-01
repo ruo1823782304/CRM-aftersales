@@ -41,7 +41,7 @@ public class CrmCustomerServiceDoneController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmCustomerServiceDone query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmCustomerServiceDone> list = doneService.selectList(query);
         return getDataTable(list);
@@ -59,6 +59,15 @@ public class CrmCustomerServiceDoneController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmCustomerServiceDone done)
     {
+        // 写入范围校验：员工仅本人，管理层同部互写、不含员工
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null) {
+            Long respUserId = done.getResponsibleUserId();
+            if (respUserId == null) respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(done.getResponsible());
+            if (respUserId != null && !CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) {
+                return AjaxResult.error("无权新增该责任人的数据");
+            }
+        }
         return toAjax(doneService.insert(done));
     }
 
@@ -86,7 +95,7 @@ public class CrmCustomerServiceDoneController extends BaseController
     public void export(HttpServletResponse response, CrmCustomerServiceDone query,
                        @RequestParam(required = false) String ids)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmCustomerServiceDone> list;
         if (ids != null && !ids.isEmpty()) {
             Long[] idArr = Arrays.stream(ids.split(","))
@@ -179,9 +188,9 @@ public class CrmCustomerServiceDoneController extends BaseController
             }
         }
 
-        // 数据权限门禁：仅允许导入客户经理在当前用户可操作范围内的行
-        // （staff=仅本人 / leader=本部门及以下 / admin=不限）
-        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        // 数据权限门禁：仅允许导入客户经理在当前用户可写范围内的行
+        // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限）
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         int skipNoPermission = 0;
 
         int successCount = 0;
@@ -197,10 +206,10 @@ public class CrmCustomerServiceDoneController extends BaseController
             try {
                 CrmCustomerServiceDone done = new CrmCustomerServiceDone();
                 done.setResponsible(getByHeaders(row, hMap, "客户经理"));
-                // 客户经理须在当前用户可操作范围内，否则跳过（不允许导入他人/超范围数据）
-                if (operableUserIds != null) {
+                // 客户经理须在当前用户可写范围内，否则跳过（不允许导入他人/员工数据）
+                if (writableUserIds != null) {
                     Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(done.getResponsible());
-                    if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                    if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
                 }
                 done.setCustomerName(customerName);
                 done.setServiceType(getByHeaders(row, hMap, "服务类型"));
@@ -235,7 +244,7 @@ public class CrmCustomerServiceDoneController extends BaseController
         resultData.put("failDetails", failDetails);
         resultData.put("skipCount", skipNoPermission);
         if (skipNoPermission > 0) {
-            resultData.put("skipSummary", "客户经理非本人/超出可操作范围 " + skipNoPermission + " 条");
+            resultData.put("skipSummary", "客户经理非本人/超出可写范围 " + skipNoPermission + " 条");
         }
         return AjaxResult.success("导入完成", resultData);
     }

@@ -261,7 +261,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where <include refid="invoiceChangeConditions"/>
     </select>
 
-    <!-- 批量更新关注标识：把一组 id 的 focus 统一改为指定值（关注标识刷新用） -->
+    <!-- 批量更新关注标识：把一组 id 的 focus 统一改为指定值（每周五关注标识修正用） -->
     <update id="updateFocusBatch">
         update crm_invoice
         set focus = #{focus}, update_time = now()

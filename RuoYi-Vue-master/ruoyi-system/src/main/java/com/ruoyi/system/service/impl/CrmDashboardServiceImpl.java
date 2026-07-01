@@ -5,9 +5,12 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.WeekFields;
 import java.util.*;
+import java.util.function.Supplier;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -30,6 +33,8 @@ import com.ruoyi.system.utils.CrmDataScopeUtils;
 @Service
 public class CrmDashboardServiceImpl implements ICrmDashboardService
 {
+    private static final Logger log = LoggerFactory.getLogger(CrmDashboardServiceImpl.class);
+
     @Autowired
     private CrmDashboardMapper dashboardMapper;
 
@@ -46,7 +51,6 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     private CrmPaymentChangeMapper paymentChangeMapper;
 
     private static final ObjectMapper objectMapper = new ObjectMapper();
-    private static final DateTimeFormatter DTF = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter DF = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final String HISTORY_STATUS_PREFIX = "历史导入-";
 
@@ -97,7 +101,7 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
 
         LocalDate now = LocalDate.now();
 
-        // 已完成新签
+        // 已完成新签：统一从快照数据按签署时间计算本周/本月/本年（与开票、回款同口径）
         Map<String, Object> xinqian = buildCompletedSection(allData, lastYearData, now,
             new String[]{"xinqian_standard", "xinqian_work_order", "xinqian_product", "xinqian_commerce"});
         result.put("xinqian", xinqian);
@@ -174,7 +178,7 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         Set<String> typeSet = new HashSet<>(Arrays.asList(sheetTypes));
 
         // 按大类分组聚合
-        Map<String, BigDecimal[]> groups = new LinkedHashMap<>(); // category -> [thisWeek, thisMonth, thisYear, lastYearSamePeriod]
+        Map<String, BigDecimal[]> groups = new LinkedHashMap<>(); // category -> [thisWeek, biWeek, thisMonth, thisYear, lastYearSamePeriod]
 
         for (CrmCompletedData row : currentData)
         {
@@ -188,19 +192,20 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
 
             if (category == null || amount == null) continue;
 
-            groups.computeIfAbsent(category, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
+            groups.computeIfAbsent(category, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
             BigDecimal[] vals = groups.get(category);
 
             if (date != null)
             {
                 if (isThisWeek(date, now)) vals[0] = vals[0].add(amount);
-                if (isThisMonth(date, now)) vals[1] = vals[1].add(amount);
-                if (isThisYear(date, now)) vals[2] = vals[2].add(amount);
+                if (isInBiWeek(date, now)) vals[1] = vals[1].add(amount);
+                if (isThisMonth(date, now)) vals[2] = vals[2].add(amount);
+                if (isThisYear(date, now)) vals[3] = vals[3].add(amount);
             }
             else
             {
                 // 无日期的按本年计
-                vals[2] = vals[2].add(amount);
+                vals[3] = vals[3].add(amount);
             }
         }
 
@@ -217,44 +222,53 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
 
             if (category == null || amount == null) continue;
 
-            groups.computeIfAbsent(category, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
+            groups.computeIfAbsent(category, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
             BigDecimal[] vals = groups.get(category);
 
             if (date != null)
             {
-                LocalDate lastYearNow = now.minusYears(1);
-                if (isThisYear(date, lastYearNow))
+                // 同期口径：去年年初至「去年的上周五同月日」（如今天 2026-06-29(周一) → 2025-01-01 ~ 2025-06-26），
+                // 随当前日期动态推移，明年自动变为上一年同期
+                if (isLastYearSamePeriod(date, now))
                 {
-                    vals[3] = vals[3].add(amount);
+                    vals[4] = vals[4].add(amount);
                 }
             }
         }
 
         List<Map<String, Object>> rows = new ArrayList<>();
-        BigDecimal[] totals = new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO};
+        BigDecimal[] totals = new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO};
 
         for (Map.Entry<String, BigDecimal[]> entry : groups.entrySet())
         {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("category", entry.getKey());
             r.put("thisWeek", entry.getValue()[0]);
-            r.put("thisMonth", entry.getValue()[1]);
-            r.put("thisYear", entry.getValue()[2]);
-            r.put("lastYearSamePeriod", entry.getValue()[3]);
+            r.put("biWeek", entry.getValue()[1]);
+            r.put("thisMonth", entry.getValue()[2]);
+            r.put("thisYear", entry.getValue()[3]);
+            r.put("lastYearSamePeriod", entry.getValue()[4]);
             rows.add(r);
 
-            for (int i = 0; i < 4; i++) totals[i] = totals[i].add(entry.getValue()[i]);
+            for (int i = 0; i < 5; i++) totals[i] = totals[i].add(entry.getValue()[i]);
         }
 
         section.put("rows", rows);
         section.put("totalThisWeek", totals[0]);
-        section.put("totalThisMonth", totals[1]);
-        section.put("totalThisYear", totals[2]);
-        section.put("totalLastYear", totals[3]);
+        section.put("totalBiWeek", totals[1]);
+        section.put("totalThisMonth", totals[2]);
+        section.put("totalThisYear", totals[3]);
+        section.put("totalLastYear", totals[4]);
 
         return section;
     }
 
+    /**
+     * 计算看板「已完成新签-标准维护」行的本周/本月/本年金额：取自业务表 crm_contract（focus='已完成'，actual_amount，实时），
+     * 按当前登录人数据权限过滤；签署时间从当前快照 xinqian_standard 按「合同编号」匹配补齐。
+     * 匹配不到日期的合同按本年计（与快照无日期记录同口径）。
+     * @return [本周, 本月, 本年]
+     */
     private String getCategory(String sheetType, Map<String, String> json)
     {
         switch (sheetType)
@@ -376,19 +390,52 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         return p;
     }
 
+    private <T> T safeDashboardValue(String label, T fallback, Supplier<T> supplier)
+    {
+        try
+        {
+            T value = supplier.get();
+            return value == null ? fallback : value;
+        }
+        catch (Exception e)
+        {
+            log.warn("{}失败，首页看板已降级为空数据", label, e);
+            return fallback;
+        }
+    }
+
+    private List<Map<String, Object>> safeDashboardRows(String label, Supplier<List<Map<String, Object>>> supplier)
+    {
+        return safeDashboardValue(label, new ArrayList<>(), supplier);
+    }
+
+    private Map<String, Object> safeDashboardMap(String label, Supplier<Map<String, Object>> supplier)
+    {
+        return safeDashboardValue(label, new LinkedHashMap<>(), supplier);
+    }
+
+    private Map<String, BigDecimal> safeMonthlyActuals(String label, int year, String[] sheetTypes)
+    {
+        return safeDashboardValue(label, new LinkedHashMap<>(), () -> computeMonthlyActuals(year, sheetTypes));
+    }
+
     @Override
     public Map<String, Object> getContractStats(int year)
     {
         Map<String, Object> result = new LinkedHashMap<>();
-        List<Map<String, Object>> monthly = dashboardMapper.selectContractMonthlyStats(scopeWithYear(year));
-        Map<String, BigDecimal> actuals = computeMonthlyActuals(year,
+        List<Map<String, Object>> monthly = safeDashboardRows("新签月度应完成统计",
+            () -> dashboardMapper.selectContractMonthlyStats(scopeWithYear(year)));
+        Map<String, BigDecimal> actuals = safeMonthlyActuals("新签已完成月度统计", year,
             new String[]{"xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce"});
         result.put("monthlyStats", mergeMonthlyActuals(monthly, actuals));
-        result.put("forecast", dashboardMapper.selectContractForecast(buildScopeParams()));
-        result.put("forecastProgress", dashboardMapper.selectContractForecastProgress(buildScopeParams()));
+        result.put("forecast", safeDashboardRows("新签预测统计",
+            () -> dashboardMapper.selectContractForecast(buildScopeParams())));
+        result.put("forecastProgress", safeDashboardRows("新签预测维度统计",
+            () -> dashboardMapper.selectContractForecastProgress(buildScopeParams())));
         // ③已完成与预测分析：在已完成范围内按合同字段「签署金额变更方向」(增加/减少/相等) 分组，
         //   与合同列表 amount_change_direction 筛选同源，可点击下钻对账。completedActualAmount=已完成实际金额合计。
-        List<Map<String, Object>> growthRows = dashboardMapper.selectContractGrowthByDirection(buildScopeParams());
+        List<Map<String, Object>> growthRows = safeDashboardRows("新签已完成与预测分析",
+            () -> dashboardMapper.selectContractGrowthByDirection(buildScopeParams()));
         result.put("growthStats", growthRows);
         BigDecimal completedActual = BigDecimal.ZERO;
         for (Map<String, Object> g : growthRows)
@@ -396,10 +443,14 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
             completedActual = completedActual.add(toBig(g.get("actualAmount")));
         }
         result.put("completedActualAmount", completedActual);
-        result.put("yearSummary", dashboardMapper.selectContractYearSummary(scopeWithYear(year)));
-        result.put("anomalyByCategory", dashboardMapper.selectContractAnomalyByCategory(buildScopeParams()));
-        result.put("anomalyDetails", dashboardMapper.selectContractAnomalyDetails(buildScopeParams()));
-        result.put("anomalyTrend", dashboardMapper.selectContractAnomalyTrend(scopeWithMonths(12)));
+        result.put("yearSummary", safeDashboardMap("新签年度汇总",
+            () -> dashboardMapper.selectContractYearSummary(scopeWithYear(year))));
+        result.put("anomalyByCategory", safeDashboardRows("新签异常分类",
+            () -> dashboardMapper.selectContractAnomalyByCategory(buildScopeParams())));
+        result.put("anomalyDetails", safeDashboardRows("新签异常明细",
+            () -> dashboardMapper.selectContractAnomalyDetails(buildScopeParams())));
+        result.put("anomalyTrend", safeDashboardRows("新签异常趋势",
+            () -> dashboardMapper.selectContractAnomalyTrend(scopeWithMonths(12))));
         return result;
     }
 
@@ -407,15 +458,22 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     public Map<String, Object> getInvoiceStats(int year)
     {
         Map<String, Object> result = new LinkedHashMap<>();
-        List<Map<String, Object>> monthly = dashboardMapper.selectInvoiceMonthlyStats(scopeWithYear(year));
-        Map<String, BigDecimal> actuals = computeMonthlyActuals(year, new String[]{"kaipiao"});
+        List<Map<String, Object>> monthly = safeDashboardRows("开票月度应开票统计",
+            () -> dashboardMapper.selectInvoiceMonthlyStats(scopeWithYear(year)));
+        Map<String, BigDecimal> actuals = safeMonthlyActuals("开票已完成月度统计", year, new String[]{"kaipiao"});
         result.put("monthlyStats", mergeMonthlyActuals(monthly, actuals));
-        result.put("forecast", dashboardMapper.selectInvoiceForecast(buildScopeParams()));
-        result.put("pendingChanges", dashboardMapper.selectInvoicePendingChangeDetails(buildScopeParams()));
-        result.put("yearSummary", dashboardMapper.selectInvoiceYearSummary(scopeWithYear(year)));
-        result.put("anomalyStats", dashboardMapper.selectInvoiceAnomalyStats6Weeks(buildScopeParams()));
-        result.put("anomalyDetails", dashboardMapper.selectInvoiceAnomalyDetails(buildScopeParams()));
-        result.put("anomalyTrend", dashboardMapper.selectInvoiceAnomalyTrend(scopeWithMonths(12)));
+        result.put("forecast", safeDashboardRows("开票预测统计",
+            () -> dashboardMapper.selectInvoiceForecast(buildScopeParams())));
+        result.put("pendingChanges", safeDashboardRows("开票变更待审批统计",
+            () -> dashboardMapper.selectInvoicePendingChangeDetails(buildScopeParams())));
+        result.put("yearSummary", safeDashboardMap("开票年度汇总",
+            () -> dashboardMapper.selectInvoiceYearSummary(scopeWithYear(year))));
+        result.put("anomalyStats", safeDashboardRows("开票异常统计",
+            () -> dashboardMapper.selectInvoiceAnomalyStats6Weeks(buildScopeParams())));
+        result.put("anomalyDetails", safeDashboardRows("开票异常明细",
+            () -> dashboardMapper.selectInvoiceAnomalyDetails(buildScopeParams())));
+        result.put("anomalyTrend", safeDashboardRows("开票异常趋势",
+            () -> dashboardMapper.selectInvoiceAnomalyTrend(scopeWithMonths(12))));
         return result;
     }
 
@@ -423,15 +481,22 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     public Map<String, Object> getPaymentStats(int year)
     {
         Map<String, Object> result = new LinkedHashMap<>();
-        List<Map<String, Object>> monthly = dashboardMapper.selectPaymentMonthlyStats(scopeWithYear(year));
-        Map<String, BigDecimal> actuals = computeMonthlyActuals(year, new String[]{"huikuan"});
+        List<Map<String, Object>> monthly = safeDashboardRows("回款月度应回款统计",
+            () -> dashboardMapper.selectPaymentMonthlyStats(scopeWithYear(year)));
+        Map<String, BigDecimal> actuals = safeMonthlyActuals("回款已完成月度统计", year, new String[]{"huikuan"});
         result.put("monthlyStats", mergeMonthlyActuals(monthly, actuals));
-        result.put("forecast", dashboardMapper.selectPaymentForecast(buildScopeParams()));
-        result.put("pendingChanges", dashboardMapper.selectPaymentPendingChangeDetails(buildScopeParams()));
-        result.put("yearSummary", dashboardMapper.selectPaymentYearSummary(scopeWithYear(year)));
-        result.put("anomalyStats", dashboardMapper.selectPaymentAnomalyStats6Weeks(buildScopeParams()));
-        result.put("anomalyDetails", dashboardMapper.selectPaymentAnomalyDetails(buildScopeParams()));
-        result.put("anomalyTrend", dashboardMapper.selectPaymentAnomalyTrend(scopeWithMonths(12)));
+        result.put("forecast", safeDashboardRows("回款预测统计",
+            () -> dashboardMapper.selectPaymentForecast(buildScopeParams())));
+        result.put("pendingChanges", safeDashboardRows("回款变更待审批统计",
+            () -> dashboardMapper.selectPaymentPendingChangeDetails(buildScopeParams())));
+        result.put("yearSummary", safeDashboardMap("回款年度汇总",
+            () -> dashboardMapper.selectPaymentYearSummary(scopeWithYear(year))));
+        result.put("anomalyStats", safeDashboardRows("回款异常统计",
+            () -> dashboardMapper.selectPaymentAnomalyStats6Weeks(buildScopeParams())));
+        result.put("anomalyDetails", safeDashboardRows("回款异常明细",
+            () -> dashboardMapper.selectPaymentAnomalyDetails(buildScopeParams())));
+        result.put("anomalyTrend", safeDashboardRows("回款异常趋势",
+            () -> dashboardMapper.selectPaymentAnomalyTrend(scopeWithMonths(12))));
         return result;
     }
 
@@ -565,10 +630,14 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     public Map<String, Object> getIssueStats()
     {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("anomalyStats", dashboardMapper.selectIssueAnomalyStats(buildScopeParams()));
-        result.put("anomalyDetails", dashboardMapper.selectIssueAnomalyDetails(buildScopeParams()));
-        result.put("statusSummary", dashboardMapper.selectIssueStatusSummary(buildScopeParams()));
-        result.put("byManager", dashboardMapper.selectIssueByManager(buildScopeParams()));
+        result.put("anomalyStats", safeDashboardRows("售后问题异常统计",
+            () -> dashboardMapper.selectIssueAnomalyStats(buildScopeParams())));
+        result.put("anomalyDetails", safeDashboardRows("售后问题异常明细",
+            () -> dashboardMapper.selectIssueAnomalyDetails(buildScopeParams())));
+        result.put("statusSummary", safeDashboardRows("售后问题状态汇总",
+            () -> dashboardMapper.selectIssueStatusSummary(buildScopeParams())));
+        result.put("byManager", safeDashboardRows("售后问题按人统计",
+            () -> dashboardMapper.selectIssueByManager(buildScopeParams())));
         return result;
     }
 
@@ -576,15 +645,24 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     public Map<String, Object> getPatchStats(int year)
     {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("monthlyStats", dashboardMapper.selectPatchMonthlyStats(scopeWithYear(year)));
-        result.put("overallStats", dashboardMapper.selectPatchOverallStats(buildScopeParams()));
-        result.put("moduleStats", dashboardMapper.selectPatchModuleStats(buildScopeParams()));
-        result.put("taskModuleStats", dashboardMapper.selectPatchTaskModuleStats(scopeWithYear(year)));
-        result.put("details", dashboardMapper.selectPatchDetails(buildScopeParams()));
-        result.put("byManager", dashboardMapper.selectPatchByManager(buildScopeParams()));
-        result.put("anomalyStats", dashboardMapper.selectPatchAnomalyStats(buildScopeParams()));
-        result.put("anomalyDetails", dashboardMapper.selectPatchAnomalyDetails(buildScopeParams()));
-        result.put("anomalyTrend", dashboardMapper.selectPatchAnomalyTrend(scopeWithMonths(12)));
+        result.put("monthlyStats", safeDashboardRows("补丁月度统计",
+            () -> dashboardMapper.selectPatchMonthlyStats(scopeWithYear(year))));
+        result.put("overallStats", safeDashboardMap("补丁总体统计",
+            () -> dashboardMapper.selectPatchOverallStats(buildScopeParams())));
+        result.put("moduleStats", safeDashboardRows("补丁模块统计",
+            () -> dashboardMapper.selectPatchModuleStats(buildScopeParams())));
+        result.put("taskModuleStats", safeDashboardRows("补丁任务明细统计",
+            () -> dashboardMapper.selectPatchTaskModuleStats(scopeWithYear(year))));
+        result.put("details", safeDashboardRows("补丁明细",
+            () -> dashboardMapper.selectPatchDetails(buildScopeParams())));
+        result.put("byManager", safeDashboardRows("补丁按人统计",
+            () -> dashboardMapper.selectPatchByManager(buildScopeParams())));
+        result.put("anomalyStats", safeDashboardRows("补丁异常统计",
+            () -> dashboardMapper.selectPatchAnomalyStats(buildScopeParams())));
+        result.put("anomalyDetails", safeDashboardRows("补丁异常明细",
+            () -> dashboardMapper.selectPatchAnomalyDetails(buildScopeParams())));
+        result.put("anomalyTrend", safeDashboardRows("补丁异常趋势",
+            () -> dashboardMapper.selectPatchAnomalyTrend(scopeWithMonths(12))));
         return result;
     }
 
@@ -592,9 +670,12 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     public Map<String, Object> getServiceStats(int year)
     {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("progressByManager", dashboardMapper.selectServiceProgressByManager(scopeWithYear(year)));
-        result.put("anomalyStats", dashboardMapper.selectServiceAnomalyStats(buildScopeParams()));
-        result.put("anomalyTrend", dashboardMapper.selectServiceAnomalyTrend(scopeWithMonths(12)));
+        result.put("progressByManager", safeDashboardRows("客户服务人员进度",
+            () -> dashboardMapper.selectServiceProgressByManager(scopeWithYear(year))));
+        result.put("anomalyStats", safeDashboardRows("客户服务异常统计",
+            () -> dashboardMapper.selectServiceAnomalyStats(buildScopeParams())));
+        result.put("anomalyTrend", safeDashboardRows("客户服务异常趋势",
+            () -> dashboardMapper.selectServiceAnomalyTrend(scopeWithMonths(12))));
         return result;
     }
 
@@ -602,10 +683,14 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     public Map<String, Object> getHandoverStats(int year)
     {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("statusStats", dashboardMapper.selectHandoverStatusStats(buildScopeParams()));
-        result.put("monthlyStats", dashboardMapper.selectHandoverMonthlyStats(scopeWithYear(year)));
-        result.put("anomalyStats", dashboardMapper.selectHandoverAnomalyStats(buildScopeParams()));
-        result.put("anomalyByManager", dashboardMapper.selectHandoverAnomalyByManager(buildScopeParams()));
+        result.put("statusStats", safeDashboardRows("结项转售后状态统计",
+            () -> dashboardMapper.selectHandoverStatusStats(buildScopeParams())));
+        result.put("monthlyStats", safeDashboardRows("结项转售后月度统计",
+            () -> dashboardMapper.selectHandoverMonthlyStats(scopeWithYear(year))));
+        result.put("anomalyStats", safeDashboardRows("结项转售后异常统计",
+            () -> dashboardMapper.selectHandoverAnomalyStats(buildScopeParams())));
+        result.put("anomalyByManager", safeDashboardRows("结项转售后按人异常明细",
+            () -> dashboardMapper.selectHandoverAnomalyByManager(buildScopeParams())));
         return result;
     }
 
@@ -613,7 +698,8 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     public Map<String, Object> getMojiadiStats()
     {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("managerStats", dashboardMapper.selectMojiadiManagerStats(buildScopeParams()));
+        result.put("managerStats", safeDashboardRows("摸家底按人统计",
+            () -> dashboardMapper.selectMojiadiManagerStats(buildScopeParams())));
         return result;
     }
 
@@ -623,11 +709,11 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         Map<String, Object> p = scopeWithMonths(months);
         switch (module)
         {
-            case "contract": return dashboardMapper.selectContractAnomalyTrend(p);
-            case "invoice": return dashboardMapper.selectInvoiceAnomalyTrend(p);
-            case "payment": return dashboardMapper.selectPaymentAnomalyTrend(p);
-            case "patch": return dashboardMapper.selectPatchAnomalyTrend(p);
-            case "service": return dashboardMapper.selectServiceAnomalyTrend(p);
+            case "contract": return safeDashboardRows("新签异常趋势", () -> dashboardMapper.selectContractAnomalyTrend(p));
+            case "invoice": return safeDashboardRows("开票异常趋势", () -> dashboardMapper.selectInvoiceAnomalyTrend(p));
+            case "payment": return safeDashboardRows("回款异常趋势", () -> dashboardMapper.selectPaymentAnomalyTrend(p));
+            case "patch": return safeDashboardRows("补丁异常趋势", () -> dashboardMapper.selectPatchAnomalyTrend(p));
+            case "service": return safeDashboardRows("客户服务异常趋势", () -> dashboardMapper.selectServiceAnomalyTrend(p));
             default: return Collections.emptyList();
         }
     }
@@ -640,13 +726,13 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         List<Map<String, Object>> rows;
         switch (module)
         {
-            case "contract": rows = dashboardMapper.selectContractAnomalyDetailStats(p); break;
-            case "invoice":  rows = dashboardMapper.selectInvoiceAnomalyDetailStats(p); break;
-            case "payment":  rows = dashboardMapper.selectPaymentAnomalyDetailStats(p); break;
-            case "patch":    rows = dashboardMapper.selectPatchAnomalyDetailStats(p); break;
-            case "issue":    rows = dashboardMapper.selectIssueSituationStats(p); break;
-            case "service":  rows = dashboardMapper.selectServiceAnomalyStats(p); break;
-            case "handover": rows = dashboardMapper.selectHandoverAnomalyStats(p); break;
+            case "contract": rows = safeDashboardRows("新签异常统计卡片", () -> dashboardMapper.selectContractAnomalyDetailStats(p)); break;
+            case "invoice":  rows = safeDashboardRows("开票异常统计卡片", () -> dashboardMapper.selectInvoiceAnomalyDetailStats(p)); break;
+            case "payment":  rows = safeDashboardRows("回款异常统计卡片", () -> dashboardMapper.selectPaymentAnomalyDetailStats(p)); break;
+            case "patch":    rows = safeDashboardRows("补丁异常统计卡片", () -> dashboardMapper.selectPatchAnomalyDetailStats(p)); break;
+            case "issue":    rows = safeDashboardRows("售后问题异常统计卡片", () -> dashboardMapper.selectIssueSituationStats(p)); break;
+            case "service":  rows = safeDashboardRows("客户服务异常统计卡片", () -> dashboardMapper.selectServiceAnomalyStats(p)); break;
+            case "handover": rows = safeDashboardRows("结项转售后异常统计卡片", () -> dashboardMapper.selectHandoverAnomalyStats(p)); break;
             default:         rows = Collections.emptyList();
         }
         result.put("rows", rows);
@@ -683,13 +769,12 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     private LocalDate parseDate(String val)
     {
         if (val == null || val.trim().isEmpty()) return null;
+        // 归一化：斜杠转横杠、去掉时间部分，与已完成分析口径一致，兼容 2025/03/05、2025-03-05 10:30:00 等格式
+        String v = val.trim().replace("/", "-");
+        if (v.contains(" ")) v = v.substring(0, v.indexOf(' '));
         try
         {
-            if (val.contains(" "))
-            {
-                return LocalDate.parse(val.trim(), DTF);
-            }
-            return LocalDate.parse(val.trim(), DF);
+            return LocalDate.parse(v, DF);
         }
         catch (Exception e)
         {
@@ -704,6 +789,15 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
             && date.get(wf.weekOfYear()) == now.get(wf.weekOfYear());
     }
 
+    /** 双周（最近两周）：本周一向前推一周（上周一）至本周日，自然周口径（周一为周首） */
+    private boolean isInBiWeek(LocalDate date, LocalDate now)
+    {
+        LocalDate monday = now.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate start = monday.minusWeeks(1);
+        LocalDate end = monday.plusDays(6);
+        return !date.isBefore(start) && !date.isAfter(end);
+    }
+
     private boolean isThisMonth(LocalDate date, LocalDate now)
     {
         return date.getYear() == now.getYear() && date.getMonthValue() == now.getMonthValue();
@@ -712,6 +806,19 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     private boolean isThisYear(LocalDate date, LocalDate now)
     {
         return date.getYear() == now.getYear();
+    }
+
+    /**
+     * 去年同期：date 落在去年年初 ~ 去年的「上周五同月日」之间（含当天）。
+     * 上周五 = 本周一往前推 3 天（相对今天 now）；如今天 2026-06-29(周一) → 截止 2025-06-26。
+     */
+    private boolean isLastYearSamePeriod(LocalDate date, LocalDate now)
+    {
+        LocalDate monday = now.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate lastFriday = monday.minusDays(3);
+        int y = now.getYear() - 1;
+        LocalDate end = LocalDate.of(y, lastFriday.getMonthValue(), lastFriday.getDayOfMonth());
+        return date.getYear() == y && !date.isAfter(end);
     }
 
     private int getYear(Date date)

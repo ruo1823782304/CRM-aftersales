@@ -37,3 +37,6 @@ export const importPaymentChanges = (formData: FormData) =>
 
 export const downloadPaymentChangeTemplate = () =>
   request.get('/crm/paymentChange/importTemplate', { responseType: 'blob' });
+
+export const deletePaymentChanges = (ids: number[]) =>
+  request.delete(`/crm/paymentChange/${ids.join(',')}`);

@@ -124,7 +124,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                COUNT(*) AS productCount,
                COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
         FROM crm_contract
-        WHERE (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+        WHERE focus = '已完成'
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
         UNION ALL
         SELECT '待完成' AS status,
@@ -132,7 +132,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                COUNT(*) AS productCount,
                COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
         FROM crm_contract
-        WHERE NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+        WHERE focus != '已完成'
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
         UNION ALL
         SELECT '超期待完成' AS status,
@@ -140,7 +140,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                COUNT(*) AS productCount,
                COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
         FROM crm_contract
-        WHERE NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+        WHERE focus != '已完成'
           AND focus = '已超期'
           AND COALESCE(can_sign, '是') != '否'
           AND COALESCE(current_status, '') NOT LIKE '%不再续费%'
@@ -152,7 +152,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                COUNT(*) AS productCount,
                COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
         FROM crm_contract
-        WHERE NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+        WHERE focus != '已完成'
           AND (focus IS NULL OR focus != '已超期')
           AND COALESCE(can_sign, '是') != '否'
           AND COALESCE(current_status, '') NOT LIKE '%不再续费%'
@@ -164,7 +164,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                COUNT(*) AS productCount,
                COALESCE(SUM(estimated_amount), 0) AS estimatedAmount
         FROM crm_contract
-        WHERE NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+        WHERE focus != '已完成'
           AND (
             COALESCE(can_sign, '是') = '否'
             OR COALESCE(current_status, '') LIKE '%不再续费%'
@@ -184,7 +184,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                COALESCE(SUM(actual_amount), 0) AS actualAmount,
                COALESCE(SUM(COALESCE(actual_amount, 0) - COALESCE(estimated_amount, 0)), 0) AS diffAmount
         FROM crm_contract
-        WHERE (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+        WHERE focus = '已完成'
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
         GROUP BY CASE WHEN amount_change_direction IS NULL OR amount_change_direction = '' THEN '未填写'
                       ELSE amount_change_direction END
@@ -261,15 +261,31 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!-- ===== 开票统计 ===== -->
 
-    <!-- 预测开票：按 是否需要变更(need_change) × 关注标识(focus) 分组，仅近期 4 档；开票金额求和 + 开票笔次计数 -->
+    <!-- 预测开票：按关注标识(focus)分组；旧数据 focus 为空时按应开票时间实时兜底，仅统计近期 4 档 -->
     <select id="selectInvoiceForecast" parameterType="map" resultType="java.util.HashMap">
-        SELECT focus,
-               COALESCE(SUM(amount), 0) AS amount,
+        SELECT t.focus,
+               COALESCE(SUM(t.amount), 0) AS amount,
                COUNT(*) AS roundCount
-        FROM crm_invoice
-        WHERE focus IN ('2周', '4周', '6周', '已超期')
-          <include refid="scopeResponsible"><property name="alias" value=""/></include>
-        GROUP BY focus
+        FROM (
+            SELECT amount,
+                   CASE
+                       WHEN focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN focus
+                       WHEN (focus IS NULL OR focus = '') AND invoice_due_date IS NOT NULL THEN
+                           CASE
+                               WHEN DATEDIFF(invoice_due_date, CURDATE()) &lt; 0 THEN '已超期'
+                               WHEN DATEDIFF(invoice_due_date, CURDATE()) &lt; 14 THEN '2周'
+                               WHEN DATEDIFF(invoice_due_date, CURDATE()) &lt; 28 THEN '4周'
+                               WHEN DATEDIFF(invoice_due_date, CURDATE()) &lt; 42 THEN '6周'
+                               ELSE '未激活'
+                           END
+                       ELSE focus
+                   END AS focus
+            FROM crm_invoice i
+            WHERE 1 = 1
+              <include refid="scopeResponsible"><property name="alias" value="i."/></include>
+        ) t
+        WHERE t.focus IN ('2周', '4周', '6周', '已超期')
+        GROUP BY t.focus
     </select>
 
     <select id="selectInvoicePendingChangeDetails" parameterType="map" resultType="java.util.HashMap">
@@ -340,15 +356,31 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!-- ===== 回款统计 ===== -->
 
-    <!-- 预测回款：按 是否需要变更(need_change) × 关注标识(focus) 分组，仅近期 4 档；回款金额求和 + 回款笔次计数 -->
+    <!-- 预测回款：按关注标识(focus)分组；旧数据 focus 为空时按应回款时间实时兜底，仅统计近期 4 档 -->
     <select id="selectPaymentForecast" parameterType="map" resultType="java.util.HashMap">
-        SELECT focus,
-               COALESCE(SUM(amount), 0) AS amount,
+        SELECT t.focus,
+               COALESCE(SUM(t.amount), 0) AS amount,
                COUNT(*) AS roundCount
-        FROM crm_payment
-        WHERE focus IN ('2周', '4周', '6周', '已超期')
-          <include refid="scopeResponsible"><property name="alias" value=""/></include>
-        GROUP BY focus
+        FROM (
+            SELECT amount,
+                   CASE
+                       WHEN focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN focus
+                       WHEN (focus IS NULL OR focus = '') AND payment_due_date IS NOT NULL THEN
+                           CASE
+                               WHEN DATEDIFF(payment_due_date, CURDATE()) &lt; 0 THEN '已超期'
+                               WHEN DATEDIFF(payment_due_date, CURDATE()) &lt; 14 THEN '2周'
+                               WHEN DATEDIFF(payment_due_date, CURDATE()) &lt; 28 THEN '4周'
+                               WHEN DATEDIFF(payment_due_date, CURDATE()) &lt; 42 THEN '6周'
+                               ELSE '未激活'
+                           END
+                       ELSE focus
+                   END AS focus
+            FROM crm_payment p
+            WHERE 1 = 1
+              <include refid="scopeResponsible"><property name="alias" value="p."/></include>
+        ) t
+        WHERE t.focus IN ('2周', '4周', '6周', '已超期')
+        GROUP BY t.focus
     </select>
 
     <select id="selectPaymentPendingChangeDetails" parameterType="map" resultType="java.util.HashMap">

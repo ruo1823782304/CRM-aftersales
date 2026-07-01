@@ -36,7 +36,7 @@ public class CrmProjectHandoverController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmProjectHandover query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmProjectHandover> list = handoverService.selectList(query);
         return getDataTable(list);
@@ -56,6 +56,15 @@ public class CrmProjectHandoverController extends BaseController
     {
         String err = validateLegacy(handover);
         if (err != null) { return AjaxResult.error(err); }
+        // 写入范围校验：员工仅本人，管理层同部互写、不含员工
+        java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null) {
+            Long respUserId = handover.getResponsibleUserId();
+            if (respUserId == null) respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(handover.getServiceManager());
+            if (respUserId != null && !CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) {
+                return AjaxResult.error("无权新增该责任人的数据");
+            }
+        }
         return toAjax(handoverService.insert(handover));
     }
 
@@ -66,7 +75,26 @@ public class CrmProjectHandoverController extends BaseController
     {
         String err = validateLegacy(handover);
         if (err != null) { return AjaxResult.error(err); }
+        // 历史完成数据除 admin 外不可修改 + 写入范围校验（员工仅本人，管理层互相可写、不含员工）
+        if (handover.getId() != null && !isAdmin()) {
+            CrmProjectHandover old = handoverService.selectById(handover.getId());
+            if (old != null && "历史完成".equals(old.getAdjustType())) {
+                return AjaxResult.error("历史完成数据不可修改");
+            }
+            java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+            if (writableUserIds != null && old != null
+                    && !CrmDataScopeUtils.isOperable(writableUserIds, old.getResponsibleUserId())) {
+                return AjaxResult.error("无权修改该数据");
+            }
+        }
         return toAjax(handoverService.update(handover));
+    }
+
+    /** 当前登录用户是否为管理员（admin/sysadmin） */
+    private boolean isAdmin()
+    {
+        String level = CrmRoleLevelUtils.getCurrentRoleLevel();
+        return CrmRoleLevelUtils.LEVEL_ADMIN.equals(level) || CrmRoleLevelUtils.LEVEL_SYSADMIN.equals(level);
     }
 
     /**
@@ -99,12 +127,15 @@ public class CrmProjectHandoverController extends BaseController
     {
         if (!CrmRoleLevelUtils.canDelete()) { return AjaxResult.error("无操作权限"); }
         // 数据权限：非超管只能删除自身可操作范围内（本人/本部门及以下）的记录
+        boolean admin = isAdmin();
         Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
-        if (operableUserIds != null) {
-            for (CrmProjectHandover t : handoverService.selectByIds(ids)) {
-                if (!CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
-                    return AjaxResult.error("无权删除他人数据");
-                }
+        for (CrmProjectHandover t : handoverService.selectByIds(ids)) {
+            if (operableUserIds != null && !CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
+                return AjaxResult.error("无权删除他人数据");
+            }
+            // 历史完成数据除 admin 外不可删除
+            if (!admin && "历史完成".equals(t.getAdjustType())) {
+                return AjaxResult.error("历史完成数据不可删除");
             }
         }
         return toAjax(handoverService.deleteByIds(ids));
@@ -116,7 +147,7 @@ public class CrmProjectHandoverController extends BaseController
     public void export(HttpServletResponse response, CrmProjectHandover query,
                        @RequestParam(required = false) String ids)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmProjectHandover> list;
         if (ids != null && !ids.isEmpty()) {
             Long[] idArr = Arrays.stream(ids.split(","))
@@ -139,7 +170,7 @@ public class CrmProjectHandoverController extends BaseController
 
     private static final String[] HEADERS = {
         "客服经理", "客户名称", "项目编号", "项目名称", "项目经理",
-        "流程到达时间", "流程处理时间", "流程状态", "是否有遗留问题", "遗留问题处理方案"
+        "流程到达时间", "流程处理时间", "流程状态", "是否有遗留问题", "遗留问题处理方案", "调整类型"
     };
 
     @PreAuthorize("@ss.hasPermi('system:projectHandover:list')")
@@ -158,7 +189,7 @@ public class CrmProjectHandoverController extends BaseController
         headerStyle.setFont(headerFont);
         headerStyle.setAlignment(HorizontalAlignment.CENTER);
 
-        int[] colWidths = { 3000, 6000, 5000, 6000, 3000, 5000, 5000, 3000, 4000, 12000 };
+        int[] colWidths = { 3000, 6000, 5000, 6000, 3000, 5000, 5000, 3000, 4000, 12000, 4000 };
 
         Row headerRow = sheet.createRow(0);
         for (int i = 0; i < HEADERS.length; i++) {
@@ -171,6 +202,7 @@ public class CrmProjectHandoverController extends BaseController
         XSSFDataValidationHelper dvHelper = new XSSFDataValidationHelper(sheet);
         addDropdown(sheet, dvHelper, new String[]{"已办结", "已打回", "待处理"}, 1, 1000, 7, 7);
         addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, 1000, 8, 8);
+        addDropdown(sheet, dvHelper, new String[]{"本周修改", "历史完成"}, 1, 1000, 10, 10);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
@@ -205,9 +237,9 @@ public class CrmProjectHandoverController extends BaseController
             }
         }
 
-        // 数据权限门禁：仅允许导入客服经理在当前用户可操作范围内的行
-        // （staff=仅本人 / leader=本部门及以下 / admin=不限）
-        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        // 数据权限门禁：仅允许导入客服经理在当前用户可写范围内的行
+        // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限）
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         int skipNoPermission = 0;
 
         int successCount = 0;
@@ -225,10 +257,10 @@ public class CrmProjectHandoverController extends BaseController
             try {
                 CrmProjectHandover h = new CrmProjectHandover();
                 h.setServiceManager(getByHeaders(row, hMap, "客服经理"));
-                // 客服经理须在当前用户可操作范围内，否则跳过（不允许导入他人/超范围数据）
-                if (operableUserIds != null) {
+                // 客服经理须在当前用户可写范围内，否则跳过（不允许导入他人/员工数据）
+                if (writableUserIds != null) {
                     Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(h.getServiceManager());
-                    if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                    if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
                 }
                 h.setCustomerName(customerName);
                 h.setProjectNo(projectNo);
@@ -239,6 +271,7 @@ public class CrmProjectHandoverController extends BaseController
                 h.setFlowStatus(getByHeaders(row, hMap, "流程状态"));
                 h.setHasLegacyIssue(getByHeaders(row, hMap, "是否有遗留问题"));
                 h.setLegacyIssueSolution(getByHeaders(row, hMap, "遗留问题处理方案"));
+                h.setAdjustType(getByHeaders(row, hMap, "调整类型"));
 
                 String legacyErr = validateLegacy(h);
                 if (legacyErr != null) { throw new IllegalArgumentException(legacyErr); }
@@ -260,7 +293,7 @@ public class CrmProjectHandoverController extends BaseController
         resultData.put("failDetails", failDetails);
         resultData.put("skipCount", skipNoPermission);
         if (skipNoPermission > 0) {
-            resultData.put("skipSummary", "客服经理非本人/超出可操作范围 " + skipNoPermission + " 条");
+            resultData.put("skipSummary", "客服经理非本人/超出可写范围 " + skipNoPermission + " 条");
         }
         return AjaxResult.success("导入完成", resultData);
     }

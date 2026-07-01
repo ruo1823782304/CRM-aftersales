@@ -17,6 +17,10 @@ public interface CrmCustomerMapper
     public List<CrmCustomer> selectCustomersByManagerAndProductModule(@Param("customerManager") String customerManager,
                                                                       @Param("productModule") String productModule);
 
+    public List<CrmCustomer> selectCustomersByManagerProductAndVersion(@Param("customerManager") String customerManager,
+                                                                       @Param("productModule") String productModule,
+                                                                       @Param("version") String version);
+
     public int insertCrmCustomer(CrmCustomer crmCustomer);
 
     public int batchInsertCrmCustomer(List<CrmCustomer> list);

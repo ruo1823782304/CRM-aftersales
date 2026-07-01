@@ -15,13 +15,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="contact"           column="contact"           />
         <result property="visitEmailFeedbackTime" column="visit_email_feedback_time" />
         <result property="remainingIssues"   column="remaining_issues"  />
+        <result property="focus"             column="focus"             />
         <result property="createTime"        column="create_time"       />
         <result property="updateTime"        column="update_time"       />
     </resultMap>
 
+    <!-- focus 为虚拟列：按完成时间与今天比较计算（本周以周一为起点） -->
+    <sql id="focusCol">
+        case
+            when completion_time is null then '未完成'
+            when yearweek(completion_time, 1) = yearweek(curdate(), 1) then '本周完成'
+            else '历史完成'
+        end as focus
+    </sql>
+
     <sql id="selectDoneVo">
         select id, responsible, responsible_user_id, customer_name, service_type, completion_method,
-               completion_time, contact, visit_email_feedback_time, remaining_issues, create_time, update_time
+               completion_time, contact, visit_email_feedback_time, remaining_issues, create_time, update_time,
+               <include refid="focusCol"/>
         from crm_customer_service_done
     </sql>
 
@@ -31,6 +42,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
             <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
             <if test="serviceType != null and serviceType != ''"> and service_type = #{serviceType}</if>
+            <if test="focus == '本周完成'"> and completion_time is not null and yearweek(completion_time, 1) = yearweek(curdate(), 1)</if>
+            <if test="focus == '历史完成'"> and completion_time is not null and yearweek(completion_time, 1) &lt;&gt; yearweek(curdate(), 1)</if>
+            <if test="focus == '未完成'"> and completion_time is null</if>
             <if test="params.beginCompletionTime != null and params.beginCompletionTime != ''">
                 and completion_time &gt;= #{params.beginCompletionTime}
             </if>

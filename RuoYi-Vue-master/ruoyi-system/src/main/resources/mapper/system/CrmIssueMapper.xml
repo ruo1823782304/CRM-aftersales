@@ -81,6 +81,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where id = #{id}
     </select>
 
+    <select id="selectByIssueNo" parameterType="String" resultMap="CrmIssueResult">
+        <include refid="selectIssueVo"/>
+        where issue_no = #{issueNo}
+        limit 1
+    </select>
+
     <select id="selectIssueByIds" resultMap="CrmIssueResult">
         <include refid="selectIssueVo"/>
         where id in

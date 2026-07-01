@@ -30,7 +30,6 @@ const sourceRouteMap: Record<string, string> = {
   payment_change: '/payment/change',
   issue_anomaly: '/issue/anomaly',
   patch_anomaly: '/patch/anomaly',
-  patch_task: '/patch/task?tab=myTasks',
   customer_service_anomaly: '/care/anomaly',
 };
 

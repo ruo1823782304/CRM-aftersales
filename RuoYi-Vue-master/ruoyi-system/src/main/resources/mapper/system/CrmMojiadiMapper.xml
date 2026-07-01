@@ -49,6 +49,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <include refid="selectMojiadiVo"/>
         <where>
             <if test="focusType != null and focusType != ''"> and focus_type = #{focusType}</if>
+            <!-- V5.4：未显式筛选关注类型时，默认隐藏历史调整数据 -->
+            <if test="focusType == null or focusType == ''"> and (focus_type is null or focus_type != '历史调整')</if>
             <if test="maintainType != null and maintainType != ''"> and maintain_type = #{maintainType}</if>
             <if test="serviceManager != null and serviceManager != ''"> and service_manager like concat('%', #{serviceManager}, '%')</if>
             <if test="beforeCustomerName != null and beforeCustomerName != ''"> and (before_customer_name like concat('%', #{beforeCustomerName}, '%') or after_customer_name like concat('%', #{beforeCustomerName}, '%'))</if>

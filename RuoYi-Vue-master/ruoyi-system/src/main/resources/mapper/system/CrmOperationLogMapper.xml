@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmOperationLogMapper">
+
+    <resultMap type="CrmOperationLogVo" id="CrmOperationLogResult">
+        <id     property="operId"           column="oper_id"           />
+        <result property="user"             column="user_name"         />
+        <result property="operTime"         column="oper_time"         />
+        <result property="operationContent" column="operation_content" />
+    </resultMap>
+
+    <sql id="businessTypeLabel">
+        case l.business_type
+            when 1 then '新增'
+            when 2 then '修改'
+            when 3 then '删除'
+            when 4 then '授权'
+            when 5 then '导出'
+            when 6 then '导入'
+            when 7 then '强退'
+            when 8 then '生成代码'
+            when 9 then '清空数据'
+            else '其它'
+        end
+    </sql>
+
+    <select id="selectOperationLogList" parameterType="CrmOperationLogQuery" resultMap="CrmOperationLogResult">
+        select
+            l.oper_id,
+            coalesce(nullif(u.nick_name, ''), l.oper_name) as user_name,
+            l.oper_time,
+            concat_ws(' - ', nullif(l.title, ''), <include refid="businessTypeLabel"/>) as operation_content
+        from sys_oper_log l
+        left join sys_user u
+            on u.user_name = l.oper_name
+            and u.del_flag = '0'
+        <where>
+            <if test="user != null and user != ''">
+                and (
+                    l.oper_name like concat('%', #{user}, '%')
+                    or u.nick_name like concat('%', #{user}, '%')
+                )
+            </if>
+            <if test="beginTime != null and beginTime != ''">
+                and l.oper_time &gt;= #{beginTime}
+            </if>
+            <if test="endTime != null and endTime != ''">
+                and l.oper_time &lt;= #{endTime}
+            </if>
+            <if test="content != null and content != ''">
+                and (
+                    l.title like concat('%', #{content}, '%')
+                    or <include refid="businessTypeLabel"/> like concat('%', #{content}, '%')
+                    or l.oper_url like concat('%', #{content}, '%')
+                    or l.oper_param like concat('%', #{content}, '%')
+                    or l.method like concat('%', #{content}, '%')
+                )
+            </if>
+        </where>
+        order by l.oper_id desc
+    </select>
+</mapper>

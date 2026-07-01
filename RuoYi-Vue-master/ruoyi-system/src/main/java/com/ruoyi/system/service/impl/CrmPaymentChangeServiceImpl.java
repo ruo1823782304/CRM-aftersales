@@ -105,7 +105,7 @@ public class CrmPaymentChangeServiceImpl implements ICrmPaymentChangeService
         c.setResponsible(pay.getResponsible());
         c.setChangeRound(pay.getPaymentRound());
         c.setChangeAmount(pay.getAmount());
-        c.setChangeCount((maxCnt == null ? 0 : maxCnt) + 1);
+        c.setChangeCount(maxCnt == null ? null : maxCnt + 1);
         c.setFirstPaymentTime(pay.getFirstPaymentTime());
         c.setCurrentTime(pay.getPaymentDueDate());
         c.setChangeReason(last == null ? "" : last.getChangeReason()); // 继承上一条变更原因
@@ -120,6 +120,12 @@ public class CrmPaymentChangeServiceImpl implements ICrmPaymentChangeService
     }
 
     @Override
+    public int deleteChanges(Long[] ids)
+    {
+        return (ids == null || ids.length == 0) ? 0 : changeMapper.deleteByIds(ids);
+    }
+
+    @Override
     public int importChanges(List<CrmPaymentChange> rows)
     {
         if (rows == null || rows.isEmpty()) return 0;
@@ -129,7 +135,6 @@ public class CrmPaymentChangeServiceImpl implements ICrmPaymentChangeService
             if (r.getCustomerName() == null || r.getCustomerName().isEmpty()) continue;
             Long payId = paymentMapper.selectIdByBusinessKey(r.getCustomerName(), r.getContractName(), r.getChangeRound());
             r.setPaymentId(payId); // 匹配不到也允许入库(留空)
-            if (r.getChangeCount() == null) r.setChangeCount(1);
             if (r.getStatus() == null || r.getStatus().isEmpty()) r.setStatus("待提交");
             ok += changeMapper.insertChange(r); // upsert by uk_change
         }

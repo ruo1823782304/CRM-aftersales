@@ -16,8 +16,11 @@ export interface ScopeInfo {
   canViewUserSettings: boolean;
   canViewUserRoleSettings: boolean;
   deptId: number | null;
+  currentUserId: number | null;
   scopeOptions: ScopeOption[];
   defaultScope: string;
+  writableAll: boolean;
+  writableUserIds: number[];
 }
 
 export const getScopeInfo = () =>

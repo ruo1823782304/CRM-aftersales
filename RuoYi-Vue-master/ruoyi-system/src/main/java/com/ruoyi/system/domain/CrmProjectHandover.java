@@ -49,6 +49,10 @@ public class CrmProjectHandover extends BaseEntity
     @Excel(name = "遗留问题处理方案", sort = 10, width = 40)
     private String legacyIssueSolution;
 
+    /** 调整类型：本周修改/历史完成（新增/导入默认本周修改，每周二0点刷历史完成） */
+    @Excel(name = "调整类型", sort = 11)
+    private String adjustType;
+
     // ===================== getters / setters =====================
 
     public Long getId() { return id; }
@@ -86,4 +90,7 @@ public class CrmProjectHandover extends BaseEntity
 
     public String getLegacyIssueSolution() { return legacyIssueSolution; }
     public void setLegacyIssueSolution(String legacyIssueSolution) { this.legacyIssueSolution = legacyIssueSolution; }
+
+    public String getAdjustType() { return adjustType; }
+    public void setAdjustType(String adjustType) { this.adjustType = adjustType; }
 }

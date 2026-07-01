@@ -72,6 +72,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by customer_name
     </select>
 
+    <select id="selectCustomersByManagerProductAndVersion" resultMap="CrmCustomerResult">
+        <include refid="selectCrmCustomerVo"/>
+        where customer_manager = #{customerManager}
+          and product_module like concat('%', #{productModule}, '%')
+          and version = #{version}
+          and (status is null or status = '' or status = '0')
+        order by customer_name
+    </select>
+
     <insert id="insertCrmCustomer" parameterType="CrmCustomer" useGeneratedKeys="true" keyProperty="id">
         insert into crm_customer
         <trim prefix="(" suffix=")" suffixOverrides=",">

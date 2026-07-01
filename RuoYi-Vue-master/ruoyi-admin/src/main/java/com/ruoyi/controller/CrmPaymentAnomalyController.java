@@ -30,7 +30,7 @@ public class CrmPaymentAnomalyController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmPaymentAnomaly query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmPaymentAnomaly> list = anomalyService.selectAnomalyList(query);
         return getDataTable(list);
@@ -83,7 +83,7 @@ public class CrmPaymentAnomalyController extends BaseController
     @GetMapping("/export")
     public void export(HttpServletResponse response, CrmPaymentAnomaly query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmPaymentAnomaly> list = anomalyService.selectAnomalyList(query);
         ExcelUtil<CrmPaymentAnomaly> util = new ExcelUtil<>(CrmPaymentAnomaly.class);
         util.exportExcel(response, list, "回款异常数据");

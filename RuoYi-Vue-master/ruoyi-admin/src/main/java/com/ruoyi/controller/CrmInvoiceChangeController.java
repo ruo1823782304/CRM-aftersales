@@ -14,6 +14,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import com.ruoyi.common.annotation.Log;
+import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
@@ -21,6 +23,7 @@ import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.system.domain.CrmInvoiceChange;
 import com.ruoyi.system.service.ICrmInvoiceChangeService;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 @RestController
 @RequestMapping("/crm/invoiceChange")
@@ -40,7 +43,7 @@ public class CrmInvoiceChangeController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmInvoiceChange query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmInvoiceChange> list = changeService.selectChangeList(query);
         return getDataTable(list);
@@ -71,7 +74,7 @@ public class CrmInvoiceChangeController extends BaseController
     @GetMapping("/export")
     public void export(HttpServletResponse response, CrmInvoiceChange query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmInvoiceChange> list = changeService.selectChangeList(query);
         ExcelUtil<CrmInvoiceChange> util = new ExcelUtil<>(CrmInvoiceChange.class);
         util.exportExcel(response, list, "开票变更数据");
@@ -83,6 +86,14 @@ public class CrmInvoiceChangeController extends BaseController
     {
         changeService.generateChanges();
         return success("开票变更记录生成完成");
+    }
+
+    /** 删除开票变更记录（仅 admin/sysadmin 可删除，可删任意状态） */
+    @DeleteMapping("/{ids}")
+    public AjaxResult remove(@PathVariable Long[] ids)
+    {
+        if (!CrmRoleLevelUtils.canSystemSettings()) { return AjaxResult.error("无操作权限"); }
+        return toAjax(changeService.deleteChanges(ids));
     }
 
     /** 下载导入模板（历史变更铺底用） */
@@ -118,6 +129,7 @@ public class CrmInvoiceChangeController extends BaseController
 
     /** 导入历史变更（铺底）：校验表头 → 解析 → upsert(uk_change) */
     @PreAuthorize("@ss.hasPermi('system:invoiceChange:import')")
+    @Log(title = "开票变更", businessType = BusinessType.IMPORT)
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file) throws Exception
     {

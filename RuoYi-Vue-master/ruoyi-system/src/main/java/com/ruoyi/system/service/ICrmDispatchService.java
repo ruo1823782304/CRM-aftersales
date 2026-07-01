@@ -26,6 +26,9 @@ public interface ICrmDispatchService
     /** 下发计划聚合（按来源+节点分批） */
     List<Map<String, Object>> selectPlan(Integer year, String source, String status);
 
+    /** 年份选项：服务端当前年度 + 任务库已有年度列表（供前端年份下拉，避免前端按浏览器时钟取年） */
+    Map<String, Object> taskYearOptions();
+
     /** 一键下发：到达下发时间的待下发任务 -> 待处理。返回下发条数。 */
     int dispatchNow();
 

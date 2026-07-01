@@ -10,6 +10,10 @@ export type WeeklyAnalysisParams = {
   status?: string;
   focus?: string;
   needChange?: string;
+  anomalyCategory?: string;
+  anomalyDetail?: string;
+  anomalySituation?: string;
+  serviceType?: string;
 };
 
 /** 获取老板周会视角聚合数据 */

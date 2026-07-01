@@ -15,17 +15,35 @@ const STATUS_ROWS: { label: string; flowStatus?: string }[] = [
   { label: '已打回', flowStatus: '已打回' },
 ];
 
+const DEFAULT_HANDOVER_STATS = {
+  statusStats: [],
+  monthlyStats: [],
+  anomalyStats: [],
+  anomalyByManager: [],
+};
+
 const HandoverPanel: React.FC = () => {
   const navigate = useNavigate();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     getHandoverStats()
-      .then((res: any) => setData(res.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .then((res: any) => {
+        if (!cancelled) setData(res.data || DEFAULT_HANDOVER_STATS);
+      })
+      .catch(() => {
+        if (!cancelled) setData(DEFAULT_HANDOVER_STATS);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (loading) return <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>;

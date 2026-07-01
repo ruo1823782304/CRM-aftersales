@@ -75,24 +75,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <!-- 看板「预测维度」下钻条件：与 selectContractForecastProgress 各状态口径一致 -->
             <if test="forecastStatus != null and forecastStatus != ''">
                 <choose>
-                    <when test='forecastStatus == "已完成"'> and (COALESCE(is_signed, '否') = '是' OR focus = '已完成')</when>
-                    <when test='forecastStatus == "待完成"'> and NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')</when>
+                    <when test='forecastStatus == "已完成"'> and focus = '已完成'</when>
+                    <when test='forecastStatus == "待完成"'> and focus != '已完成'</when>
                     <when test='forecastStatus == "超期待完成"'>
-                        and NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+                        and focus != '已完成'
                         and focus = '已超期'
                         and COALESCE(can_sign, '是') != '否'
                         and COALESCE(current_status, '') NOT LIKE '%不再续费%'
                         and COALESCE(current_status, '') NOT LIKE '%不续费%'
                     </when>
                     <when test='forecastStatus == "正常待完成"'>
-                        and NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+                        and focus != '已完成'
                         and (focus IS NULL OR focus != '已超期')
                         and COALESCE(can_sign, '是') != '否'
                         and COALESCE(current_status, '') NOT LIKE '%不再续费%'
                         and COALESCE(current_status, '') NOT LIKE '%不续费%'
                     </when>
                     <when test='forecastStatus == "不能完成"'>
-                        and NOT (COALESCE(is_signed, '否') = '是' OR focus = '已完成')
+                        and focus != '已完成'
                         and (
                             COALESCE(can_sign, '是') = '否'
                             OR COALESCE(current_status, '') LIKE '%不再续费%'
@@ -260,10 +260,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             focus = '已超期'
             or (
                 (special_anomaly_confirm is null or special_anomaly_confirm != '已确认')
-                and (
-                    focus = '不能签署'
-                    or (actual_amount is not null and estimated_amount is not null and actual_amount &lt; estimated_amount)
-                )
+                and focus = '不能签署'
+            )
+            <!-- B-14：金额不足收紧为三条件同时满足才触发——差异金额&lt;0 且 关注标识在指定范围 且 特殊异常=无需确认 -->
+            or (
+                actual_amount is not null and estimated_amount is not null and actual_amount &lt; estimated_amount
+                and focus in ('2周', '4周', '6周', '60天内', '90天内', '已超期', '不能完成', '已完成')
+                and (special_anomaly_confirm is null or special_anomaly_confirm = '无需确认')
             )
             <!-- A-5 窗口化：任务在“进入下一窗口”仍未完成才报异常（与任务下发回灌 task*d='否' 对齐）。
                  90任务窗口90~60，越窗后处于 focus='60天内' 阶段；60任务窗口60~30→'6周/4周'；
@@ -309,11 +312,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </delete>
 
-    <!-- 批量更新关注标识：把一组 id 的 focus 统一改为指定值（关注标识刷新用） -->
+    <!-- 批量更新关注标识：把一组 id 的 focus 统一改为指定值（每周五关注标识修正用） -->
     <update id="updateFocusBatch">
         update crm_contract
         set focus = #{focus}, update_time = now()
         where id in
         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
     </update>
+
 </mapper>

@@ -28,7 +28,6 @@ import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 public class CrmInvoiceServiceImpl implements ICrmInvoiceService
 {
     private static final String FOCUS_INACTIVE = "未激活";
-    private static final String FOCUS_COMPLETED = "已完成";
 
     @Autowired
     private CrmInvoiceMapper crmInvoiceMapper;
@@ -96,12 +95,7 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     public int insertCrmInvoice(CrmInvoice crmInvoice)
     {
         fillResponsibleUserId(crmInvoice);
-        // G-3/G-5：导入/新增时尊重源数据 focus 与实开票时间——源 focus=已完成 或 实开票时间不为空 → 置已完成，不被 calcFocus 覆盖
-        if (FOCUS_COMPLETED.equals(crmInvoice.getFocus()) || crmInvoice.getActualInvoiceTime() != null) {
-            crmInvoice.setFocus(FOCUS_COMPLETED);
-        } else {
-            crmInvoice.setFocus(calcFocus(crmInvoice.getInvoiceDueDate()));
-        }
+        // 写入时原样保留来源 focus（导入/新增），不在此刻计算；由每周五定时任务统一修正
         crmInvoice.setCreateTime(DateUtils.getNowDate());
         int rows = crmInvoiceMapper.insertCrmInvoice(crmInvoice);
         syncChangeOnSave(crmInvoice);
@@ -113,15 +107,7 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     public int updateCrmInvoice(CrmInvoice crmInvoice)
     {
         fillResponsibleUserId(crmInvoice);
-        CrmInvoice existing = crmInvoice.getId() != null ? crmInvoiceMapper.selectCrmInvoiceById(crmInvoice.getId()) : null;
-        if (existing != null && FOCUS_COMPLETED.equals(existing.getFocus())) {
-            crmInvoice.setFocus(FOCUS_COMPLETED);
-        } else if (FOCUS_COMPLETED.equals(crmInvoice.getFocus()) || crmInvoice.getActualInvoiceTime() != null) {
-            // G-3/G-5：源 focus=已完成 或 实开票时间不为空 → 置已完成（upsert 走更新分支时同样尊重源数据）
-            crmInvoice.setFocus(FOCUS_COMPLETED);
-        } else {
-            crmInvoice.setFocus(calcFocus(crmInvoice.getInvoiceDueDate()));
-        }
+        // 写入时原样保留 focus（关注标识仅 admin 可改，校验在 Controller.edit）；由每周五定时任务统一修正
         crmInvoice.setUpdateTime(DateUtils.getNowDate());
         int rows = crmInvoiceMapper.updateCrmInvoice(crmInvoice);
         syncChangeOnSave(crmInvoice);
@@ -167,16 +153,15 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
         }
     }
 
-    /** 刷新所有发票的关注标识 */
-    @Override
-    public void refreshFocusAll()
+    /** 每周五凌晨 1:10 对全表关注标识统一修正一次（含导入数据）；写入时不计算，仅此处周期性重算 */
+    @Scheduled(cron = "0 10 1 * * FRI")
+    public void refreshFocusWeekly()
     {
-        CrmInvoice query = new CrmInvoice();
-        List<CrmInvoice> all = crmInvoiceMapper.selectCrmInvoiceList(query);
+        List<CrmInvoice> all = crmInvoiceMapper.selectCrmInvoiceList(new CrmInvoice());
         // 按新的关注标识分组，每组只发一条批量 UPDATE，避免逐行 N 次往返
         Map<String, List<Long>> focusToIds = new HashMap<>();
         for (CrmInvoice inv : all) {
-            if (FOCUS_COMPLETED.equals(inv.getFocus())) {
+            if ("已完成".equals(inv.getFocus())) {
                 continue;
             }
             String newFocus = calcFocus(inv.getInvoiceDueDate());
@@ -187,13 +172,6 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
         for (Map.Entry<String, List<Long>> e : focusToIds.entrySet()) {
             crmInvoiceMapper.updateFocusBatch(e.getValue(), e.getKey());
         }
-    }
-
-    /** 每天凌晨 1:10 刷新所有发票的关注标识 */
-    @Scheduled(cron = "0 10 1 * * ?")
-    public void refreshFocusDaily()
-    {
-        refreshFocusAll();
     }
 
     /**

@@ -11,6 +11,73 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ---
 
+## AI 编码行为准则（基于 Andrej Karpathy 的 CLAUDE.md 最佳实践）
+
+> 来源：https://github.com/multica-ai/andrej-karpathy-skills
+> 以下 4 条准则定义了 AI 在编码时应遵循的通用行为规范，与项目特定约定互为补充。
+
+### 1. 先思考，再写代码
+
+**不要假设。不要隐藏困惑。主动暴露权衡。**
+
+写代码之前：
+- 明确陈述你的假设。如果不确定，直接问。
+- 如果存在多种理解方式，全部列出来——不要默默选一个。
+- 如果有更简单的做法，直接说出来。该反驳时就反驳。
+- 如果某件事不清楚，停下来。说出困惑的点，然后问。
+
+### 2. 简洁至上
+
+**用最少代码解决问题。不写任何推测性代码。**
+
+- 不写超出需求范围的功能。
+- 不为只使用一次的代码建抽象层。
+- 不写没被要求做的"灵活性"或"可配置性"。
+- 不为不可能发生的场景写错误处理。
+- 如果 200 行能写成 50 行，重写它。
+
+自问："如果让一个资深工程师看这段代码，他会说'过度设计'吗？"如果会，就简化。
+
+### 3. 外科手术式修改
+
+**只动必须改的。只清理你自己搞乱的东西。**
+
+修改已有代码时：
+- 不要"顺手优化"无关的代码、注释或格式。
+- 不要重构没坏的东西。
+- 匹配现有风格，即使你觉得应该换一种写法。
+- 如果发现了无关的死代码，提一嘴——但不要删。
+
+当你的修改产生了孤儿代码：
+- 删除**你的修改**导致不再使用的 import / 变量 / 函数。
+- 不要删原本就存在的死代码，除非用户要求。
+
+检验标准：diff 里的每一行改动，都应该能追溯到用户的具体需求。
+
+### 4. 目标驱动执行
+
+**定义成功标准。循环验证直到通过。**
+
+把任务转化为可验证的目标：
+- "加校验" → "先写无效输入的测试用例，再让它们通过"
+- "修 Bug" → "先写一个能复现的测试，再让它通过"
+- "重构 X" → "确保重构前后测试全部通过"
+
+多步骤任务，先列简要计划：
+```
+1. [步骤] → 验证: [检查项]
+2. [步骤] → 验证: [检查项]
+3. [步骤] → 验证: [检查项]
+```
+
+有强成功标准，AI 才能独立循环执行。弱标准（"让它能跑就行"）需要不断人工澄清。
+
+---
+
+**这些准则生效的标志：** diff 里无关改动变少、因过度设计导致的重写变少、澄清问题出现在实施之前而非错误之后。
+
+---
+
 ## 目录结构
 
 ```
@@ -68,7 +135,9 @@ d:\CRM-aftersale\                           ← 主工作目录
 
 ## 常用命令
 
-```bash
+> **PowerShell 版本**：用户已升级到 **PowerShell 7（pwsh 7.6.3）**，支持 `&&` / `||` 链式操作符，命令可正常用 `&&` 串联。注意系统仍并存旧的 Windows PowerShell 5.1（蓝色 `powershell.exe`，搜"Windows PowerShell"出来的），它**不支持 `&&`**；只要用 7（搜 `pwsh` / "PowerShell 7"）即可。
+
+```powershell
 # 前端开发（代理到 localhost:8080）
 cd d:\CRM-aftersale\frontend && npm run dev
 
@@ -239,7 +308,9 @@ ALTER TABLE crm_invoice MODIFY COLUMN payment_round VARCHAR(100) DEFAULT '' COMM
 
 每当代码改动涉及以下场景，Claude 必须在同一次会话内就地更新对应 SQL，不再创建零散补丁：
 
-- **新建/修改 CRM 业务表（DDL）** → 改 [02_crm_schema.sql](02_crm_schema.sql)，直接修改原 `CREATE TABLE` 语句，**不要**追加 `ALTER TABLE` 段
+- **新建 CRM 业务表（DDL）** → 改 [02_crm_schema.sql](02_crm_schema.sql)，直接写/改 `CREATE TABLE IF NOT EXISTS` 语句体（首装来源 + 结构文档）
+- **给已存在的 CRM 业务表加/改列（DDL）** → 改 [02_crm_schema.sql](02_crm_schema.sql)：**① 先把列写进该表的 `CREATE TABLE` 语句体**（管空库首装）；**② 再在开头"CRM 业务表加列幂等补丁"段追加一条 `information_schema` 包裹的 `ALTER ... ADD/MODIFY COLUMN`**（管已有数据的生产库追平）。两步缺一不可——只改 CREATE 不补 ALTER，则生产库因 `IF NOT EXISTS` 跳过而永远不补列（曾导致 `crm_project_handover.adjust_type` 生产 `Unknown column`）
+- **给若依标准表打补丁**（如新增 `sys_user.xxx` 字段） → 改 [02_crm_schema.sql](02_crm_schema.sql) 开头的"项目定制补丁"段，用 `information_schema` 判断后再 `ALTER`
 - **给若依标准表打补丁**（如新增 `sys_user.xxx` 字段） → 改 [02_crm_schema.sql](02_crm_schema.sql) 开头的"项目定制补丁"段，用 `information_schema` 判断后再 `ALTER`
 - **新增/修改菜单、权限码、角色、字典** → 改 [03_crm_init_data.sql](03_crm_init_data.sql)，用 `INSERT ... ON DUPLICATE KEY UPDATE` 或先 `DELETE` 再 `INSERT`
 - **新增/修改用户、部门、岗位、用户-角色绑定、密码** → 改 [04_user_dept_data.sql](04_user_dept_data.sql)，用 `REPLACE INTO`
@@ -254,6 +325,7 @@ ALTER TABLE crm_invoice MODIFY COLUMN payment_round VARCHAR(100) DEFAULT '' COMM
 
 **禁止事项**
 
+- ❌ **绝对禁止用 `DROP TABLE` + 重建 来"修改"已有业务表结构**（包括 `DROP TABLE IF EXISTS`、`CREATE OR REPLACE` 等任何会清空生产数据的写法）。生产库的业务表带着真实数据，DROP 一次数据即不可逆丢失。改结构一律走"CREATE 留最终结构 + 幂等 ALTER 补列"。仅当确实无任何其他办法时，必须先停下、明确说明原因、**经用户确认后**方可执行
 - ❌ 不再在 `RuoYi-Vue-master/sql/` 下创建新的 `20260XXX_xxx.sql` 增量补丁（历史的不动，仅作归档）
 - ❌ 不创建任何会破坏"重放 01→02→03→04 即得到完整可用系统"的 SQL
 - ❌ 不在 04 中放业务数据（合同、客户、开票、回款等），04 只放系统配置型数据

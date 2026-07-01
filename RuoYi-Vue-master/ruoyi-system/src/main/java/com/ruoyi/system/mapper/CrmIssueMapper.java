@@ -14,6 +14,9 @@ public interface CrmIssueMapper
 
     public List<CrmIssue> selectIssueByIds(Long[] ids);
 
+    /** 按问题编号查询（非 admin 导入 upsert 用） */
+    public CrmIssue selectByIssueNo(String issueNo);
+
     public int insertIssue(CrmIssue issue);
 
     public int batchInsert(List<CrmIssue> list);

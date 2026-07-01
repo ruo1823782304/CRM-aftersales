@@ -69,15 +69,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             WHERE a.patch_id IN (SELECT id FROM crm_patch WHERE <include refid="com.ruoyi.system.mapper.CrmPatchAnomalyMapper.patchAnomalyConditions"/>)
 
             UNION ALL
-            <!-- 8. 补丁推送任务 -->
-            SELECT d.id, '补丁' AS category, '推送' AS subType, 'patch_task' AS sourceType,
-                   '待处理' AS todoStatus,
-                   d.customer_name AS customerName, d.service_manager AS responsible, NULL AS responsibleUserId, d.create_time AS createTime
-            FROM crm_patch_task_detail d
-            WHERE d.status = '待确认'
-
-            UNION ALL
-            <!-- 9. 客户服务异常 -->
+            <!-- 8. 客户服务异常 -->
             SELECT a.id, '客户服务' AS category, '异常' AS subType, 'customer_service_anomaly' AS sourceType,
                    CASE WHEN a.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
                    s.customer_name AS customerName, s.responsible, s.responsible_user_id AS responsibleUserId, a.create_time AS createTime

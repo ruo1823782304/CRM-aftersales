@@ -37,3 +37,6 @@ export const importInvoiceChanges = (formData: FormData) =>
 
 export const downloadInvoiceChangeTemplate = () =>
   request.get('/crm/invoiceChange/importTemplate', { responseType: 'blob' });
+
+export const deleteInvoiceChanges = (ids: number[]) =>
+  request.delete(`/crm/invoiceChange/${ids.join(',')}`);

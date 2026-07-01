@@ -33,6 +33,18 @@ const statusColor: Record<string, string> = {
   '已确认': 'success',
 };
 
+// OPT-4: 时间格式统一为"X年X月X日"
+function fmtDate(v: string) {
+  if (!v) return '';
+  const d = dayjs(v);
+  return `${d.year()}年${d.month() + 1}月${d.date()}日`;
+}
+function fmtDateTime(v: string) {
+  if (!v) return '';
+  const d = dayjs(v);
+  return `${d.year()}年${d.month() + 1}月${d.date()}日 ${d.format('HH:mm')}`;
+}
+
 type TaskManageFilterState = {
   productModule?: string;
   status?: string;
@@ -249,8 +261,8 @@ function TaskManagement() {
     },
     { title: '创建人', dataIndex: 'createBy', width: 100 },
     {
-      title: '创建时间', dataIndex: 'createTime', width: 170,
-      render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '',
+      title: '创建时间', dataIndex: 'createTime', width: 180,
+      render: (v: string) => fmtDateTime(v),
     },
     {
       title: '操作', width: 100, fixed: 'right' as const,
@@ -283,8 +295,8 @@ function TaskManagement() {
       render: (v: string) => <Tag color={statusColor[v] || 'default'}>{v}</Tag>,
     },
     {
-      title: '确认时间', dataIndex: 'confirmTime', width: 170,
-      render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '',
+      title: '确认时间', dataIndex: 'confirmTime', width: 180,
+      render: (v: string) => fmtDateTime(v),
     },
   ];
   const {
@@ -566,8 +578,8 @@ function MyTasks() {
       render: (v: string) => <Tag color={statusColor[v] || 'default'}>{v}</Tag>,
     },
     {
-      title: '确认时间', dataIndex: 'confirmTime', width: 170,
-      render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD HH:mm:ss') : '',
+      title: '确认时间', dataIndex: 'confirmTime', width: 180,
+      render: (v: string) => fmtDateTime(v),
     },
   ];
   const {

@@ -9,7 +9,7 @@ import {
   exportMojiadis, downloadMojiadiTemplate, importMojiadis, deleteMojiadis,
 } from '../../api/mojiadi';
 import { submitWeek } from '../../api/weeklyReport';
-import { usePermission } from '../../contexts/PermissionContext';
+import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -63,7 +63,7 @@ type MojiadiFilterState = {
 };
 
 const initialFilters: MojiadiFilterState = {
-  focusType: undefined,
+  focusType: '本周调整',
   maintainType: undefined,
   serviceManager: '',
   customerName: '',
@@ -72,7 +72,8 @@ const initialFilters: MojiadiFilterState = {
 
 export default function MojiadiList() {
   const { modal, message } = App.useApp();
-  const { canDelete } = usePermission();
+  const { canDelete, roleLevel } = usePermission();
+  const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<MojiadiRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -82,7 +83,7 @@ export default function MojiadiList() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('edit');
   const [currentRecord, setCurrentRecord] = useState<MojiadiRecord | null>(null);
-  const [searchParams, setSearchParams] = useState<Record<string, any>>({});
+  const [searchParams, setSearchParams] = useState<Record<string, any>>({ focusType: '本周调整' });
   const [filters, setFilters] = useState<MojiadiFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [downloading, setDownloading] = useState<'export' | 'template' | null>(null);
@@ -311,11 +312,17 @@ export default function MojiadiList() {
     },
     {
       title: '操作', width: 80, fixed: 'right',
-      render: (_: any, record: MojiadiRecord) => (
-        <div className="semi-contract-row-actions">
-          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openEditModal(record)}>修改</SemiButton>
-        </div>
-      ),
+      render: (_: any, record: MojiadiRecord) => {
+        // 历史调整数据除 admin 外不可修改
+        const locked = record.focusType === '历史调整' && roleLevel !== 'admin' && roleLevel !== 'sysadmin';
+        return (
+          <div className="semi-contract-row-actions">
+            {canWriteRow((record as any).responsibleUserId) && (
+              <SemiButton theme="borderless" size="small" type="primary" disabled={locked} onClick={() => openEditModal(record)}>修改</SemiButton>
+            )}
+          </div>
+        );
+      },
     },
   ];
   const {

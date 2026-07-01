@@ -32,6 +32,7 @@ import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.system.domain.CrmPayment;
 import com.ruoyi.system.service.ICrmPaymentService;
 import com.ruoyi.common.utils.poi.ExcelUtil;
+import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
@@ -53,7 +54,7 @@ public class CrmPaymentController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmPayment crmPayment)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmPayment);
+        CrmDataScopeUtils.setResponsibleScope(crmPayment, true);
         applyDefaultFocusFilter(crmPayment);
         startPage();
         List<CrmPayment> list = crmPaymentService.selectCrmPaymentList(crmPayment);
@@ -67,7 +68,7 @@ public class CrmPaymentController extends BaseController
     public void export(HttpServletResponse response, CrmPayment crmPayment,
                        @RequestParam(required = false) String ids)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmPayment);
+        CrmDataScopeUtils.setResponsibleScope(crmPayment, true);
         applyDefaultFocusFilter(crmPayment);
         List<CrmPayment> list;
         if (ids != null && !ids.isEmpty()) {
@@ -172,14 +173,14 @@ public class CrmPaymentController extends BaseController
             return AjaxResult.error("源数据缺少「客户名称」列，无法导入");
         }
 
-        // G-2 行筛选准备：当年（自动跟随当前年份）+ 当前登录用户可操作的 user_id 集合
-        // （staff=仅本人 / leader=本部门及以下 / admin=不限），按导入者自身数据范围做归属门禁
+        // G-2 行筛选准备：当年（自动跟随当前年份）+ 当前登录用户可写的 user_id 集合
+        // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限），按导入者写入范围做归属门禁
         int currentYear = Year.now().getValue();
-        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
 
         int successCount = 0;
         int skipNotCurrentYear = 0;   // 非当年
-        int skipNoPermission = 0;     // 责任人超出当前用户可操作范围（非本人/非下属）
+        int skipNoPermission = 0;     // 责任人超出当前用户可写范围（非本人/非管理层）
         int skipUserNotFound = 0;     // 责任人查无此人（无法确认归属）
         List<Map<String, Object>> failDetails = new ArrayList<>();
 
@@ -223,7 +224,7 @@ public class CrmPaymentController extends BaseController
                 // G-2 条件2：责任人须在当前用户可操作范围内（查不到用户 → 无法确认归属 → 跳过）
                 Long respUserId = CrmResponsibleUserUtils.resolveUserIdByNickName(p.getResponsible());
                 if (respUserId == null) { skipUserNotFound++; continue; }
-                if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
                 p.setResponsibleUserId(respUserId);  // 复用解析结果，避免 service 再查
 
                 crmPaymentService.upsertCrmPayment(p);
@@ -263,6 +264,15 @@ public class CrmPaymentController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmPayment crmPayment)
     {
+        // 写入范围校验：员工仅本人，管理层同部互写、不含员工
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null) {
+            Long respUserId = crmPayment.getResponsibleUserId();
+            if (respUserId == null) respUserId = CrmResponsibleUserUtils.resolveUserIdByNickName(crmPayment.getResponsible());
+            if (respUserId != null && !CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) {
+                return AjaxResult.error("无权新增该责任人的数据");
+            }
+        }
         return toAjax(crmPaymentService.insertCrmPayment(crmPayment));
     }
 
@@ -272,6 +282,22 @@ public class CrmPaymentController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmPayment crmPayment)
     {
+        CrmPayment cur = crmPayment.getId() != null ? crmPaymentService.selectCrmPaymentById(crmPayment.getId()) : null;
+        // 非 admin 不可编辑历史(已完成)数据 + 写入范围校验（员工仅本人，管理层互相可写、不含员工）
+        if (cur != null && !CrmRoleLevelUtils.isAdmin()) {
+            if ("已完成".equals(cur.getFocus())) {
+                return AjaxResult.error("已完成数据不可修改");
+            }
+            java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+            if (writableUserIds != null && !CrmDataScopeUtils.isOperable(writableUserIds, cur.getResponsibleUserId())) {
+                return AjaxResult.error("无权修改该数据");
+            }
+        }
+        // 关注标识仅 admin 可修改：非 admin 提交值若与原值不同则拒绝（保持原值不变则放行）
+        if (cur != null && !SecurityUtils.getLoginUser().getUser().isAdmin()
+                && !java.util.Objects.equals(crmPayment.getFocus(), cur.getFocus())) {
+            return AjaxResult.error("关注标识仅管理员可修改");
+        }
         return toAjax(crmPaymentService.updateCrmPayment(crmPayment));
     }
 
@@ -292,15 +318,6 @@ public class CrmPaymentController extends BaseController
             }
         }
         return toAjax(crmPaymentService.deleteCrmPaymentByIds(ids));
-    }
-
-    /** 刷新所有回款关注标识 */
-    @PreAuthorize("@ss.hasPermi('system:payment:list')")
-    @GetMapping("/refreshFocus")
-    public AjaxResult refreshFocus()
-    {
-        crmPaymentService.refreshFocusAll();
-        return success("回款关注标识已刷新");
     }
 
     private void applyDefaultFocusFilter(CrmPayment crmPayment)
@@ -328,7 +345,7 @@ public class CrmPaymentController extends BaseController
         if (notCurrentYear > 0) sb.append("非当年 ").append(notCurrentYear).append(" 条");
         if (noPermission > 0) {
             if (sb.length() > 0) sb.append(" / ");
-            sb.append("责任人非本人/超出可操作范围 ").append(noPermission).append(" 条");
+            sb.append("责任人非本人/超出可写范围 ").append(noPermission).append(" 条");
         }
         if (userNotFound > 0) {
             if (sb.length() > 0) sb.append(" / ");

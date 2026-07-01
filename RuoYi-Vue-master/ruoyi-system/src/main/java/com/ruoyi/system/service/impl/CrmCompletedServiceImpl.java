@@ -7,6 +7,7 @@ import java.util.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -92,6 +93,7 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
     private static final String UPLOAD_STATUS_UPLOADED = "已上传";
     private static final String HISTORY_STATUS_PREFIX = "历史导入-";
     private static final String SYNC_FIELD_PAYMENT_ROUND = "回款笔次";
+    private static final int FORMULA_ERROR_WARNING_LIMIT = 200;
 
     private static final String[] XINQIAN_SHEET_TYPES =
         { "xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce" };
@@ -117,6 +119,8 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
     {
         String batchNo = UUID.randomUUID().toString().replace("-", "");
         Map<String, Object> result = new LinkedHashMap<>();
+        List<Map<String, Object>> formulaErrors = new ArrayList<>();
+        int[] formulaErrorCount = new int[] { 0 };
         ObjectMapper jsonMapper = new ObjectMapper();
 
         try (InputStream is = file.getInputStream();
@@ -217,7 +221,7 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
                     for (int c = 0; c < headers.size(); c++)
                     {
                         Cell cell = row.getCell(c);
-                        String value = getCellStringValue(cell);
+                        String value = getCellStringValue(cell, sheetName, r + 1, c, headers.get(c), formulaErrors, formulaErrorCount);
                         if (value != null && !value.isEmpty()) allEmpty = false;
                         rowData.put(headers.get(c), value);
                     }
@@ -249,6 +253,9 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
             result.put("fileName", upload.getFileName());
             result.put("year", parseHistoryYear(status));
             result.put("status", status);
+            result.put("formulaErrorCount", formulaErrorCount[0]);
+            result.put("formulaErrors", formulaErrors);
+            result.put("formulaErrorTruncated", formulaErrorCount[0] > formulaErrors.size());
         }
         catch (RuntimeException e)
         {
@@ -623,28 +630,94 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
 
     private String getCellStringValue(Cell cell)
     {
+        return getCellStringValue(cell, null, -1, -1, null, null, null);
+    }
+
+    private String getCellStringValue(Cell cell, String sheetName, int rowNumber, int columnIndex, String columnName,
+                                      List<Map<String, Object>> formulaErrors, int[] formulaErrorCount)
+    {
         if (cell == null) return "";
         switch (cell.getCellType())
         {
             case STRING: return cell.getStringCellValue().trim();
             case NUMERIC:
-                if (DateUtil.isCellDateFormatted(cell))
-                {
-                    java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy/MM/dd");
-                    return sdf.format(cell.getDateCellValue());
-                }
-                double d = cell.getNumericCellValue();
-                if (d == Math.floor(d) && !Double.isInfinite(d))
-                {
-                    return String.valueOf((long) d);
-                }
-                return String.valueOf(d);
+                return getNumericCellStringValue(cell);
             case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
             case FORMULA:
-                try { return String.valueOf(cell.getNumericCellValue()); }
-                catch (Exception e) { return cell.getStringCellValue(); }
+                return getFormulaCellStringValue(cell, sheetName, rowNumber, columnIndex, columnName, formulaErrors, formulaErrorCount);
+            case ERROR:
+                recordFormulaError(sheetName, rowNumber, columnIndex, columnName, cell.getErrorCellValue(), "ERROR", formulaErrors, formulaErrorCount);
+                return "";
             default: return "";
         }
+    }
+
+    private String getFormulaCellStringValue(Cell cell, String sheetName, int rowNumber, int columnIndex, String columnName,
+                                             List<Map<String, Object>> formulaErrors, int[] formulaErrorCount)
+    {
+        CellType cachedType = cell.getCachedFormulaResultType();
+        switch (cachedType)
+        {
+            case NUMERIC:
+                return getNumericCellStringValue(cell);
+            case STRING:
+                return cell.getStringCellValue().trim();
+            case BOOLEAN:
+                return String.valueOf(cell.getBooleanCellValue());
+            case ERROR:
+                recordFormulaError(sheetName, rowNumber, columnIndex, columnName, cell.getErrorCellValue(), "FORMULA", formulaErrors, formulaErrorCount);
+                return "";
+            case BLANK:
+            default:
+                return "";
+        }
+    }
+
+    private void recordFormulaError(String sheetName, int rowNumber, int columnIndex, String columnName, byte errorCode,
+                                    String cellType, List<Map<String, Object>> formulaErrors, int[] formulaErrorCount)
+    {
+        if (formulaErrors == null || formulaErrorCount == null)
+        {
+            return;
+        }
+        formulaErrorCount[0]++;
+        if (formulaErrors.size() >= FORMULA_ERROR_WARNING_LIMIT)
+        {
+            return;
+        }
+
+        Map<String, Object> warning = new LinkedHashMap<>();
+        warning.put("sheetName", sheetName);
+        warning.put("rowNumber", rowNumber);
+        warning.put("columnIndex", columnIndex + 1);
+        warning.put("columnLetter", CellReference.convertNumToColString(columnIndex));
+        warning.put("columnName", columnName);
+        warning.put("cell", CellReference.convertNumToColString(columnIndex) + rowNumber);
+        warning.put("cellType", cellType);
+        try
+        {
+            warning.put("errorValue", FormulaError.forInt(errorCode).getString());
+        }
+        catch (Exception e)
+        {
+            warning.put("errorValue", "#" + errorCode);
+        }
+        formulaErrors.add(warning);
+    }
+
+    private String getNumericCellStringValue(Cell cell)
+    {
+        if (DateUtil.isCellDateFormatted(cell))
+        {
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy/MM/dd");
+            return sdf.format(cell.getDateCellValue());
+        }
+        double d = cell.getNumericCellValue();
+        if (d == Math.floor(d) && !Double.isInfinite(d))
+        {
+            return String.valueOf((long) d);
+        }
+        return String.valueOf(d);
     }
 
     private Set<Long> getSubordinateUserIds(Long deptId)

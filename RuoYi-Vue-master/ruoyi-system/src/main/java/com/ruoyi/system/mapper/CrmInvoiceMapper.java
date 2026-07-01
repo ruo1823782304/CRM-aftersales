@@ -44,7 +44,7 @@ public interface CrmInvoiceMapper
 
     public List<CrmInvoice> selectChangeInvoices();
 
-    /** 批量更新关注标识：把 ids 对应的行 focus 统一改为指定值（关注标识刷新用，避免逐行 UPDATE） */
+    /** 批量更新关注标识：把 ids 对应的行 focus 统一改为指定值（每周五关注标识修正用，避免逐行 UPDATE） */
     public int updateFocusBatch(@Param("ids") List<Long> ids, @Param("focus") String focus);
 
     /** 按业务键(客户+合同+笔次)取开票ID，用于变更历史导入回填 invoice_id；无匹配返回 null。 */

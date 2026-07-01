@@ -32,6 +32,7 @@ import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.system.domain.CrmContract;
 import com.ruoyi.system.service.ICrmContractService;
 import com.ruoyi.common.utils.poi.ExcelUtil;
+import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
 
@@ -50,7 +51,7 @@ public class CrmContractController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmContract crmContract)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmContract);
+        CrmDataScopeUtils.setResponsibleScope(crmContract, true);
         startPage();
         List<CrmContract> list = crmContractService.selectCrmContractList(crmContract);
         return getDataTable(list);
@@ -63,7 +64,7 @@ public class CrmContractController extends BaseController
     public void export(HttpServletResponse response, CrmContract crmContract,
                        @RequestParam(required = false) String ids)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmContract);
+        CrmDataScopeUtils.setResponsibleScope(crmContract, true);
         List<CrmContract> list;
         if (ids != null && !ids.isEmpty()) {
             Long[] idArr = Arrays.stream(ids.split(","))
@@ -179,9 +180,9 @@ public class CrmContractController extends BaseController
             }
         }
 
-        // 数据权限门禁：仅允许导入责任人在当前用户可操作范围内的行
-        // （staff=仅本人 / leader=本部门及以下 / admin=不限）
-        java.util.Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        // 数据权限门禁：仅允许导入责任人在当前用户可写范围内的行
+        // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限）
+        java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         int skipNoPermission = 0;
 
         int successCount = 0;
@@ -201,10 +202,10 @@ public class CrmContractController extends BaseController
                 // focus 由 service 层根据 maintainEnd 自动计算，此处传入供参考（会被覆盖）
                 c.setFocus(getByHeaders(row, hMap, "关注标识"));
                 c.setResponsible(getByHeaders(row, hMap, "客户经理", "负责人"));
-                // 责任人须在当前用户可操作范围内，否则跳过（不允许导入他人/超范围数据）
-                if (operableUserIds != null) {
+                // 责任人须在当前用户可写范围内，否则跳过（不允许导入他人/员工数据）
+                if (writableUserIds != null) {
                     Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(c.getResponsible());
-                    if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                    if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
                 }
                 c.setCustomerName(customerName);
                 c.setProductMode(getByHeaders(row, hMap, "产品模块", "产品模式"));
@@ -260,6 +261,15 @@ public class CrmContractController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmContract crmContract)
     {
+        // 写入范围校验：员工仅本人，管理层同部互写、不含员工
+        java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null) {
+            Long respUserId = crmContract.getResponsibleUserId();
+            if (respUserId == null) respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(crmContract.getResponsible());
+            if (respUserId != null && !CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) {
+                return AjaxResult.error("无权新增该责任人的数据");
+            }
+        }
         return toAjax(crmContractService.insertCrmContract(crmContract));
     }
 
@@ -269,6 +279,18 @@ public class CrmContractController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmContract crmContract)
     {
+        CrmContract cur = crmContract.getId() != null ? crmContractService.selectCrmContractById(crmContract.getId()) : null;
+        // 写入范围校验：员工仅本人，管理层（总监/经理/组长）互相可写、不含员工
+        java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null && cur != null
+                && !CrmDataScopeUtils.isOperable(writableUserIds, cur.getResponsibleUserId())) {
+            return AjaxResult.error("无权修改该数据");
+        }
+        // 关注标识仅 admin 可修改：非 admin 提交值若与原值不同则拒绝（保持原值不变则放行）
+        if (cur != null && !SecurityUtils.getLoginUser().getUser().isAdmin()
+                && !java.util.Objects.equals(crmContract.getFocus(), cur.getFocus())) {
+            return AjaxResult.error("关注标识仅管理员可修改");
+        }
         return toAjax(crmContractService.updateCrmContract(crmContract));
     }
 
@@ -296,15 +318,6 @@ public class CrmContractController extends BaseController
     public AjaxResult productModes()
     {
         return success(crmContractService.selectDistinctProductModes());
-    }
-
-    /** 刷新所有合同关注标识 */
-    @PreAuthorize("@ss.hasPermi('system:contract:list')")
-    @GetMapping("/refreshFocus")
-    public AjaxResult refreshFocus()
-    {
-        crmContractService.refreshFocusAll();
-        return success("合同关注标识已刷新");
     }
 
     // ===================== Excel 辅助方法 =====================

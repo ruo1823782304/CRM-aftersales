@@ -53,7 +53,7 @@ public class CrmPatchController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmPatch crmPatch)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmPatch);
+        CrmDataScopeUtils.setResponsibleScope(crmPatch, true);
         startPage();
         List<CrmPatch> list = crmPatchService.selectCrmPatchList(crmPatch);
         return getDataTable(list);
@@ -66,7 +66,7 @@ public class CrmPatchController extends BaseController
     public void export(HttpServletResponse response, CrmPatch crmPatch,
                        @RequestParam(required = false) String ids)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmPatch);
+        CrmDataScopeUtils.setResponsibleScope(crmPatch, true);
         List<CrmPatch> list;
         if (ids != null && !ids.isEmpty()) {
             Long[] idArr = Arrays.stream(ids.split(","))
@@ -173,6 +173,11 @@ public class CrmPatchController extends BaseController
             }
         }
 
+        // 数据权限门禁：仅允许导入客服经理在当前用户可写范围内的行
+        // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限）
+        java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        int skipNoPermission = 0;
+
         int successCount = 0;
         List<Map<String, Object>> failDetails = new ArrayList<>();
 
@@ -186,6 +191,11 @@ public class CrmPatchController extends BaseController
             try {
                 CrmPatch p = new CrmPatch();
                 p.setServiceManager(getByHeaders(row, hMap, "客服经理"));
+                // 客服经理须在当前用户可写范围内，否则跳过（不允许导入他人/员工数据）
+                if (writableUserIds != null) {
+                    Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(p.getServiceManager());
+                    if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
+                }
                 p.setCustomerName(customerName);
                 p.setProductModule(getByHeaders(row, hMap, "产品模块"));
                 p.setVersion(getByHeaders(row, hMap, "版本"));
@@ -215,6 +225,10 @@ public class CrmPatchController extends BaseController
         resultData.put("successCount", successCount);
         resultData.put("failCount", failDetails.size());
         resultData.put("failDetails", failDetails);
+        resultData.put("skipCount", skipNoPermission);
+        if (skipNoPermission > 0) {
+            resultData.put("skipSummary", "客服经理非本人/超出可写范围 " + skipNoPermission + " 条");
+        }
         return AjaxResult.success("导入完成", resultData);
     }
 
@@ -232,6 +246,15 @@ public class CrmPatchController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmPatch crmPatch)
     {
+        // 写入范围校验：员工仅本人，管理层同部互写、不含员工
+        java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null) {
+            Long respUserId = crmPatch.getServiceManagerUserId();
+            if (respUserId == null) respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(crmPatch.getServiceManager());
+            if (respUserId != null && !CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) {
+                return AjaxResult.error("无权新增该责任人的数据");
+            }
+        }
         return toAjax(crmPatchService.insertCrmPatch(crmPatch));
     }
 
@@ -241,6 +264,14 @@ public class CrmPatchController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmPatch crmPatch)
     {
+        // 写入范围校验：员工仅本人，管理层（总监/经理/组长）互相可写、不含员工
+        java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null && crmPatch.getId() != null) {
+            CrmPatch cur = crmPatchService.selectCrmPatchById(crmPatch.getId());
+            if (cur != null && !CrmDataScopeUtils.isOperable(writableUserIds, cur.getServiceManagerUserId())) {
+                return AjaxResult.error("无权修改该数据");
+            }
+        }
         return toAjax(crmPatchService.updateCrmPatch(crmPatch));
     }
 

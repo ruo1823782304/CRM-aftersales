@@ -36,6 +36,3 @@ export const importPayments = (formData: FormData) =>
 
 export const deletePayments = (ids: number[]) =>
   request.delete(`/crm/payment/${ids.join(',')}`);
-
-export const refreshPaymentFocus = () =>
-  request.get('/crm/payment/refreshFocus');

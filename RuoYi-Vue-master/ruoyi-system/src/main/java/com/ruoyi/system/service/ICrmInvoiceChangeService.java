@@ -16,6 +16,9 @@ public interface ICrmInvoiceChangeService
     /** 清理该笔"待提交且未触动"的空变更（源单据改为不需要变更时调用）。 */
     public int cleanupAbandoned(Long invoiceId);
 
+    /** 按 id 批量删除变更记录（仅删除待提交状态记录）。 */
+    public int deleteChanges(Long[] ids);
+
     /** 导入历史变更铺底：逐条回填 invoice_id + upsert(uk_change)，返回成功条数。 */
     public int importChanges(List<CrmInvoiceChange> rows);
 

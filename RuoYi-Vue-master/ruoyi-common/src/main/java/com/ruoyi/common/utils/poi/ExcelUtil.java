@@ -1179,6 +1179,12 @@ public class ExcelUtil<T>
                     }
                     cell.setCellValue(sysDictMap.get(dictType + value));
                 }
+                else if (value instanceof Number && attr.name() != null && attr.name().contains("金额"))
+                {
+                    // 金额列：统一两位小数显示，仅影响展示不改变底层数值
+                    cell.setCellStyle(createCellStyle(cell.getCellStyle(), "0.00"));
+                    cell.setCellValue(((Number) value).doubleValue());
+                }
                 else if (value instanceof BigDecimal && -1 != attr.scale())
                 {
                     cell.setCellValue((((BigDecimal) value).setScale(attr.scale(), attr.roundingMode())).doubleValue());

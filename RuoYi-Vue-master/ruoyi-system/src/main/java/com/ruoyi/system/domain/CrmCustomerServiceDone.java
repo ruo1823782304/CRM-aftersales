@@ -14,6 +14,10 @@ public class CrmCustomerServiceDone extends BaseEntity
 
     private Long id;
 
+    /** 关注标识（虚拟列，按完成时间计算：本周完成/历史完成/未完成） */
+    @Excel(name = "关注标识", sort = 0)
+    private String focus;
+
     @Excel(name = "客户经理", sort = 1)
     private String responsible;
     /** 负责人用户ID */
@@ -46,6 +50,9 @@ public class CrmCustomerServiceDone extends BaseEntity
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public String getFocus() { return focus; }
+    public void setFocus(String focus) { this.focus = focus; }
 
     public String getResponsible() { return responsible; }
     public void setResponsibleUserId(Long responsibleUserId) { this.responsibleUserId = responsibleUserId; }

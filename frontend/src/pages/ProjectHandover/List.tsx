@@ -10,7 +10,7 @@ import {
   exportProjectHandovers, downloadHandoverTemplate, importProjectHandovers, deleteProjectHandovers,
 } from '../../api/projectHandover';
 import { submitWeek } from '../../api/weeklyReport';
-import { usePermission } from '../../contexts/PermissionContext';
+import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -28,21 +28,30 @@ import {
 type HandoverRecord = any;
 
 export const FLOW_STATUS_OPTIONS = ['已办结', '已打回', '待处理'];
+export const ADJUST_TYPE_OPTIONS = ['本周修改', '历史完成'];
 const flowStatusColor: Record<string, string> = { '已办结': 'green', '已打回': 'red', '待处理': 'orange' };
+const adjustTypeColor: Record<string, string> = { '本周修改': 'orange', '历史完成': 'default' };
 
 const defaultWidths: Record<string, number> = {
-  serviceManager: 100, customerName: 180, projectNo: 150, projectName: 200,
-  projectManager: 100, flowArriveTime: 170, flowHandleTime: 170, flowStatus: 100,
+  adjustType: 100, serviceManager: 100, customerName: 180, projectNo: 150, projectName: 200,
+  projectManager: 100, flowArriveTime: 140, flowHandleTime: 140, flowStatus: 100,
   hasLegacyIssue: 120, legacyIssueSolution: 260,
 };
 
 const DT_FMT = 'YYYY-MM-DD HH:mm:ss';
 const fmtDate = (v: any) => (v ? dayjs(v).format(DT_FMT) : null);
+// OPT-06: 时间显示统一为"X年X月X日"
+const showDate = (v: any) => {
+  if (!v) return '-';
+  const d = dayjs(v);
+  return `${d.year()}年${d.month() + 1}月${d.date()}日`;
+};
 
 type HandoverFilterState = {
   projectNo: string;
   customerName: string;
   flowStatus?: string;
+  adjustType?: string;
   serviceManager: string;
 };
 
@@ -50,12 +59,14 @@ const initialFilters: HandoverFilterState = {
   projectNo: '',
   customerName: '',
   flowStatus: undefined,
+  adjustType: '本周修改',
   serviceManager: '',
 };
 
 export default function ProjectHandoverList() {
   const { modal, message } = App.useApp();
-  const { canDelete } = usePermission();
+  const { canDelete, roleLevel } = usePermission();
+  const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
   const [urlParams] = useSearchParams();
   const initialFlowStatus = urlParams.get('flowStatus') || undefined;
@@ -69,7 +80,7 @@ export default function ProjectHandoverList() {
   const [currentRecord, setCurrentRecord] = useState<HandoverRecord | null>(null);
   const [hasLegacy, setHasLegacy] = useState<string | undefined>(undefined);
   const [searchParams, setSearchParams] = useState<Record<string, any>>(
-    initialFlowStatus ? { flowStatus: initialFlowStatus } : {}
+    initialFlowStatus ? { flowStatus: initialFlowStatus, adjustType: '本周修改' } : { adjustType: '本周修改' }
   );
   const [filters, setFilters] = useState<HandoverFilterState>(
     initialFlowStatus ? { ...initialFilters, flowStatus: initialFlowStatus } : initialFilters
@@ -140,6 +151,7 @@ export default function ProjectHandoverList() {
     if (filters.projectNo.trim()) params.projectNo = filters.projectNo.trim();
     if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
     if (filters.flowStatus) params.flowStatus = filters.flowStatus;
+    if (filters.adjustType) params.adjustType = filters.adjustType;
     if (filters.serviceManager.trim()) params.serviceManager = filters.serviceManager.trim();
     setPageNum(1);
     setSearchParams(params);
@@ -187,6 +199,7 @@ export default function ProjectHandoverList() {
     setModalMode('add');
     setCurrentRecord(null);
     modalForm.resetFields();
+    modalForm.setFieldValue('adjustType', '本周修改');
     setHasLegacy(undefined);
     setModalOpen(true);
   };
@@ -270,13 +283,16 @@ export default function ProjectHandoverList() {
   });
 
   const columns: ColumnsType<HandoverRecord> = [
+    col('adjustType', '调整类型', {
+      render: (v: string) => (v ? <Tag color={adjustTypeColor[v] || 'default'}>{v}</Tag> : '-'),
+    }),
     col('serviceManager', '客服经理'),
     col('customerName', '客户名称', { ellipsis: true }),
     col('projectNo', '项目编号'),
     col('projectName', '项目名称', { ellipsis: true }),
     col('projectManager', '项目经理'),
-    col('flowArriveTime', '流程到达时间'),
-    col('flowHandleTime', '流程处理时间'),
+    col('flowArriveTime', '流程到达时间', { render: showDate }),
+    col('flowHandleTime', '流程处理时间', { render: showDate }),
     col('flowStatus', '流程状态', {
       render: (v: string) => (v ? <Tag color={flowStatusColor[v] || 'default'}>{v}</Tag> : '-'),
     }),
@@ -284,11 +300,17 @@ export default function ProjectHandoverList() {
     col('legacyIssueSolution', '遗留问题处理方案', { ellipsis: true, render: (v: string) => v || '-' }),
     {
       title: '操作', width: 80, fixed: 'right',
-      render: (_: any, record: HandoverRecord) => (
-        <div className="semi-contract-row-actions">
-          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openEditModal(record)}>修改</SemiButton>
-        </div>
-      ),
+      render: (_: any, record: HandoverRecord) => {
+        // 历史完成数据除 admin 外不可修改
+        const locked = record.adjustType === '历史完成' && roleLevel !== 'admin' && roleLevel !== 'sysadmin';
+        return (
+          <div className="semi-contract-row-actions">
+            {canWriteRow((record as any).responsibleUserId) && (
+              <SemiButton theme="borderless" size="small" type="primary" disabled={locked} onClick={() => openEditModal(record)}>修改</SemiButton>
+            )}
+          </div>
+        );
+      },
     },
   ];
   const {
@@ -330,6 +352,15 @@ export default function ProjectHandoverList() {
               value={filters.flowStatus}
               onChange={(value) => setFilters((prev) => ({ ...prev, flowStatus: normalizeSemiValue(value) }))}
               optionList={FLOW_STATUS_OPTIONS.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="调整类型">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.adjustType}
+              onChange={(value) => setFilters((prev) => ({ ...prev, adjustType: normalizeSemiValue(value) }))}
+              optionList={ADJUST_TYPE_OPTIONS.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
           <SemiFilterItem label="客服经理">
@@ -426,6 +457,11 @@ export default function ProjectHandoverList() {
               <Form.Item name="flowStatus" label="流程状态" style={{ marginBottom: 0, width: 160 }}>
                 <Select>
                   {FLOW_STATUS_OPTIONS.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
+                </Select>
+              </Form.Item>
+              <Form.Item name="adjustType" label="调整类型" style={{ marginBottom: 0, width: 160 }}>
+                <Select disabled>
+                  {ADJUST_TYPE_OPTIONS.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
                 </Select>
               </Form.Item>
             </Space>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmForecastUploadMapper">
+
+    <resultMap type="CrmForecastUpload" id="CrmForecastUploadResult">
+        <result property="id"            column="id"             />
+        <result property="uploaderId"    column="uploader_id"    />
+        <result property="uploaderName"  column="uploader_name"  />
+        <result property="deptId"        column="dept_id"        />
+        <result property="batchNo"       column="batch_no"       />
+        <result property="fileName"      column="file_name"      />
+        <result property="forecastMonth" column="forecast_month" />
+        <result property="status"        column="status"         />
+        <result property="createTime"    column="create_time"    />
+        <result property="updateTime"    column="update_time"    />
+    </resultMap>
+
+    <select id="selectById" parameterType="Long" resultMap="CrmForecastUploadResult">
+        select * from crm_forecast_upload where id = #{id}
+    </select>
+
+    <select id="selectByUploaderAndMonth" resultMap="CrmForecastUploadResult">
+        select * from crm_forecast_upload
+        where uploader_id = #{uploaderId} and forecast_month = #{forecastMonth}
+        limit 1
+    </select>
+
+    <select id="selectLatestByMonth" resultMap="CrmForecastUploadResult">
+        select * from crm_forecast_upload
+        where forecast_month = #{forecastMonth}
+        order by update_time desc
+        limit 1
+    </select>
+
+    <select id="selectMonths" resultType="java.lang.String">
+        select distinct forecast_month from crm_forecast_upload
+        <where>
+            <if test="uploaderId != null"> uploader_id = #{uploaderId}</if>
+        </where>
+        order by forecast_month desc
+    </select>
+
+    <insert id="insertCrmForecastUpload" parameterType="CrmForecastUpload" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_forecast_upload
+            (uploader_id, uploader_name, dept_id, batch_no, file_name, forecast_month, status, create_time, update_time)
+        values
+            (#{uploaderId}, #{uploaderName}, #{deptId}, #{batchNo}, #{fileName}, #{forecastMonth}, #{status}, now(), now())
+    </insert>
+
+    <delete id="deleteByUploaderAndMonth">
+        delete from crm_forecast_upload
+        where uploader_id = #{uploaderId} and forecast_month = #{forecastMonth}
+    </delete>
+</mapper>

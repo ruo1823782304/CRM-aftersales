@@ -52,7 +52,7 @@ public class CrmIssueController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmIssue query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmIssue> list = issueService.selectIssueList(query);
         return getDataTable(list);
@@ -72,6 +72,14 @@ public class CrmIssueController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmIssue issue)
     {
+        // 写入范围校验：员工仅本人，管理层（总监/经理/组长）互相可写、不含员工
+        java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null && issue.getId() != null) {
+            CrmIssue cur = issueService.selectIssueById(issue.getId());
+            if (cur != null && !CrmDataScopeUtils.isOperable(writableUserIds, cur.getPrimaryResponsibleUserId())) {
+                return AjaxResult.error("无权修改该数据");
+            }
+        }
         return toAjax(issueService.updateIssue(issue));
     }
 
@@ -92,7 +100,7 @@ public class CrmIssueController extends BaseController
     public void export(HttpServletResponse response, CrmIssue query,
                        @RequestParam(required = false) String ids)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmIssue> list;
         if (ids != null && !ids.isEmpty()) {
             Long[] idArr = Arrays.stream(ids.split(","))
@@ -209,6 +217,11 @@ public class CrmIssueController extends BaseController
         List<Map<String, Object>> failDetails = new ArrayList<>();
         Set<String> seenNos = new HashSet<>();
 
+        // 数据权限门禁：仅允许导入首要责任人在当前用户可写范围内的行
+        // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限）
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        int skipNoPermission = 0;
+
         for (int i = 1; i <= sheet.getLastRowNum(); i++) {
             Row row = sheet.getRow(i);
             if (row == null) continue;
@@ -245,6 +258,11 @@ public class CrmIssueController extends BaseController
                 c.setIssueStatus(getByHeaders(row, hMap, "问题状态"));
                 c.setCurrentProgress(getByHeaders(row, hMap, "目前进度"));
                 c.setPrimaryResponsible(getByHeaders(row, hMap, "首要责任人"));
+                // 首要责任人须在当前用户可写范围内，否则跳过（不允许导入他人/员工数据）
+                if (writableUserIds != null) {
+                    Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(c.getPrimaryResponsible());
+                    if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
+                }
                 c.setIssueNo(issueNo);
                 c.setTitle(getByHeaders(row, hMap, "标题"));
                 c.setSubmitTime(getDateByHeaders(row, hMap, "提出时间"));
@@ -283,9 +301,12 @@ public class CrmIssueController extends BaseController
         resultData.put("successCount", inserted);
         resultData.put("failCount", failDetails.size());
         resultData.put("failDetails", failDetails);
-        // 命中已保留异常行 issue_no 而被跳过的问题（保留库中带流程数据的那条）
-        resultData.put("skipCount", skipped.size());
+        // 命中已保留异常行 issue_no 而被跳过的问题（保留库中带流程数据的那条）+ 越权跳过
+        resultData.put("skipCount", skipped.size() + skipNoPermission);
         resultData.put("skipDetails", skipped);
+        if (skipNoPermission > 0) {
+            resultData.put("skipSummary", "首要责任人非本人/超出可写范围 " + skipNoPermission + " 条");
+        }
         return AjaxResult.success("导入完成", resultData);
     }
 
@@ -310,7 +331,7 @@ public class CrmIssueController extends BaseController
     @GetMapping("/anomaly/list")
     public TableDataInfo anomalyList(CrmIssue query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmIssue> list = issueService.selectAnomalyList(query);
         return getDataTable(list);

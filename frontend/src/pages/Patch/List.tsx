@@ -10,7 +10,7 @@ import {
 } from '../../api/patch';
 import { getProductModes } from '../../api/contract';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
-import { usePermission } from '../../contexts/PermissionContext';
+import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
@@ -85,6 +85,7 @@ const buildDashboardPatchFilters = (urlParams: URLSearchParams): PatchFilterStat
 export default function PatchList() {
   const { modal, message } = App.useApp();
   const { canDelete } = usePermission();
+  const canWriteRow = useCanWriteRow();
   const [urlParams] = useSearchParams();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<PatchRecord[]>([]);
@@ -291,6 +292,18 @@ export default function PatchList() {
     updatePatch(data).then(() => { message.success('保存成功'); closeModal(); fetchData(); });
   };
 
+  // OPT-4: 时间格式统一为"X年X月X日"
+  const fmtDate = (v: string) => {
+    if (!v) return '-';
+    const d = dayjs(v);
+    return `${d.year()}年${d.month() + 1}月${d.date()}日`;
+  };
+  const fmtDateTime = (v: string) => {
+    if (!v) return '-';
+    const d = dayjs(v);
+    return `${d.year()}年${d.month() + 1}月${d.date()}日 ${d.format('HH:mm')}`;
+  };
+
   const columns: ColumnsType<PatchRecord> = [
     { title: '客服经理', dataIndex: 'serviceManager', width: 100 },
     { title: '客户名称', dataIndex: 'customerName', width: 130, ellipsis: true },
@@ -298,15 +311,15 @@ export default function PatchList() {
     { title: '版本', dataIndex: 'version', width: 90 },
     { title: '补丁版本编号', dataIndex: 'patchVersion', width: 130 },
     { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 140 },
-    { title: '补丁通知时间', dataIndex: 'patchNotifyTime', width: 160 },
-    { title: '补丁推送时间', dataIndex: 'patchPushTime', width: 160 },
+    { title: '补丁通知时间', dataIndex: 'patchNotifyTime', width: 170, render: (v: string) => fmtDateTime(v) },
+    { title: '补丁推送时间', dataIndex: 'patchPushTime', width: 170, render: (v: string) => fmtDateTime(v) },
     { title: '接收人', dataIndex: 'receiver', width: 80 },
     {
       title: '接收人是否确认', dataIndex: 'receiverConfirmed', width: 130,
       render: (v: string) => <Tag color={yesNoColor[v] || 'default'}>{v || '-'}</Tag>,
     },
-    { title: '建议更新时间', dataIndex: 'suggestUpdateTime', width: 120 },
-    { title: '客户更新时间', dataIndex: 'customerUpdateTime', width: 120 },
+    { title: '建议更新时间', dataIndex: 'suggestUpdateTime', width: 130, render: (v: string) => fmtDate(v) },
+    { title: '客户更新时间', dataIndex: 'customerUpdateTime', width: 130, render: (v: string) => fmtDate(v) },
     {
       title: '是否已更新', dataIndex: 'updated', width: 100,
       render: (v: string) => <Tag color={yesNoColor[v] || 'default'}>{v || '-'}</Tag>,
@@ -319,7 +332,9 @@ export default function PatchList() {
       title: '操作', width: 80, fixed: 'right',
       render: (_: any, record: PatchRecord) => (
         <div className="semi-contract-row-actions">
-          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>编辑</SemiButton>
+          {canWriteRow((record as any).serviceManagerUserId) && (
+            <SemiButton theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>编辑</SemiButton>
+          )}
         </div>
       ),
     },
@@ -457,21 +472,21 @@ export default function PatchList() {
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="serviceManager" label="客服经理" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
+                <Input disabled />
               </Form.Item>
               <Form.Item name="customerName" label="客户名称" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
+                <Input disabled />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="productModule" label="产品模块" style={{ marginBottom: 0, width: 310 }}>
-                <Select showSearch
+                <Select disabled showSearch
                   filterOption={(input, option) => (option?.children as unknown as string)?.toLowerCase().includes(input.toLowerCase())}>
                   {productModes.map(p => <Select.Option key={p} value={p}>{p}</Select.Option>)}
                 </Select>
               </Form.Item>
               <Form.Item name="version" label="版本" style={{ marginBottom: 0, width: 310 }}>
-                <Select>
+                <Select disabled>
                   {versions.map(v => <Select.Option key={v} value={v}>{v}</Select.Option>)}
                 </Select>
               </Form.Item>
@@ -486,7 +501,7 @@ export default function PatchList() {
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="patchNotifyTime" label="补丁通知时间" style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker showTime style={{ width: '100%' }} />
+                <DatePicker showTime disabled style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="patchPushTime" label="补丁推送时间" style={{ marginBottom: 0, width: 310 }}>
                 <DatePicker showTime style={{ width: '100%' }} />

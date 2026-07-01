@@ -64,7 +64,7 @@ REPLACE INTO `sys_role` VALUES (1,'超级管理员','admin',1,'1',1,1,'0','0','a
 REPLACE INTO `sys_role` VALUES (10,'总监','director',1,'4',1,1,'0','0','','2026-04-09 09:48:23','',NULL,NULL);
 REPLACE INTO `sys_role` VALUES (11,'经理','manager',2,'4',1,1,'0','0','','2026-04-09 09:48:23','admin','2026-04-15 16:05:03',NULL);
 REPLACE INTO `sys_role` VALUES (12,'组长','team_lead',3,'4',1,1,'0','0','','2026-04-09 09:48:23','',NULL,NULL);
-REPLACE INTO `sys_role` VALUES (13,'下属','staff',4,'5',1,1,'0','0','','2026-04-09 09:48:23','',NULL,NULL);
+REPLACE INTO `sys_role` VALUES (13,'员工','staff',4,'5',1,1,'0','0','','2026-04-09 09:48:23','',NULL,NULL);
 REPLACE INTO `sys_role` VALUES (14,'系统管理员','sysadmin',5,'1',1,1,'0','0','','2026-04-09 09:48:23','',NULL,NULL);
 /*!40000 ALTER TABLE `sys_role` ENABLE KEYS */;
 

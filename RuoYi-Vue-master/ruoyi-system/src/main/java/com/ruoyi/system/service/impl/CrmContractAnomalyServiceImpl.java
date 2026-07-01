@@ -17,7 +17,6 @@ import com.ruoyi.system.domain.CrmContractAnomaly;
 import com.ruoyi.system.mapper.CrmContractAnomalyMapper;
 import com.ruoyi.system.mapper.CrmContractMapper;
 import com.ruoyi.system.service.ICrmContractAnomalyService;
-import com.ruoyi.system.service.ICrmContractService;
 
 /**
  * 新签异常Service业务层处理
@@ -30,9 +29,6 @@ public class CrmContractAnomalyServiceImpl implements ICrmContractAnomalyService
 
     @Autowired
     private CrmContractMapper contractMapper;
-
-    @Autowired
-    private ICrmContractService contractService;
 
     @Override
     public List<CrmContractAnomaly> selectAnomalyList(CrmContractAnomaly query)
@@ -170,10 +166,7 @@ public class CrmContractAnomalyServiceImpl implements ICrmContractAnomalyService
         // 1. 清理孤儿异常记录（合同已被删除但异常记录残留）
         anomalyMapper.deleteOrphaned();
 
-        // 2. 刷新所有合同 focus，确保查询条件基于最新值
-        contractService.refreshFocusAll();
-
-        // 3. 反向清理：合同已不再满足触发条件且异常仍是空壳（未填写）的，自动删除
+        // 2. 反向清理：合同已不再满足触发条件且异常仍是空壳（未填写）的，自动删除
         anomalyMapper.deleteStaleShells();
 
         // 4. 查询并生成（C-4：生成时按字段自动判定异常类别/明细，用户后续仍可手动改）
@@ -221,8 +214,9 @@ public class CrmContractAnomalyServiceImpl implements ICrmContractAnomalyService
         if (!confirmed && "否".equals(c.getCanSign())) {
             return new String[]{"一类", "不能应签尽签"};
         }
-        // 3. 实际签署金额低于预测金额 → 一类（确认特殊异常后豁免；不再区分是否有理由）
-        if (!confirmed && c.getActualAmount() != null && c.getEstimatedAmount() != null
+        // 3. 实际签署金额低于预测金额且关注标识不为「大于90天」 → 一类（确认特殊异常后豁免；不再区分是否有理由）
+        if (!confirmed && !"大于90天".equals(c.getFocus())
+                && c.getActualAmount() != null && c.getEstimatedAmount() != null
                 && c.getActualAmount().compareTo(c.getEstimatedAmount()) < 0) {
             return new String[]{"一类", "实际签署金额低于预测金额"};
         }

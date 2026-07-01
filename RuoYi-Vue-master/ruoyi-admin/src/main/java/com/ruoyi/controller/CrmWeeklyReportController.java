@@ -68,15 +68,39 @@ public class CrmWeeklyReportController extends BaseController
         return success(list);
     }
 
-    /** 执行汇总 */
+    /** 执行汇总。force=false 时若有下属本周未提交任何模块，则返回未提交名单（needConfirm）而不实际汇总；force=true 强制汇总 */
     @PreAuthorize("@ss.hasPermi('system:weekly:consolidate')")
     @PostMapping("/consolidate")
-    public AjaxResult consolidate(@RequestParam(required = false) String weekKey)
+    public AjaxResult consolidate(@RequestParam(required = false) String weekKey,
+                                  @RequestParam(required = false, defaultValue = "false") boolean force)
     {
         LoginUser loginUser = SecurityUtils.getLoginUser();
         Long userId = loginUser.getUserId();
         String userName = loginUser.getUser().getNickName();
         Long deptId = loginUser.getDeptId();
+        boolean adminScope = 1L == userId;
+
+        // 校验未提交人员（admin 看全部口径，不做提交校验）：本周未提交任何模块的下属
+        if (!force && !adminScope)
+        {
+            String wk = weekKey;
+            java.util.Set<String> all = weeklyReportService.getSubordinateNames(deptId);
+            java.util.Set<String> submitted = new java.util.HashSet<>();
+            weeklyReportService.getSubmittedNamesByModule(wk, deptId).values().forEach(submitted::addAll);
+            java.util.List<String> notSubmitted = new java.util.ArrayList<>();
+            for (String name : all)
+            {
+                if (name != null && !name.equals(userName) && !submitted.contains(name)) notSubmitted.add(name);
+            }
+            if (!notSubmitted.isEmpty())
+            {
+                AjaxResult r = AjaxResult.success();
+                r.put("needConfirm", true);
+                r.put("notSubmitted", notSubmitted);
+                return r;
+            }
+        }
+
         CrmWeeklySnapshot snapshot = weeklyReportService.consolidate(userId, userName, deptId, weekKey);
         return success(snapshot);
     }
@@ -94,17 +118,23 @@ public class CrmWeeklyReportController extends BaseController
     @GetMapping("/snapshot/{id}/download")
     public void downloadSnapshot(@PathVariable Long id, HttpServletResponse response)
     {
-        CrmWeeklySnapshot snapshot = weeklyReportService.getSnapshot(id);
-        if (snapshot == null || snapshot.getFilePath() == null)
-        {
-            return;
-        }
-        File file = new File(snapshot.getFilePath());
-        if (!file.exists()) return;
-
         try
         {
+            CrmWeeklySnapshot snapshot = weeklyReportService.getSnapshot(id);
+            if (snapshot == null || snapshot.getFilePath() == null)
+            {
+                writeError(response, HttpServletResponse.SC_NOT_FOUND, "汇总快照不存在");
+                return;
+            }
+            File file = new File(snapshot.getFilePath());
+            if (!file.exists())
+            {
+                writeError(response, HttpServletResponse.SC_NOT_FOUND, "汇总文件不存在，请重新汇总");
+                return;
+            }
+
             response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            response.setContentLengthLong(file.length());
             response.setHeader("Content-Disposition", "attachment; filename=" +
                 URLEncoder.encode("周报汇总_" + snapshot.getWeekKey() + ".xlsx", "UTF-8"));
             try (FileInputStream fis = new FileInputStream(file);
@@ -119,6 +149,24 @@ public class CrmWeeklyReportController extends BaseController
         catch (Exception e)
         {
             logger.error("下载汇总Excel失败", e);
+            writeError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "下载汇总Excel失败");
+        }
+    }
+
+    /** 下载失败时向客户端返回明确的错误状态与提示，避免返回 200 空响应导致前端下载 0 字节文件 */
+    private void writeError(HttpServletResponse response, int status, String message)
+    {
+        if (response.isCommitted()) return;
+        try
+        {
+            response.reset();
+            response.setStatus(status);
+            response.setContentType("application/json;charset=UTF-8");
+            response.getWriter().write("{\"code\":" + status + ",\"msg\":\"" + message + "\"}");
+            response.getWriter().flush();
+        }
+        catch (Exception ignore)
+        {
         }
     }
 

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
-  Button, Empty, Input, Space, Spin, Table, Tabs, Tag, Typography,
+  App, Button, Drawer, Empty, Input, Space, Spin, Table, Tabs, Tag, Typography,
 } from 'antd';
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { ExportOutlined, MergeCellsOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { exportTableToCsv } from '../Dashboard/utils/exportTable';
 import PivotTable from '../../components/PivotTable';
 import type { FieldDef, PivotConfig } from '../../components/PivotTable/types';
 import { EMPTY_CONFIG } from '../../components/PivotTable/types';
@@ -12,7 +14,8 @@ import {
   getPivotFields,
   savePivotConfig,
 } from '../../api/completedAnalysis';
-import { getLatestUpload, getSheetData, getUploadList } from '../../api/completed';
+import { consolidateCompleted, getLatestUpload, getSheetData, getUploadList } from '../../api/completed';
+import { getBiWeekRange, getMonthRange, isInBiWeek, isInLastYearSamePeriod, getLastYearSamePeriodLabel } from '../../utils/timeLabels';
 import '../Dashboard/styles/dashboard.css';
 import './weekly-analysis.css';
 
@@ -27,13 +30,17 @@ const SHEETS = [
   { key: 'huikuan', label: '回款' },
 ];
 
+// 新签按 sheet 归类的行顺序（与首页看板同口径）
+const XINQIAN_SHEETS = ['xinqian_standard', 'xinqian_product', 'xinqian_work_order', 'xinqian_commerce'];
+// 各区块固定行顺序（与导出 Excel 一致）：无数据也按此顺序占位，额外大类追加在后
+const XINQIAN_ROW_ORDER = ['标准维护', '制度升级', '非专职商务'];
+const KAIPIAO_ROW_ORDER = ['标准维护', '制度升级', '非专职商务', '项目尾款'];
+const HUIKUAN_ROW_ORDER = ['标准维护', '制度升级', '非专职商务', '项目尾款'];
+
 const BOSS_SECTIONS = [
-  { sheet: 'xinqian_standard', title: '已完成新签', unitTitle: '已完成新签【单位：元】', mode: 'single', rowLabel: '标准维护' },
-  { sheet: 'kaipiao', title: '已完成开票', unitTitle: '已完成开票【单位：元】', mode: 'category' },
-  { sheet: 'huikuan', title: '已完成回款', unitTitle: '已完成回款【单位：元】', mode: 'category' },
-  { sheet: 'xinqian_product', title: '已完成制度包', unitTitle: '已完成制度包【单位：元】', mode: 'single', rowLabel: '制度包' },
-  { sheet: 'xinqian_work_order', title: '已完成工单', unitTitle: '已完成工单【单位：元】', mode: 'single', rowLabel: '工单' },
-  { sheet: 'xinqian_commerce', title: '已完成商务', unitTitle: '已完成商务【单位：元】', mode: 'single', rowLabel: '商务' },
+  { sheet: 'xinqian', sheets: XINQIAN_SHEETS, title: '已完成新签', unitTitle: '已完成新签【单位：元】', mode: 'xinqian', rowOrder: XINQIAN_ROW_ORDER },
+  { sheet: 'kaipiao', title: '已完成开票', unitTitle: '已完成开票【单位：元】', mode: 'category', rowOrder: KAIPIAO_ROW_ORDER },
+  { sheet: 'huikuan', title: '已完成回款', unitTitle: '已完成回款【单位：元】', mode: 'category', rowOrder: HUIKUAN_ROW_ORDER },
 ];
 
 interface SheetState {
@@ -46,16 +53,18 @@ interface SheetState {
 
 type BossSection = {
   sheet: string;
+  sheets?: string[];
   title: string;
   unitTitle: string;
   mode: string;
-  rowLabel?: string;
+  rowOrder?: string[];
 };
 
 type BossRow = {
   key: string;
   category: string;
   thisWeek: number;
+  biWeek: number;
   thisMonth: number;
   thisYear: number;
   lastYearSamePeriod: number;
@@ -67,12 +76,32 @@ const money = (value: any) => (Number(value) || 0).toLocaleString('zh-CN', {
   maximumFractionDigits: 2,
 });
 
+// 把 createTime（"yyyy-MM-dd HH:mm:ss"）格式化为 M.D，如 6.1
+function formatMonthDay(createTime: any): string {
+  const text = String(createTime ?? '').slice(0, 10);
+  const [, m, d] = text.split('-');
+  return m && d ? `${Number(m)}.${Number(d)}` : '';
+}
+
+// 已完成快照数据来源说明：汇总（组长及以上）与个人上传文案不同
+function completedDataSource(uploadInfo: any): string {
+  const md = formatMonthDay(uploadInfo?.createTime);
+  const name = uploadInfo?.uploaderName || '';
+  return uploadInfo?.status === '已汇总'
+    ? `数据来源：${md}汇总${name}提交已完成数据`
+    : `数据来源：${md}${name}提交已完成数据`;
+}
+
 export default function CompletedAnalysis() {
+  const { modal, message } = App.useApp();
   const [manager, setManager] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [loading, setLoading] = useState(false);
   const [uploadInfo, setUploadInfo] = useState<any>(null);
   const [sections, setSections] = useState<Record<string, BossRow[]>>({});
+  // 各 section 当前快照原始行（含 __sheet 标记），供明细穿透使用
+  const [rawSections, setRawSections] = useState<Record<string, any[]>>({});
+  const [drill, setDrill] = useState<{ open: boolean; title: string; rows: any[] }>({ open: false, title: '', rows: [] });
 
   const loadBossView = useCallback(async () => {
     setLoading(true);
@@ -82,6 +111,7 @@ export default function CompletedAnalysis() {
       setUploadInfo(currentUpload || null);
       if (!currentUpload?.id) {
         setSections({});
+        setRawSections({});
         return;
       }
 
@@ -90,18 +120,56 @@ export default function CompletedAnalysis() {
       const historyUpload = (uploadListRes.data || []).find((item: any) => item.status === `历史导入-${lastYear}`);
 
       const nextSections: Record<string, BossRow[]> = {};
+      const nextRaw: Record<string, any[]> = {};
       await Promise.all(BOSS_SECTIONS.map(async section => {
+        const sheets = section.sheets || [section.sheet];
         const [currentRows, lastYearRows] = await Promise.all([
-          loadParsedRows(currentUpload.id, section.sheet),
-          historyUpload?.id ? loadParsedRows(historyUpload.id, section.sheet) : Promise.resolve([]),
+          loadTaggedRows(currentUpload.id, sheets),
+          historyUpload?.id ? loadTaggedRows(historyUpload.id, sheets) : Promise.resolve([]),
         ]);
         nextSections[section.sheet] = buildBossRows(section, currentRows, lastYearRows, manager, customerName);
+        nextRaw[section.sheet] = currentRows;
       }));
       setSections(nextSections);
+      setRawSections(nextRaw);
     } finally {
       setLoading(false);
     }
   }, [customerName, manager]);
+
+  // 明细穿透：按 section + 大类 + 时间维度过滤原始行，弹出明细
+  const openDrill = useCallback((section: BossSection, category: string, period: 'thisWeek' | 'biWeek' | 'thisMonth' | 'thisYear') => {
+    const now = new Date();
+    const periodLabel = { thisWeek: '本周签署', biWeek: '双周', thisMonth: '本月', thisYear: '本年' }[period];
+    const rows = (rawSections[section.sheet] || []).filter(row => {
+      const sheet = row.__sheet || section.sheet;
+      if (!matchesFilters(sheet, row, manager, customerName)) return false;
+      if (categoryOf(section, sheet, row) !== category) return false;
+      if (period === 'thisWeek') return isThisWeekByNature(sheet, row);
+      const date = dateOf(sheet, row);
+      if (!date) return period === 'thisYear';
+      if (period === 'biWeek') return isInBiWeek(date, now);
+      if (period === 'thisMonth') return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+      return date.getFullYear() === now.getFullYear();
+    });
+    setDrill({ open: true, title: `${section.title} · ${category} · ${periodLabel}（${rows.length} 条）`, rows });
+  }, [rawSections, manager, customerName]);
+
+  // 汇总下级上传的已完成数据到当前账号，成功后刷新老板视图
+  const handleConsolidate = useCallback(() => {
+    modal.confirm({
+      title: '汇总确认',
+      content: '确认将下级上传的已完成数据汇总到当前账号下？',
+      okText: '确认汇总',
+      cancelText: '取消',
+      onOk() {
+        return consolidateCompleted().then(() => {
+          message.success('汇总完成');
+          loadBossView();
+        });
+      },
+    });
+  }, [modal, message, loadBossView]);
 
   useEffect(() => {
     loadBossView();
@@ -117,6 +185,7 @@ export default function CompletedAnalysis() {
         <Space wrap>
           <Input allowClear prefix={<SearchOutlined />} placeholder="责任人" value={manager} onChange={(e) => setManager(e.target.value)} className="weekly-filter-input" />
           <Input allowClear prefix={<SearchOutlined />} placeholder="客户名称" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="weekly-filter-input" />
+          <Button type="primary" icon={<MergeCellsOutlined />} onClick={handleConsolidate}>汇总</Button>
           <Button icon={<ReloadOutlined />} onClick={loadBossView}>刷新</Button>
         </Space>
       </div>
@@ -132,7 +201,7 @@ export default function CompletedAnalysis() {
                 <div className="dashboard-glass-card weekly-main-card">
                   <div className="weekly-meta-row">
                     {uploadInfo ? (
-                      <Tag color="green">快照：{uploadInfo.fileName || '已完成数据'}</Tag>
+                      <Tag color="green">{completedDataSource(uploadInfo)}</Tag>
                     ) : (
                       <Tag color="default">暂无已完成快照</Tag>
                     )}
@@ -147,6 +216,8 @@ export default function CompletedAnalysis() {
                           title={section.title}
                           unitTitle={section.unitTitle}
                           rows={sections[section.sheet] || buildBossRows(section, [], [], manager, customerName)}
+                          onDrill={(category, period) => openDrill(section, category, period)}
+                          onExport={() => exportBossSection(section, sections[section.sheet] || [])}
                         />
                       ))}
                     </div>
@@ -164,30 +235,44 @@ export default function CompletedAnalysis() {
           },
         ]}
       />
+
+      <DrillDrawer
+        open={drill.open}
+        title={drill.title}
+        rows={drill.rows}
+        onClose={() => setDrill(d => ({ ...d, open: false }))}
+      />
     </div>
   );
 }
 
-async function loadParsedRows(uploadId: number, sheetType: string) {
-  const res: any = await getSheetData(uploadId, sheetType);
-  return (res.data || []).map((row: any) => {
-    try {
-      return row.dataJson ? JSON.parse(row.dataJson) : {};
-    } catch {
-      return {};
-    }
-  });
+// 加载并合并多个 sheet 的行，给每行打上来源 sheet（__sheet），供按行归类/取值
+async function loadTaggedRows(uploadId: number, sheetTypes: string[]) {
+  const all = await Promise.all(sheetTypes.map(async (sheetType) => {
+    const res: any = await getSheetData(uploadId, sheetType);
+    return (res.data || []).map((row: any) => {
+      let parsed: any = {};
+      try {
+        parsed = row.dataJson ? JSON.parse(row.dataJson) : {};
+      } catch {
+        parsed = {};
+      }
+      parsed.__sheet = sheetType;
+      return parsed;
+    });
+  }));
+  return all.flat();
 }
 
 function buildBossRows(section: BossSection, currentRows: any[], lastYearRows: any[], manager: string, customerName: string) {
   const now = new Date();
-  const lastYear = now.getFullYear() - 1;
   const groups: Record<string, BossRow> = {};
   const ensureRow = (category: string) => {
     groups[category] ||= {
       key: category,
       category,
       thisWeek: 0,
+      biWeek: 0,
       thisMonth: 0,
       thisYear: 0,
       lastYearSamePeriod: 0,
@@ -195,15 +280,18 @@ function buildBossRows(section: BossSection, currentRows: any[], lastYearRows: a
     return groups[category];
   };
 
-  if (section.mode === 'single') ensureRow(section.rowLabel || section.title.replace(/^已完成/, ''));
+  // 按区块固定行顺序占位（无数据也显示），额外大类在累加时按出现顺序追加在后
+  (section.rowOrder || []).forEach(ensureRow);
 
   currentRows.forEach(row => {
-    if (!matchesFilters(section.sheet, row, manager, customerName)) return;
-    const target = ensureRow(categoryOf(section, row));
-    const amount = amountOf(section.sheet, row);
-    const date = dateOf(section.sheet, row);
+    const sheet = row.__sheet || section.sheet;
+    if (!matchesFilters(sheet, row, manager, customerName)) return;
+    const target = ensureRow(categoryOf(section, sheet, row));
+    const amount = amountOf(sheet, row);
+    const date = dateOf(sheet, row);
+    if (isThisWeekByNature(sheet, row)) target.thisWeek += amount; // 本周：性质含"本周"
     if (date) {
-      if (isSameWeek(date, now)) target.thisWeek += amount;
+      if (isInBiWeek(date, now)) target.biWeek += amount;
       if (date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth()) target.thisMonth += amount;
       if (date.getFullYear() === now.getFullYear()) target.thisYear += amount;
     } else {
@@ -212,10 +300,12 @@ function buildBossRows(section: BossSection, currentRows: any[], lastYearRows: a
   });
 
   lastYearRows.forEach(row => {
-    if (!matchesFilters(section.sheet, row, manager, customerName)) return;
-    const date = dateOf(section.sheet, row);
-    if (!date || date.getFullYear() !== lastYear) return;
-    ensureRow(categoryOf(section, row)).lastYearSamePeriod += amountOf(section.sheet, row);
+    const sheet = row.__sheet || section.sheet;
+    if (!matchesFilters(sheet, row, manager, customerName)) return;
+    const date = dateOf(sheet, row);
+    // 去年同期：去年年初 ~ 去年「上周五同月日」（相对今天）
+    if (!date || !isInLastYearSamePeriod(date, now)) return;
+    ensureRow(categoryOf(section, sheet, row)).lastYearSamePeriod += amountOf(sheet, row);
   });
 
   const rows = Object.values(groups);
@@ -223,6 +313,7 @@ function buildBossRows(section: BossSection, currentRows: any[], lastYearRows: a
     key: 'total',
     category: '小计(元)',
     thisWeek: sum.thisWeek + row.thisWeek,
+    biWeek: sum.biWeek + row.biWeek,
     thisMonth: sum.thisMonth + row.thisMonth,
     thisYear: sum.thisYear + row.thisYear,
     lastYearSamePeriod: sum.lastYearSamePeriod + row.lastYearSamePeriod,
@@ -231,6 +322,7 @@ function buildBossRows(section: BossSection, currentRows: any[], lastYearRows: a
     key: 'total',
     category: '小计(元)',
     thisWeek: 0,
+    biWeek: 0,
     thisMonth: 0,
     thisYear: 0,
     lastYearSamePeriod: 0,
@@ -247,10 +339,14 @@ function matchesFilters(sheet: string, row: any, manager: string, customerName: 
   return (!managerText || person.includes(managerText)) && (!customerText || customer.includes(customerText));
 }
 
-function categoryOf(section: BossSection, row: any) {
-  if (section.mode === 'single') return section.rowLabel || section.title.replace(/^已完成/, '');
-  if (section.sheet === 'kaipiao') return mapCategory(row['开票大类'] || '其他');
-  if (section.sheet === 'huikuan') return mapCategory(row['回款大类'] || '其他');
+function categoryOf(section: BossSection, sheet: string, row: any) {
+  if (section.mode === 'xinqian') {
+    if (sheet === 'xinqian_standard') return '标准维护';
+    if (sheet === 'xinqian_product') return '制度升级';
+    return '非专职商务'; // xinqian_work_order / xinqian_commerce
+  }
+  if (sheet === 'kaipiao') return mapCategory(row['开票大类'] || '其他');
+  if (sheet === 'huikuan') return mapCategory(row['回款大类'] || '其他');
   return section.title.replace(/^已完成/, '');
 }
 
@@ -292,32 +388,49 @@ function customerOf(sheet: string, row: any) {
   return String(row['客户名称'] || '');
 }
 
-function isSameWeek(a: Date, b: Date) {
-  const startOfWeek = (date: Date) => {
-    const copy = new Date(date);
-    const day = copy.getDay() || 7;
-    copy.setHours(0, 0, 0, 0);
-    copy.setDate(copy.getDate() - day + 1);
-    return copy.getTime();
-  };
-  return startOfWeek(a) === startOfWeek(b);
+// 本周改为按已完成数据的"性质"字段判定：性质值含"本周"即计入（本周签署/本周开票/本周回款）
+// 注意排除"本月签署（非本周）"——它也含子串"本周"（在"非本周"中），不能计入本周
+function isThisWeekByNature(sheet: string, row: any) {
+  const field = sheet === 'kaipiao' ? '开票性质' : sheet === 'huikuan' ? '回款性质' : '新签性质';
+  const nature = String(row[field] ?? '');
+  return nature.includes('本周') && !nature.includes('非本周');
 }
 
-function CompletedBossTable({ title, unitTitle, rows }: { title: string; unitTitle: string; rows: BossRow[] }) {
+type DrillPeriod = 'thisWeek' | 'biWeek' | 'thisMonth' | 'thisYear';
+
+function CompletedBossTable({ title, unitTitle, rows, onDrill, onExport }: {
+  title: string;
+  unitTitle: string;
+  rows: BossRow[];
+  onDrill: (category: string, period: DrillPeriod) => void;
+  onExport: () => void;
+}) {
+  // 金额单元格：非小计行且金额>0 时渲染为蓝色可点击，穿透对应明细
+  const drillCell = (period: DrillPeriod) => (value: any, row: BossRow) => {
+    const v = Number(value) || 0;
+    if (row.isSummary || v <= 0) return money(value);
+    return (
+      <span style={{ cursor: 'pointer', color: '#0071e3' }} onClick={() => onDrill(row.category, period)} title="点击查看明细">
+        {money(value)}
+      </span>
+    );
+  };
   return (
     <div className="chart-container weekly-section">
-      <div className="chart-title-row">
+      <div className="chart-title-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div className="chart-title">{unitTitle}</div>
+        <Button size="small" icon={<ExportOutlined />} onClick={onExport}>导出</Button>
       </div>
       <Table
         rowKey="key"
         dataSource={rows}
         columns={[
           { title, dataIndex: 'category', key: 'category', width: 160 },
-          { title: '本周', dataIndex: 'thisWeek', key: 'thisWeek', align: 'right' as const, render: money },
-          { title: '本月', dataIndex: 'thisMonth', key: 'thisMonth', align: 'right' as const, render: money },
-          { title: '本年', dataIndex: 'thisYear', key: 'thisYear', align: 'right' as const, render: money },
-          { title: `${new Date().getFullYear() - 1}年同期`, dataIndex: 'lastYearSamePeriod', key: 'lastYearSamePeriod', align: 'right' as const, render: money },
+          { title: '本周签署', dataIndex: 'thisWeek', key: 'thisWeek', align: 'right' as const, render: drillCell('thisWeek') },
+          { title: `双周（${getBiWeekRange()}）`, dataIndex: 'biWeek', key: 'biWeek', align: 'right' as const, render: drillCell('biWeek') },
+          { title: `本月（${getMonthRange()}）`, dataIndex: 'thisMonth', key: 'thisMonth', align: 'right' as const, render: drillCell('thisMonth') },
+          { title: `本年（${new Date().getFullYear()}年）`, dataIndex: 'thisYear', key: 'thisYear', align: 'right' as const, render: drillCell('thisYear') },
+          { title: getLastYearSamePeriodLabel(), dataIndex: 'lastYearSamePeriod', key: 'lastYearSamePeriod', align: 'right' as const, render: money },
         ]}
         size="small"
         pagination={false}
@@ -327,6 +440,68 @@ function CompletedBossTable({ title, unitTitle, rows }: { title: string; unitTit
         scroll={{ x: 'max-content' }}
       />
     </div>
+  );
+}
+
+// 导出某个 section 的老板视图聚合表为 CSV
+function exportBossSection(section: BossSection, rows: BossRow[]) {
+  exportTableToCsv(section.title, [
+    { title: section.title, get: (r: BossRow) => r.category },
+    { title: '本周签署', get: (r: BossRow) => r.thisWeek },
+    { title: `双周（${getBiWeekRange()}）`, get: (r: BossRow) => r.biWeek },
+    { title: `本月（${getMonthRange()}）`, get: (r: BossRow) => r.thisMonth },
+    { title: `本年（${new Date().getFullYear()}年）`, get: (r: BossRow) => r.thisYear },
+    { title: getLastYearSamePeriodLabel(), get: (r: BossRow) => r.lastYearSamePeriod },
+  ], rows);
+}
+
+// 明细穿透抽屉：动态列展示原始行；合同编号可点击跳转到合同列表
+function DrillDrawer({ open, title, rows, onClose }: {
+  open: boolean;
+  title: string;
+  rows: any[];
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  // 取所有行键的并集作为列（排除内部标记 __sheet），优先把合同编号/客户名称放前面
+  const keys = Array.from(new Set(rows.flatMap(r => Object.keys(r || {})))).filter(k => k !== '__sheet');
+  const PRIORITY = ['合同编号', '客户名称', '实际客户名称', '客服专员', '客户经理', '开票责任人', '回款责任人'];
+  keys.sort((a, b) => {
+    const ia = PRIORITY.indexOf(a); const ib = PRIORITY.indexOf(b);
+    if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    return 0;
+  });
+  const columns = keys.map(key => ({
+    title: key,
+    dataIndex: key,
+    key,
+    width: ['客户名称', '实际客户名称', '合同名称', '产品名称'].includes(key) ? 200 : 130,
+    ellipsis: true,
+    render: (value: any) => {
+      if (key === '合同编号' && value) {
+        return (
+          <span style={{ cursor: 'pointer', color: '#0071e3' }}
+            onClick={() => navigate(`/contract/list?contractNo=${encodeURIComponent(String(value))}`)}
+            title="跳转到合同新签">
+            {value}
+          </span>
+        );
+      }
+      return value ?? '-';
+    },
+  }));
+  return (
+    <Drawer title={title} open={open} onClose={onClose} width={920} destroyOnHidden>
+      <Table
+        rowKey={(_, i) => String(i)}
+        dataSource={rows}
+        columns={columns}
+        size="small"
+        bordered
+        pagination={{ pageSize: 20, showSizeChanger: true }}
+        scroll={{ x: 'max-content' }}
+      />
+    </Drawer>
   );
 }
 
@@ -390,6 +565,12 @@ function AdvancedPivotAnalysis() {
       [sheetKey]: { ...prev[sheetKey], config },
     }));
     savePivotConfig(sheetKey, JSON.stringify(config)).catch(() => {});
+  }, []);
+
+  // Tabs 的 onChange 不会在首个默认激活的标签上触发，需主动加载第一个数据表
+  useEffect(() => {
+    loadSheet(SHEETS[0].key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (

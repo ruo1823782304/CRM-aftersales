@@ -19,6 +19,7 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.system.domain.CrmCompletedData;
 import com.ruoyi.system.domain.CrmCompletedUpload;
 import com.ruoyi.system.service.ICrmCompletedService;
+import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
  * 已完成数据Controller
@@ -75,12 +76,16 @@ public class CrmCompletedController extends BaseController
         return success(result);
     }
 
-    /** 导入历史年份已完成数据：用于同期统计，不覆盖当前快照 */
+    /** 导入历史年份已完成数据：用于同期统计，不覆盖当前快照。仅管理员可维护 */
     @PreAuthorize("@ss.hasPermi('system:completed:import')")
     @PostMapping("/importHistory")
     public AjaxResult importHistory(@RequestParam("file") MultipartFile file,
                                     @RequestParam("year") Integer year)
     {
+        if (!CrmRoleLevelUtils.canSystemSettings())
+        {
+            return AjaxResult.error("无权限：历史数据仅管理员可维护");
+        }
         LoginUser loginUser = SecurityUtils.getLoginUser();
         Long userId = loginUser.getUserId();
         String userName = loginUser.getUser().getNickName();
@@ -172,6 +177,10 @@ public class CrmCompletedController extends BaseController
             try (XSSFWorkbook wb = new XSSFWorkbook();
                  OutputStream os = response.getOutputStream())
             {
+                // 金额列统一两位小数显示（仅展示，不改底层数值）
+                org.apache.poi.ss.usermodel.CellStyle amountStyle = wb.createCellStyle();
+                amountStyle.setDataFormat(wb.createDataFormat().getFormat("0.00"));
+
                 for (int s = 0; s < sheetTypes.length; s++)
                 {
                     Sheet sheet = wb.createSheet(sheetNames[s]);
@@ -197,8 +206,28 @@ public class CrmCompletedController extends BaseController
                             Map<String, Object> rowData = jsonMapper.readValue(d.getDataJson(), Map.class);
                             for (int c = 0; c < cols.size(); c++)
                             {
-                                Object val = rowData.get(cols.get(c).get("title"));
-                                row.createCell(c).setCellValue(val != null ? val.toString() : "");
+                                String title = cols.get(c).get("title");
+                                Object val = rowData.get(title);
+                                Cell cell = row.createCell(c);
+                                String sval = val == null ? "" : val.toString();
+                                if (sval.isEmpty())
+                                {
+                                    cell.setCellValue("");
+                                }
+                                else if (title != null && title.contains("金额"))
+                                {
+                                    Double amt = parseExportAmount(sval);
+                                    if (amt != null) { cell.setCellValue(amt); cell.setCellStyle(amountStyle); }
+                                    else cell.setCellValue(sval);
+                                }
+                                else if (title != null && (title.contains("时间") || title.contains("日期")))
+                                {
+                                    cell.setCellValue(toDateOnly(sval));
+                                }
+                                else
+                                {
+                                    cell.setCellValue(sval);
+                                }
                             }
                         }
                         catch (Exception ignored) {}
@@ -212,6 +241,38 @@ public class CrmCompletedController extends BaseController
         {
             logger.error("导出已完成数据失败", e);
         }
+    }
+
+    /** 金额字符串转数字（去千分位/空白）；非数字返回 null */
+    private Double parseExportAmount(String s)
+    {
+        if (s == null) return null;
+        String t = s.replace(",", "").replace("，", "").trim();
+        if (t.isEmpty()) return null;
+        try { return Double.valueOf(t); }
+        catch (Exception e) { return null; }
+    }
+
+    /** 把各种日期字符串规整为 yyyy/MM/dd；无法解析则原样返回 */
+    private String toDateOnly(String s)
+    {
+        if (s == null) return "";
+        String t = s.trim();
+        if (t.isEmpty()) return "";
+        String[] patterns = { "yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss",
+                "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm", "yyyy-MM-dd", "yyyy/MM/dd" };
+        for (String p : patterns)
+        {
+            try
+            {
+                java.text.SimpleDateFormat in = new java.text.SimpleDateFormat(p);
+                in.setLenient(false);
+                java.util.Date d = in.parse(t);
+                return new java.text.SimpleDateFormat("yyyy/MM/dd").format(d);
+            }
+            catch (Exception ignored) {}
+        }
+        return t;
     }
 
     /** 动态生成模板 */

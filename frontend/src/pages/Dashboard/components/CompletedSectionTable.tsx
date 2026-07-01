@@ -3,10 +3,12 @@ import { Table, Empty } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import SectionHeader from './SectionHeader';
 import { exportTableToCsv } from '../utils/exportTable';
+import { getWeekRange, getBiWeekRange, getMonthRange, getLastYearSamePeriodLabel } from '../../../utils/timeLabels';
 
 interface SectionRow {
   category: string;
   thisWeek: number;
+  biWeek?: number;
   thisMonth: number;
   thisYear: number;
   lastYearSamePeriod: number;
@@ -15,6 +17,7 @@ interface SectionRow {
 interface SectionData {
   rows?: SectionRow[];
   totalThisWeek?: number;
+  totalBiWeek?: number;
   totalThisMonth?: number;
   totalThisYear?: number;
   totalLastYear?: number;
@@ -55,6 +58,7 @@ const CompletedSectionTable: React.FC<CompletedSectionTableProps> = ({ section, 
       key: i,
       category: cat,
       thisWeek: Number(r?.thisWeek) || 0,
+      biWeek: Number(r?.biWeek) || 0,
       thisMonth: Number(r?.thisMonth) || 0,
       thisYear: Number(r?.thisYear) || 0,
       lastYear: Number(r?.lastYearSamePeriod) || 0,
@@ -66,11 +70,18 @@ const CompletedSectionTable: React.FC<CompletedSectionTableProps> = ({ section, 
     key: orderedCats.length,
     category: '小计(元)',
     thisWeek: Number(section.totalThisWeek) || 0,
+    biWeek: Number(section.totalBiWeek) || 0,
     thisMonth: Number(section.totalThisMonth) || 0,
     thisYear: Number(section.totalThisYear) || 0,
     lastYear: Number(section.totalLastYear) || 0,
     isSubtotal: true,
   });
+
+  const weekLabel = `本周（${getWeekRange()}）`;
+  const biWeekLabel = `双周（${getBiWeekRange()}）`;
+  const monthLabel = `本月（${getMonthRange()}）`;
+  const yearLabel = `本年（${new Date().getFullYear()}年）`;
+  const lastYearLabel = getLastYearSamePeriodLabel();
 
   const columns: ColumnsType<typeof dataRows[0]> = [
     {
@@ -79,11 +90,12 @@ const CompletedSectionTable: React.FC<CompletedSectionTableProps> = ({ section, 
       width: 180,
       render: (v, r) => (r.isSubtotal ? <span style={{ fontWeight: 700 }}>{v}</span> : v),
     },
-    { title: '本周', dataIndex: 'thisWeek', align: 'right', render: fmt },
-    { title: '本月', dataIndex: 'thisMonth', align: 'right', render: fmt },
-    { title: '本年', dataIndex: 'thisYear', align: 'right', render: fmt },
+    { title: weekLabel, dataIndex: 'thisWeek', align: 'right', render: fmt },
+    { title: biWeekLabel, dataIndex: 'biWeek', align: 'right', render: fmt },
+    { title: monthLabel, dataIndex: 'thisMonth', align: 'right', render: fmt },
+    { title: yearLabel, dataIndex: 'thisYear', align: 'right', render: fmt },
     {
-      title: `${new Date().getFullYear() - 1}年同期`,
+      title: lastYearLabel,
       dataIndex: 'lastYear',
       align: 'right',
       render: fmt,
@@ -93,10 +105,11 @@ const CompletedSectionTable: React.FC<CompletedSectionTableProps> = ({ section, 
   const handleExport = () => {
     exportTableToCsv(title, [
       { title, get: (r: any) => r.category },
-      { title: '本周', get: (r: any) => r.thisWeek },
-      { title: '本月', get: (r: any) => r.thisMonth },
-      { title: '本年', get: (r: any) => r.thisYear },
-      { title: `${new Date().getFullYear() - 1}年同期`, get: (r: any) => r.lastYear },
+      { title: weekLabel, get: (r: any) => r.thisWeek },
+      { title: biWeekLabel, get: (r: any) => r.biWeek },
+      { title: monthLabel, get: (r: any) => r.thisMonth },
+      { title: yearLabel, get: (r: any) => r.thisYear },
+      { title: lastYearLabel, get: (r: any) => r.lastYear },
     ], dataRows);
   };
 

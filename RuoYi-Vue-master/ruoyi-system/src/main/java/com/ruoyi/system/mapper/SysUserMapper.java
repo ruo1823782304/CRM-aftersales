@@ -189,4 +189,9 @@ public interface SysUserMapper
      * 根据用户ID列表查询 [userId, nickName] 列表
      */
     public List<java.util.Map<String, Object>> selectUserBriefsByUserIds(@Param("userIds") List<Long> userIds);
+
+    /**
+     * 查询拥有指定角色 role_key 的全部在职用户 user_id（用于角色分层写入门禁）
+     */
+    public List<Long> selectActiveUserIdsByRoleKeys(@Param("roleKeys") List<String> roleKeys);
 }

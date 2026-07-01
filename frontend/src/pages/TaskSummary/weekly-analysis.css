@@ -107,20 +107,33 @@
 }
 
 .weekly-pivot-table .weekly-danger-row > td {
-  background: #d90000 !important;
+  background: #ffccc7 !important;
   color: #000;
   font-weight: 700;
 }
 
 .weekly-pivot-table .weekly-danger-row:hover > td {
-  background: #c40000 !important;
+  background: #ffa39e !important;
 }
 
 .weekly-pivot-table .weekly-danger-row .ant-table-cell-row-hover {
-  background: #c40000 !important;
+  background: #ffa39e !important;
 }
 
 .weekly-pivot-table .subtotal-row > td {
+  font-weight: 700;
+}
+
+.weekly-anomaly-matrix .ant-table-row {
+  cursor: default;
+}
+
+.weekly-drilldown-number {
+  cursor: pointer;
+  color: #0071e3;
+}
+
+.weekly-anomaly-matrix .subtotal-row .weekly-drilldown-number {
   font-weight: 700;
 }
 

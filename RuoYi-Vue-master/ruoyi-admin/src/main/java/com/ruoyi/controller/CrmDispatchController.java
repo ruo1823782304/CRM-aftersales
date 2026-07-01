@@ -146,9 +146,12 @@ public class CrmDispatchController extends BaseController
         wbk.close();
 
         int success = dispatchService.importContracts(rows);
+        // 导入即重算节点：已填合同编号的任务自动完成签署阶段节点并清理其后续待办
+        int generated = dispatchService.generateNodes(year);
         Map<String, Object> data = new HashMap<>();
         data.put("successCount", success);
         data.put("skipCount", skipNoPermission);
+        data.put("generatedCount", generated);
         data.put("analysis", dispatchService.analysis(year));
         return AjaxResult.success("导入完成", data);
     }
@@ -223,6 +226,13 @@ public class CrmDispatchController extends BaseController
     }
 
     @PreAuthorize("@ss.hasPermi('system:dispatch:list')")
+    @GetMapping("/years")
+    public AjaxResult years()
+    {
+        return success(dispatchService.taskYearOptions());
+    }
+
+    @PreAuthorize("@ss.hasPermi('system:dispatch:list')")
     @GetMapping("/plan")
     public AjaxResult plan(@RequestParam(required = false) Integer year,
                            @RequestParam(required = false) String source,
@@ -256,7 +266,7 @@ public class CrmDispatchController extends BaseController
     @GetMapping("/ledger")
     public TableDataInfo ledger(CrmDispatchTask query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        // 台账为全局只读视图，不设数据范围限制（所有已下发任务均可见）
         startPage();
         List<CrmDispatchTask> list = dispatchService.selectMyTasks(query);
         return getDataTable(list);
@@ -267,7 +277,7 @@ public class CrmDispatchController extends BaseController
     @GetMapping("/exportTask")
     public void exportTask(HttpServletResponse response, CrmDispatchTask query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        // 台账导出不设数据范围限制，导出全部已下发任务
         List<CrmDispatchTask> list = dispatchService.selectMyTasks(query);
         ExcelUtil<CrmDispatchTask> util = new ExcelUtil<>(CrmDispatchTask.class);
         util.exportExcel(response, list, "任务台账数据");

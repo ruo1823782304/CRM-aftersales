@@ -7,16 +7,33 @@ import { getServiceStats } from '../../../api/dashboard';
 
 const num = (value: any) => Number(value) || 0;
 
+const DEFAULT_SERVICE_STATS = {
+  progressByManager: [],
+  anomalyStats: [],
+  anomalyTrend: [],
+};
+
 const ServicePanel: React.FC = () => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     getServiceStats()
-      .then((res: any) => setData(res.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .then((res: any) => {
+        if (!cancelled) setData(res.data || DEFAULT_SERVICE_STATS);
+      })
+      .catch(() => {
+        if (!cancelled) setData(DEFAULT_SERVICE_STATS);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (loading) return <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>;

@@ -36,7 +36,7 @@ public class CrmCustomerServiceController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmCustomerService query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmCustomerService> list = customerServiceService.selectList(query);
         return getDataTable(list);
@@ -54,6 +54,15 @@ public class CrmCustomerServiceController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmCustomerService service)
     {
+        // 写入范围校验：员工仅本人，管理层同部互写、不含员工
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null) {
+            Long respUserId = service.getResponsibleUserId();
+            if (respUserId == null) respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(service.getResponsible());
+            if (respUserId != null && !CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) {
+                return AjaxResult.error("无权新增该责任人的数据");
+            }
+        }
         return toAjax(customerServiceService.insert(service));
     }
 
@@ -62,6 +71,14 @@ public class CrmCustomerServiceController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmCustomerService service)
     {
+        // 写入范围校验：员工仅本人，管理层（总监/经理/组长）互相可写、不含员工
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null && service.getId() != null) {
+            CrmCustomerService cur = customerServiceService.selectById(service.getId());
+            if (cur != null && !CrmDataScopeUtils.isOperable(writableUserIds, cur.getResponsibleUserId())) {
+                return AjaxResult.error("无权修改该数据");
+            }
+        }
         return toAjax(customerServiceService.update(service));
     }
 
@@ -89,7 +106,7 @@ public class CrmCustomerServiceController extends BaseController
     public void export(HttpServletResponse response, CrmCustomerService query,
                        @RequestParam(required = false) String ids)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmCustomerService> list;
         if (ids != null && !ids.isEmpty()) {
             Long[] idArr = Arrays.stream(ids.split(","))
@@ -182,9 +199,9 @@ public class CrmCustomerServiceController extends BaseController
             }
         }
 
-        // 数据权限门禁：仅允许导入客户经理在当前用户可操作范围内的行
-        // （staff=仅本人 / leader=本部门及以下 / admin=不限）
-        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        // 数据权限门禁：仅允许导入客户经理在当前用户可写范围内的行
+        // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限）
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         int skipNoPermission = 0;
 
         int currentYear = Calendar.getInstance().get(Calendar.YEAR);
@@ -202,10 +219,10 @@ public class CrmCustomerServiceController extends BaseController
                 CrmCustomerService svc = new CrmCustomerService();
                 svc.setCustomerName(customerName);
                 svc.setResponsible(getByHeaders(row, hMap, "客户经理"));
-                // 客户经理须在当前用户可操作范围内，否则跳过（不允许导入他人/超范围数据）
-                if (operableUserIds != null) {
+                // 客户经理须在当前用户可写范围内，否则跳过（不允许导入他人/员工数据）
+                if (writableUserIds != null) {
                     Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(svc.getResponsible());
-                    if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                    if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
                 }
                 svc.setCustomerGrade(getByHeaders(row, hMap, "客户分级"));
                 svc.setVisitFreq(getIntByHeaders(row, hMap, "回访频率"));
@@ -232,7 +249,7 @@ public class CrmCustomerServiceController extends BaseController
         resultData.put("failDetails", failDetails);
         resultData.put("skipCount", skipNoPermission);
         if (skipNoPermission > 0) {
-            resultData.put("skipSummary", "客户经理非本人/超出可操作范围 " + skipNoPermission + " 条");
+            resultData.put("skipSummary", "客户经理非本人/超出可写范围 " + skipNoPermission + " 条");
         }
         return AjaxResult.success("导入完成", resultData);
     }

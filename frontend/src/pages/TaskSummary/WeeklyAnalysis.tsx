@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import {
-  App, Button, Col, Drawer, Empty, Input, Progress, Row, Segmented, Space,
+  App, Button, Col, Drawer, Empty, Input, Progress, Row, Space,
   Spin, Table, Tabs, Tag, Typography,
 } from 'antd';
 import {
-  BarChartOutlined, DownloadOutlined, ExportOutlined, ReloadOutlined, SearchOutlined,
+  BarChartOutlined, DownloadOutlined, ExportOutlined, MergeCellsOutlined, ReloadOutlined, SearchOutlined,
 } from '@ant-design/icons';
+import { consolidate, getCurrentWeek } from '../../api/weeklyReport';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
 import PivotTable from '../../components/PivotTable';
 import type { FieldDef, PivotConfig } from '../../components/PivotTable/types';
 import { EMPTY_CONFIG } from '../../components/PivotTable/types';
+import {
+  HANDOVER_SITUATIONS,
+  ISSUE_SITUATIONS,
+  UNCLASSIFIED,
+} from '../Dashboard/anomalyTaxonomy';
 import {
   exportDetail,
   getDetail,
@@ -50,13 +56,8 @@ const ADVANCED_MODULES = [
 ];
 
 const FOCUS_ORDER = ['2周', '4周', '6周', '已超期'];
-const CONTRACT_FOCUS_ORDER = ['2周', '4周', '6周', '60天内', '已超期'];
+const CONTRACT_FOCUS_ORDER = ['2周', '4周', '6周', '60天内', '90天内', '已超期'];
 const CHANGE_GROUP_ORDER = ['无需变更', '需要变更'];
-const RANGE_OPTIONS = [
-  { label: '本周', value: 'week' },
-  { label: '本月', value: 'month' },
-  { label: '本年', value: 'year' },
-];
 
 const DETAIL_LABELS: Record<string, string> = {
   id: 'ID',
@@ -78,7 +79,12 @@ const DETAIL_LABELS: Record<string, string> = {
   canSign: '是否能正常签署',
   status: '状态',
   situation: '异常情况',
+  anomalySituation: '异常情况',
+  anomalyCategory: '异常类别',
+  anomalyDetail: '异常明细',
+  anomalyType: '异常情况',
   reason: '原因',
+  currentProgress: '目前进度',
   estimatedAmount: '预计金额',
   actualAmount: '实际金额',
   diffAmount: '差异金额',
@@ -117,6 +123,13 @@ interface ModuleState {
   loaded: boolean;
 }
 
+// 把 createTime（"yyyy-MM-dd HH:mm:ss"）格式化为 M.D，如 6.1
+const formatMonthDay = (createTime: any): string => {
+  const text = String(createTime ?? '').slice(0, 10);
+  const [, m, d] = text.split('-');
+  return m && d ? `${Number(m)}.${Number(d)}` : '';
+};
+
 const num = (value: any) => Number(value) || 0;
 const money = (value: any) => num(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 const pct = (part: number, total: number) => (total > 0 ? Math.round(part / total * 100) : 0);
@@ -131,13 +144,14 @@ const downloadBlob = (blob: Blob, fileName: string) => {
 };
 
 export default function WeeklyAnalysis() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [activeModule, setActiveModule] = useState('contract');
-  const [range, setRange] = useState<string>('year');
   const [manager, setManager] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [overview, setOverview] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [consolidating, setConsolidating] = useState(false);
+  const [consolidateInfo, setConsolidateInfo] = useState<{ weekKey?: string; lastTime?: string } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTitle, setDrawerTitle] = useState('');
   const [detailRows, setDetailRows] = useState<any[]>([]);
@@ -146,11 +160,10 @@ export default function WeeklyAnalysis() {
 
   const baseParams = useMemo<WeeklyAnalysisParams>(() => ({
     moduleType: activeModule,
-    range,
     year: new Date().getFullYear(),
     manager: manager.trim() || undefined,
     customerName: customerName.trim() || undefined,
-  }), [activeModule, range, manager, customerName]);
+  }), [activeModule, manager, customerName]);
 
   const loadOverview = useCallback(() => {
     setLoading(true);
@@ -163,6 +176,41 @@ export default function WeeklyAnalysis() {
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
+
+  // 执行汇总：成功后展示数据口径（时间范围 + 本次汇总时间），并刷新分析数据
+  const runConsolidate = useCallback((weekKey: string | undefined, force: boolean) => {
+    setConsolidating(true);
+    return consolidate(weekKey, force)
+      .then((res: any) => {
+        const data = res.data;
+        // 后端校验到未提交人员时返回 needConfirm + notSubmitted，不实际汇总
+        if (res.needConfirm) {
+          const names = (res.notSubmitted || []).join('、');
+          modal.confirm({
+            title: '部分人员尚未提交本周数据',
+            content: `以下人员尚未提交本周数据：${names}。是否继续汇总（缺失数据按空处理）？`,
+            okText: '继续汇总',
+            cancelText: '取消',
+            onOk: () => runConsolidate(weekKey, true),
+          });
+          return;
+        }
+        setConsolidateInfo({
+          weekKey: data?.weekKey || weekKey,
+          lastTime: data?.createTime || new Date().toLocaleString('zh-CN'),
+        });
+        message.success('汇总成功');
+        loadOverview();
+      })
+      .catch(() => { /* 拦截器已提示 */ })
+      .finally(() => setConsolidating(false));
+  }, [modal, message, loadOverview]);
+
+  const handleConsolidate = () => {
+    getCurrentWeek()
+      .then((res: any) => runConsolidate(res.data || undefined, false))
+      .catch(() => runConsolidate(undefined, false));
+  };
 
   const openDetail = (metricKey: string, title: string, extra?: Partial<WeeklyAnalysisParams>) => {
     const params = { ...baseParams, metricKey, ...extra };
@@ -209,7 +257,6 @@ export default function WeeklyAnalysis() {
           <Text type="secondary">老板周会视图 · {overview?.currentWeek || '-'}</Text>
         </div>
         <Space wrap>
-          <Segmented value={range} options={RANGE_OPTIONS} onChange={(value) => setRange(String(value))} />
           <Input
             allowClear
             prefix={<SearchOutlined />}
@@ -226,9 +273,24 @@ export default function WeeklyAnalysis() {
             onChange={(e) => setCustomerName(e.target.value)}
             className="weekly-filter-input"
           />
+          <Button
+            type="primary"
+            icon={<MergeCellsOutlined />}
+            loading={consolidating}
+            onClick={handleConsolidate}
+          >
+            汇总
+          </Button>
           <Button icon={<ReloadOutlined />} onClick={loadOverview}>刷新</Button>
         </Space>
       </div>
+
+      {consolidateInfo && (
+        <div className="weekly-meta-row" style={{ marginBottom: 8 }}>
+          <Tag color="green">本次数据口径：{consolidateInfo.weekKey || '-'}</Tag>
+          <span>本次汇总时间：{consolidateInfo.lastTime || '-'}</span>
+        </div>
+      )}
 
       <Tabs
         defaultActiveKey="dashboard"
@@ -252,20 +314,17 @@ export default function WeeklyAnalysis() {
                     ))}
                   </div>
 
-                  {overview ? (
+                  {overview?.hasWeeklyData ? (
                     <>
                       <div className="weekly-meta-row">
                         <Tag color="blue">{activeLabel}</Tag>
                         <span>更新时间：{overview.lastUpdated || '-'}</span>
                         {overview.weeklySnapshot?.hasSnapshot ? (
                           <Tag color={overview.weeklySnapshot.status === '已提交' ? 'green' : 'blue'}>
-                            快照：{overview.weeklySnapshot.status || '已汇总'}
+                            数据来源：{formatMonthDay(overview.weeklySnapshot.createTime)}汇总已提交周报后数据
                           </Tag>
                         ) : (
                           <Tag color="default">暂无本周快照</Tag>
-                        )}
-                        {!overview.hasLastYearData && ['contract', 'invoice', 'payment'].includes(activeModule) && (
-                          <Tag color="warning">暂无25年同期数据</Tag>
                         )}
                       </div>
 
@@ -278,7 +337,7 @@ export default function WeeklyAnalysis() {
                       <TrendPanel moduleType={activeModule} rows={overview.trend || []} />
                     </>
                   ) : (
-                    <Empty description="暂无周报分析数据" style={{ padding: '56px 0' }} />
+                    <Empty description="暂无本周周报数据，请先提交并汇总本周数据" style={{ padding: '56px 0' }} />
                   )}
                 </div>
               </Spin>
@@ -371,7 +430,11 @@ function ModuleDashboard({
   if (moduleType === 'issue') {
     return (
       <>
-        <RiskPreview rows={sections.anomalyDetails || []} onOpenDetail={() => onOpenDetail('issue_anomaly', '问题异常明细')} />
+        <WeeklyAnomalyMatrix
+          moduleType="issue"
+          rows={sections.weeklyAnomalyStats || sections.anomalyDetails || []}
+          onOpenDetail={onOpenDetail}
+        />
         <SimpleTable
           title="问题状态汇总"
           rows={sections.statusSummary || []}
@@ -397,7 +460,11 @@ function ModuleDashboard({
   if (moduleType === 'handover') {
     return (
       <>
-        <RiskPreview rows={sections.anomalyByManager || []} onOpenDetail={() => onOpenDetail('handover_anomaly', '结项异常明细')} />
+        <WeeklyAnomalyMatrix
+          moduleType="handover"
+          rows={sections.weeklyAnomalyStats || sections.anomalyByManager || []}
+          onOpenDetail={onOpenDetail}
+        />
         <SimpleTable
           title="结项状态统计"
           rows={sections.statusStats || []}
@@ -783,28 +850,129 @@ function Forecast246({
   );
 }
 
-function RiskPreview({
+type WeeklyAnomalyModule = 'issue' | 'handover';
+
+interface WeeklyAnomalyDisplayRow {
+  key: string;
+  sub: string;
+  count: number;
+  isSummary?: boolean;
+}
+
+const WEEKLY_ANOMALY_CFG: Record<WeeklyAnomalyModule, {
+  subLabel: string;
+  countLabel: string;
+  orderedSubs: readonly string[];
+  metricKey: string;
+  allTitle: string;
+  rowSub: (row: any) => string;
+}> = {
+  issue: {
+    subLabel: '具体分类',
+    countLabel: '异常问题数量',
+    orderedSubs: ISSUE_SITUATIONS,
+    metricKey: 'issue_situation',
+    allTitle: '问题异常 / 风险明细',
+    rowSub: (row: any) => row.situation || row.anomalySituation || row.anomalyType || UNCLASSIFIED,
+  },
+  handover: {
+    subLabel: '异常情况',
+    countLabel: '数量',
+    orderedSubs: HANDOVER_SITUATIONS,
+    metricKey: 'handover_anomaly',
+    allTitle: '结项异常 / 风险明细',
+    rowSub: (row: any) => row.situation || row.anomalySituation || row.status || UNCLASSIFIED,
+  },
+};
+
+function normalizeWeeklyAnomalySub(value: any) {
+  const text = String(value ?? '').trim();
+  if (!text) return UNCLASSIFIED;
+  return text === '待处理' ? '超期未处理' : text;
+}
+
+function WeeklyAnomalyMatrix({
+  moduleType,
   rows,
   onOpenDetail,
 }: {
+  moduleType: WeeklyAnomalyModule;
   rows: any[];
-  onOpenDetail: () => void;
+  onOpenDetail: (key: string, title: string, extra?: Partial<WeeklyAnalysisParams>) => void;
 }) {
-  const preview = (rows || []).slice(0, 6);
+  const cfg = WEEKLY_ANOMALY_CFG[moduleType];
+  const displayRows = useMemo<WeeklyAnomalyDisplayRow[]>(() => {
+    const countMap: Record<string, number> = {};
+    const orderedSubs = [...cfg.orderedSubs];
+
+    (rows || []).forEach((row) => {
+      const sub = normalizeWeeklyAnomalySub(cfg.rowSub(row));
+      if (!orderedSubs.includes(sub)) orderedSubs.push(sub);
+      const hasAggregatedCount = row?.count !== undefined || row?.productCount !== undefined;
+      const count = hasAggregatedCount ? num(row.count ?? row.productCount) : 1;
+      countMap[sub] = (countMap[sub] || 0) + count;
+    });
+
+    let total = 0;
+    const data: WeeklyAnomalyDisplayRow[] = orderedSubs.map((sub) => {
+      const count = countMap[sub] || 0;
+      total += count;
+      return { key: sub, sub, count };
+    });
+    data.push({ key: '__summary__', sub: '汇总', count: total, isSummary: true });
+    return data;
+  }, [rows, cfg]);
+
+  const openRow = (row: WeeklyAnomalyDisplayRow) => {
+    const extra = row.isSummary ? undefined : { anomalySituation: row.sub };
+    const title = row.isSummary ? cfg.allTitle : `${cfg.allTitle} - ${row.sub}`;
+    onOpenDetail(cfg.metricKey, title, extra);
+  };
+
   return (
-    <SimpleTable
-      title="异常 / 风险明细"
-      rows={preview}
-      columns={[
-        ['responsible', '责任人'],
-        ['manager', '责任人'],
-        ['customerName', '客户名称'],
-        ['situation', '异常情况'],
-        ['status', '状态'],
-        ['reason', '原因'],
-      ]}
-      action={<Button size="small" danger onClick={onOpenDetail}>查看全部</Button>}
-    />
+    <div className="chart-container weekly-section">
+      <div className="chart-title-row">
+        <div className="chart-title">异常 / 风险明细</div>
+        <Button size="small" danger onClick={() => openRow(displayRows[displayRows.length - 1])}>查看全部</Button>
+      </div>
+      {displayRows.length > 1 ? (
+        <Table
+          rowKey="key"
+          dataSource={displayRows}
+          columns={[
+            {
+              title: cfg.subLabel,
+              dataIndex: 'sub',
+              render: (value: string, row: WeeklyAnomalyDisplayRow) => (
+                row.isSummary ? <span style={{ fontWeight: 700 }}>汇总</span> : value
+              ),
+            },
+            {
+              title: cfg.countLabel,
+              dataIndex: 'count',
+              width: 150,
+              align: 'right' as const,
+              render: (value: number, row: WeeklyAnomalyDisplayRow) => (
+                <span
+                  className="weekly-drilldown-number"
+                  onClick={() => openRow(row)}
+                  title="点击查看明细"
+                >
+                  {value.toLocaleString()}
+                </span>
+              ),
+            },
+          ]}
+          size="small"
+          pagination={false}
+          bordered
+          className="anomaly-detail-table weekly-anomaly-matrix"
+          rowClassName={(row) => row.isSummary ? 'subtotal-row' : ''}
+        />
+      ) : (
+        <Empty description="暂无异常统计" />
+      )}
+    </div>
   );
 }
 
@@ -938,6 +1106,12 @@ function AdvancedPivotAnalysis() {
       [moduleKey]: { ...prev[moduleKey], config },
     }));
     savePivotConfig(moduleKey, JSON.stringify(config)).catch(() => {});
+  }, []);
+
+  // Tabs 的 onChange 不会在首个默认激活的标签上触发，需主动加载第一个模块
+  useEffect(() => {
+    loadModule(ADVANCED_MODULES[0].key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (

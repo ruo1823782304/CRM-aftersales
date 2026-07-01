@@ -15,6 +15,13 @@ ruoyi:
   # 验证码类型 math 数字计算 char 字符验证
   captchaType: math
 
+# CRM 业务配置
+crm:
+  # 工作日日历文件（节假日/调休）。用于周报"提交矩阵"每周第一个工作日 20:00 重置。
+  # 绝对路径直接生效；相对路径相对于后端启动目录（user.dir）。
+  # 生产环境放在 /home/crm/holidays.txt，每年按官方安排更新即可（改后最多 60 秒自动重载，无需重启/重新打包）。
+  holiday-file: holidays.txt
+
 # 开发环境配置
 server:
   # 服务器的HTTP端口，默认为8080
@@ -36,7 +43,7 @@ server:
 # 日志配置
 logging:
   level:
-    com.ruoyi: debug
+    com.ruoyi: info
     org.springframework: warn
 
 # 用户配置
@@ -100,8 +107,8 @@ token:
   header: Authorization
   # 令牌密钥
   secret: ${CRM_TOKEN_SECRET:change-me}
-  # 令牌有效期（默认30分钟）
-  expireTime: 30
+  # 令牌有效期（默认60分钟）
+  expireTime: 60
 
 # MyBatis配置
 mybatis:

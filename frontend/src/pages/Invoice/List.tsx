@@ -9,7 +9,7 @@ import {
   downloadInvoiceTemplate, importInvoices, deleteInvoices,
 } from '../../api/invoice';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
-import { usePermission } from '../../contexts/PermissionContext';
+import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
@@ -79,7 +79,8 @@ const initialFilters: InvoiceFilterState = {
 
 export default function InvoiceList() {
   const { modal, message } = App.useApp();
-  const { canDelete } = usePermission();
+  const { canDelete, roleLevel } = usePermission();
+  const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<InvoiceRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -158,7 +159,7 @@ export default function InvoiceList() {
     []
   );
 
-  // 关注标识由每晚定时任务 + 每次新增/编辑时重算，无需在打开列表页时全表刷新（旧逻辑会拖慢页面并占满数据库连接）
+  // 关注标识：写入时原样保留，仅每周五定时任务统一修正；仅管理员可手动改，无需在打开列表页时刷新
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
     setLoading(true);
     listInvoices({ pageNum, pageSize, ...params })
@@ -322,7 +323,9 @@ export default function InvoiceList() {
       title: '操作', width: 80, fixed: 'right',
       render: (_: any, record: InvoiceRecord) => (
         <div className="semi-contract-row-actions">
-          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>编辑</SemiButton>
+          {record.focus !== '已完成' && canWriteRow((record as any).responsibleUserId) && (
+            <SemiButton theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>编辑</SemiButton>
+          )}
         </div>
       ),
     },
@@ -474,6 +477,15 @@ export default function InvoiceList() {
         <Form form={modalForm} layout="vertical" style={{ marginTop: 16 }}>
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Space size="middle" wrap style={{ width: '100%' }}>
+              <Form.Item name="focus" label={roleLevel === 'admin' ? '关注标识' : '关注标识（仅管理员可改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Select allowClear placeholder="请选择" disabled={roleLevel !== 'admin'}>
+                  {focusOptions.map((v) => (
+                    <Select.Option key={v} value={v}>{v}</Select.Option>
+                  ))}
+                </Select>
+              </Form.Item>
+            </Space>
+            <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="customerName" label="客户名称（不可修改）" style={{ marginBottom: 0, width: 310 }}>
                 <Input disabled />
               </Form.Item>
@@ -520,7 +532,7 @@ export default function InvoiceList() {
                 <DatePicker style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="needChange" label="是否需要变更" style={{ marginBottom: 0, width: 310 }}>
-                <Select>
+                <Select onChange={(v) => { if (v === '否') modalForm.setFieldsValue({ generateChange: undefined, expectedChangeTime: null }); }}>
                   <Select.Option value="是">是</Select.Option>
                   <Select.Option value="否">否</Select.Option>
                 </Select>

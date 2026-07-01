@@ -30,7 +30,7 @@ public class CrmProjectHandoverAnomalyController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmProjectHandoverAnomaly query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmProjectHandoverAnomaly> list = anomalyService.selectAnomalyList(query);
         return getDataTable(list);
@@ -83,7 +83,7 @@ public class CrmProjectHandoverAnomalyController extends BaseController
     @GetMapping("/export")
     public void export(HttpServletResponse response, CrmProjectHandoverAnomaly query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmProjectHandoverAnomaly> list = anomalyService.selectAnomalyList(query);
         ExcelUtil<CrmProjectHandoverAnomaly> util = new ExcelUtil<>(CrmProjectHandoverAnomaly.class);
         util.exportExcel(response, list, "结项转售后异常数据");

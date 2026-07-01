@@ -62,6 +62,12 @@ public class CrmScopeController
         data.put("canViewUserSettings", CrmRoleLevelUtils.canViewUserSettings());
         data.put("canViewUserRoleSettings", CrmRoleLevelUtils.canViewUserRoleSettings());
         data.put("deptId", user.getDeptId());
+        data.put("currentUserId", user.getUserId());
+
+        // 写入范围（前端按行隐藏编辑/导入按钮用）：writableAll=true 表示不受限（admin/sysadmin）
+        java.util.Set<Long> writable = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        data.put("writableAll", writable == null);
+        data.put("writableUserIds", writable == null ? new ArrayList<Long>() : new ArrayList<>(writable));
 
         // 构建 scopeOptions
         List<Map<String, String>> scopeOptions = buildScopeOptions(roleLevel, user);
@@ -148,11 +154,8 @@ public class CrmScopeController
 
     private String getDefaultScope(String roleLevel)
     {
-        if (CrmRoleLevelUtils.LEVEL_STAFF.equals(roleLevel))
-        {
-            return "self";
-        }
-        return "all";
+        // V5.4：所有角色列表默认仅本人，经「客服经理」筛选查看他人
+        return "self";
     }
 
     private Map<String, String> option(String value, String label)

@@ -30,7 +30,7 @@ public class CrmContractAnomalyController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmContractAnomaly query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmContractAnomaly> list = anomalyService.selectAnomalyList(query);
         return getDataTable(list);
@@ -93,7 +93,7 @@ public class CrmContractAnomalyController extends BaseController
     @GetMapping("/export")
     public void export(HttpServletResponse response, CrmContractAnomaly query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmContractAnomaly> list = anomalyService.selectAnomalyList(query);
         ExcelUtil<CrmContractAnomaly> util = new ExcelUtil<>(CrmContractAnomaly.class);
         util.exportExcel(response, list, "新签异常数据");

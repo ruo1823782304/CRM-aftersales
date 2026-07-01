@@ -15,14 +15,32 @@ const PaymentPanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
-    Promise.all([getPaymentStats(), getCompletedStats()])
-      .then(([statsRes, completedRes]: any[]) => {
-        setData(statsRes.data);
-        setCompleted(completedRes.data);
+
+    const statsReq = getPaymentStats()
+      .then((statsRes: any) => {
+        if (!cancelled) setData(statsRes.data || { forecast: [], pendingChanges: [] });
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!cancelled) setData({ forecast: [], pendingChanges: [] });
+      });
+
+    const completedReq = getCompletedStats()
+      .then((completedRes: any) => {
+        if (!cancelled) setCompleted(completedRes.data || null);
+      })
+      .catch(() => {
+        if (!cancelled) setCompleted(null);
+      });
+
+    Promise.all([statsReq, completedReq]).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (loading) return <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>;

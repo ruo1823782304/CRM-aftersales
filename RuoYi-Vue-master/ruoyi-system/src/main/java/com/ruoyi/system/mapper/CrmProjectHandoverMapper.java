@@ -13,8 +13,9 @@ public interface CrmProjectHandoverMapper
 
     CrmProjectHandover selectById(Long id);
 
-    /** 按项目编号查询（导入 upsert 用） */
-    CrmProjectHandover selectByProjectNo(@Param("projectNo") String projectNo);
+    /** 按客户名称+项目名称查询（导入 upsert 复合主键用） */
+    CrmProjectHandover selectByCustomerAndProjectName(@Param("customerName") String customerName,
+                                                      @Param("projectName") String projectName);
 
     List<CrmProjectHandover> selectByIds(Long[] ids);
 
@@ -26,4 +27,7 @@ public interface CrmProjectHandoverMapper
     int updateHandover(CrmProjectHandover handover);
 
     int deleteByIds(Long[] ids);
+
+    /** 每周二0点把所有「本周修改」刷为「历史完成」 */
+    int updateAdjustTypeToHistory();
 }

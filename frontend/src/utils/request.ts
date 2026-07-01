@@ -1,10 +1,19 @@
 import axios from 'axios';
-import { message } from 'antd';
+import { Toast } from '@douyinfe/semi-ui';
 
 const request = axios.create({
   baseURL: '/api',
   timeout: 15000,
 });
+
+// 把后端可能返回的技术性报错（SQL/异常堆栈/英文错误）转成业务能看懂的提示；
+// 干净的业务校验提示（如「模板有误，请重新下载导入模板后重试」）原样保留。
+const TECHNICAL_ERROR = /SQL|Exception|Error querying|###|bad grammar|Unknown column|nested|NullPointer|stacktrace|ORA-|at com\.|at java\./i;
+function friendlyError(msg?: string): string {
+  if (!msg || !msg.trim()) return '操作失败，请稍后重试，若持续请联系管理员';
+  if (TECHNICAL_ERROR.test(msg)) return '数据加载失败，系统出现异常，请稍后重试或联系管理员';
+  return msg;
+}
 
 // 请求拦截：自动附带 token
 request.interceptors.request.use((config) => {
@@ -26,12 +35,12 @@ request.interceptors.response.use(
       try {
         const json = JSON.parse(text);
         if (json.code !== undefined && json.code !== 200) {
-          message.error(json.msg || '请求失败');
+          Toast.error(friendlyError(json.msg));
           if (json.code === 401) {
             localStorage.removeItem('token');
             window.location.href = '/login';
           }
-          return Promise.reject(new Error(json.msg));
+          return Promise.reject(new Error(friendlyError(json.msg)));
         }
       } catch { /* 不是 JSON，按正常 blob 处理 */ }
       return new Blob([text], { type: data.type });
@@ -39,12 +48,12 @@ request.interceptors.response.use(
 
     // 普通 JSON 响应
     if (data.code !== undefined && data.code !== 200) {
-      message.error(data.msg || '请求失败');
+      Toast.error(friendlyError(data.msg));
       if (data.code === 401) {
         localStorage.removeItem('token');
         window.location.href = '/login';
       }
-      return Promise.reject(new Error(data.msg));
+      return Promise.reject(new Error(friendlyError(data.msg)));
     }
     return data;
   },
@@ -53,7 +62,16 @@ request.interceptors.response.use(
       localStorage.removeItem('token');
       window.location.href = '/login';
     } else {
-      message.error(error.response?.data?.msg || '网络异常，请稍后重试');
+      const raw = error.response?.data?.msg;
+      if (raw) {
+        Toast.error(friendlyError(raw));
+      } else if (error.code === 'ECONNABORTED') {
+        Toast.error('请求超时，请稍后重试');
+      } else if (!error.response) {
+        Toast.error('无法连接服务器，请确认后端服务是否正常运行');
+      } else {
+        Toast.error('服务异常，请稍后重试或联系管理员');
+      }
     }
     return Promise.reject(error);
   }

@@ -43,7 +43,7 @@ public class CrmOtherServiceController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmOtherService crmOtherService)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmOtherService);
+        CrmDataScopeUtils.setResponsibleScope(crmOtherService, true);
         startPage();
         List<CrmOtherService> list = crmOtherServiceService.selectCrmOtherServiceList(crmOtherService);
         return getDataTable(list);
@@ -57,7 +57,7 @@ public class CrmOtherServiceController extends BaseController
     @PostMapping("/export")
     public void export(HttpServletResponse response, CrmOtherService crmOtherService)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmOtherService);
+        CrmDataScopeUtils.setResponsibleScope(crmOtherService, true);
         List<CrmOtherService> list = crmOtherServiceService.selectCrmOtherServiceList(crmOtherService);
         ExcelUtil<CrmOtherService> util = new ExcelUtil<CrmOtherService>(CrmOtherService.class);
         util.exportExcel(response, list, "其他服务数据");

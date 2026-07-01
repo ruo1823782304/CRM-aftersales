@@ -1,15 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { App, Table, Button, Space, Upload, Spin, Tabs, Tag, Typography, Empty, Card, Select } from 'antd';
 import {
-  UploadOutlined, DownloadOutlined, ExportOutlined,
-  MergeCellsOutlined, ReloadOutlined,
+  UploadOutlined, DownloadOutlined, ExportOutlined, ReloadOutlined,
 } from '@ant-design/icons';
 import {
   downloadCompletedTemplate, importCompletedData, getLatestUpload,
-  getSheetData, getSheetColumns, consolidateCompleted, exportCompleted, syncCompleted,
+  getSheetData, getSheetColumns, exportCompleted, syncCompleted,
   importCompletedHistory,
 } from '../../api/completed';
 import { getImportErrorMessage } from '../../utils/importError';
+import { usePermission } from '../../contexts/PermissionContext';
 
 const { Title } = Typography;
 
@@ -31,6 +31,7 @@ interface SheetState {
 
 export default function CompletedSummary() {
   const { modal, message } = App.useApp();
+  const { canSystemSettings } = usePermission();
   const currentYear = new Date().getFullYear();
   const historyYearOptions = Array.from({ length: 6 }, (_, index) => currentYear - 1 - index)
     .map(year => ({ label: `${year}年`, value: year }));
@@ -122,6 +123,39 @@ export default function CompletedSummary() {
     loadSheetData(key);
   };
 
+  const showFormulaErrorWarnings = (data: any) => {
+    const count = Number(data?.formulaErrorCount || 0);
+    const rows = Array.isArray(data?.formulaErrors) ? data.formulaErrors : [];
+    if (!count) return;
+
+    modal.warning({
+      title: `发现 ${count} 个公式错误单元格，已按空值导入`,
+      width: 760,
+      content: (
+        <div>
+          <div style={{ marginBottom: 12 }}>
+            请回到 Excel 修正这些单元格的公式结果，例如 #VALUE!、#N/A。下面展示前 {rows.length} 条定位信息。
+            {data?.formulaErrorTruncated ? ' 错误较多，仅返回前 200 条。' : ''}
+          </div>
+          <div style={{ maxHeight: 360, overflow: 'auto' }}>
+            <Table
+              size="small"
+              pagination={false}
+              rowKey={(record: any, index) => `${record.sheetName}-${record.cell}-${index}`}
+              columns={[
+                { title: 'Sheet', dataIndex: 'sheetName', width: 150 },
+                { title: '单元格', dataIndex: 'cell', width: 90 },
+                { title: '表头', dataIndex: 'columnName', ellipsis: true },
+                { title: '错误值', dataIndex: 'errorValue', width: 100 },
+              ]}
+              dataSource={rows}
+            />
+          </div>
+        </div>
+      ),
+    });
+  };
+
   const handleUpload = async (file: File) => {
     setUploading(true);
     const formData = new FormData();
@@ -129,6 +163,7 @@ export default function CompletedSummary() {
     try {
       const res = await importCompletedData(formData);
       message.success('上传成功');
+      showFormulaErrorWarnings(res.data);
       if (res.data?.id) {
         setUploadId(res.data.id);
         setUploadInfo(res.data);
@@ -153,8 +188,9 @@ export default function CompletedSummary() {
     const formData = new FormData();
     formData.append('file', file);
     try {
-      await importCompletedHistory(formData, historyYear);
+      const res = await importCompletedHistory(formData, historyYear);
       message.success('导入完成');
+      showFormulaErrorWarnings(res.data);
       await loadLatestUpload();
     } catch (err: any) {
       message.error(getImportErrorMessage(err));
@@ -175,29 +211,6 @@ export default function CompletedSummary() {
       a.click();
       URL.revokeObjectURL(url);
     } catch {}
-  };
-
-  const handleConsolidate = () => {
-    modal.confirm({
-      title: '汇总确认',
-      content: '确认将下级上传的已完成数据汇总到当前账号下？',
-      okText: '确认汇总',
-      cancelText: '取消',
-      onOk: () => {
-        return consolidateCompleted().then(res => {
-          message.success('汇总完成');
-          if (res.data?.id) {
-            setUploadId(res.data.id);
-            setUploadInfo(res.data);
-            const init: Record<string, SheetState> = {};
-            SHEETS.forEach(s => {
-              init[s.key] = { data: [], columns: [], loading: false, loaded: false };
-            });
-            setSheetStates(init);
-          }
-        });
-      },
-    });
   };
 
   const handleExport = async () => {
@@ -280,9 +293,6 @@ export default function CompletedSummary() {
             <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate}>
               下载模板
             </Button>
-            <Button icon={<MergeCellsOutlined />} onClick={handleConsolidate}>
-              汇总下级
-            </Button>
             <Button icon={<ExportOutlined />} onClick={handleExport} disabled={!uploadId}>
               导出
             </Button>
@@ -358,6 +368,7 @@ export default function CompletedSummary() {
           </div>
         )}
 
+        {canSystemSettings && (
         <Card title="历史数据导入" style={{ marginTop: 16 }}>
           <Space wrap>
             <Select
@@ -378,6 +389,7 @@ export default function CompletedSummary() {
             <Tag color="blue">用于同期取值，不覆盖当前已完成快照</Tag>
           </Space>
         </Card>
+        )}
       </div>
     </Spin>
   );

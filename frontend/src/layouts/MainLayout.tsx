@@ -7,7 +7,7 @@ import {
   SettingOutlined, UserOutlined, BellOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, LogoutOutlined, TeamOutlined,
   BarChartOutlined, CameraOutlined, SolutionOutlined, DatabaseOutlined,
-  ThunderboltOutlined,
+  ThunderboltOutlined, FileSearchOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import { getInfo } from '../api/auth';
@@ -30,6 +30,9 @@ function buildMenuItems(permission: PermissionState): MenuItem[] {
   if (permission.canViewUserSettings) {
     settingsChildren.push(getItem('用户管理', '/settings/users', <UserOutlined />));
   }
+  if (permission.canSystemSettings) {
+    settingsChildren.push(getItem('日志查询', '/settings/logs', <FileSearchOutlined />));
+  }
   if (permission.canViewUserRoleSettings) {
     settingsChildren.push(getItem('角色管理', '/settings/roles', <TeamOutlined />));
   }
@@ -40,12 +43,14 @@ function buildMenuItems(permission: PermissionState): MenuItem[] {
   return [
     getItem('首页看板', '/dashboard', <HomeOutlined />),
     getItem('我的待办', '/todo', <UnorderedListOutlined />),
-    getItem('任务下发', '/task-dispatch', <ThunderboltOutlined />),
-    permission.isLeader && getItem('任务汇总', '/task-summary', <BarChartOutlined />, [
-      getItem('周报汇总', '/task-summary/weekly'),
+    getItem('任务处理', '/task-dispatch', <ThunderboltOutlined />),
+    permission.isLeader && getItem('汇总分析', '/task-summary', <BarChartOutlined />, [
+      getItem('周报进度监控', '/task-summary/weekly'),
       getItem('周报分析', '/task-summary/weekly-analysis'),
-      getItem('已完成汇总', '/task-summary/completed'),
+      getItem('已完成数据填报', '/task-summary/completed'),
       getItem('已完成分析', '/task-summary/completed-analysis'),
+      getItem('预测分析', '/task-summary/forecast-analysis'),
+      getItem('数据查询', '/task-summary/data-query'),
     ]),
     getItem('合同新签', '/contract', <FileTextOutlined />, [
       getItem('新签信息', '/contract/list'),

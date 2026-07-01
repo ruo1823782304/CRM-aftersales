@@ -95,7 +95,7 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
             }
 
             String nickName = user.getNickName().trim();
-            List<CrmCustomer> customers = customerMapper.selectCustomersByManagerAndProductModule(nickName, task.getProductModule());
+            List<CrmCustomer> customers = customerMapper.selectCustomersByManagerProductAndVersion(nickName, task.getProductModule(), task.getVersion());
             if (customers == null)
             {
                 continue;
@@ -187,7 +187,10 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
             patch.setPatchVersion(detail.getPatchVersion());
             patch.setOpsPatchVersion(detail.getOpsPatchVersion());
             patch.setSuggestUpdateTime(detail.getSuggestUpdateTime());
-            patch.setPatchPushTime(now);
+            // OPT-1: 补丁通知时间自动取任务下发时间（任务创建时间），不手动填写
+            CrmPatchTask parentTask = patchTaskMapper.selectCrmPatchTaskById(detail.getTaskId());
+            patch.setPatchNotifyTime(parentTask != null ? parentTask.getCreateTime() : now);
+            // Bug-4: 补丁推送时间不自动填充，由用户手动在补丁信息编辑页填写
             crmPatchService.upsertCrmPatch(patch);
 
             taskId = detail.getTaskId();

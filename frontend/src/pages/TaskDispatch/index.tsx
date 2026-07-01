@@ -13,13 +13,12 @@ import {
   importContractTasks, importServiceTasks,
   downloadDispatchTemplate, getDispatchAnalysis, generateDispatchNodes,
   getDispatchPlan, dispatchNow, getMyDispatchTasks, getDispatchLedger,
-  processDispatchTask,
+  processDispatchTask, getDispatchYears,
 } from '../../api/taskDispatch';
-import { confirmPatchTaskDetails } from '../../api/patchTask';
+import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import PatchTask from '../Patch/PatchTask';
 
 const { Text } = Typography;
-const YEAR = dayjs().year();
 
 function statusTag(status: string, windowEnd?: string) {
   if (status === '已处理') return <Tag color="green">已处理</Tag>;
@@ -68,24 +67,43 @@ function Collapsible({ children, collapsedHeight = 260 }: { children: ReactNode;
 export default function TaskDispatch() {
   const { message } = App.useApp();
   const permission = usePermission();
-  const isAdmin = permission.isLeader || permission.roleLevel === 'admin';
+  // 任务处理模块（导入分析、下发计划、补丁下发）仅 admin/sysadmin 可见
+  const isAdmin = permission.roleLevel === 'admin' || permission.roleLevel === 'sysadmin';
   const [activeTab, setActiveTab] = useState(isAdmin ? 'import' : 'mine');
+  // 年度来自服务端（当前年度 + 已有年度），避免前端按浏览器时钟取年导致看不到数据
+  const [year, setYear] = useState<number>(dayjs().year());
+  const [yearOptions, setYearOptions] = useState<number[]>([]);
+
+  useEffect(() => {
+    getDispatchYears().then((res: any) => {
+      const data = res.data || res || {};
+      if (Array.isArray(data.years)) setYearOptions(data.years);
+      if (data.currentYear) setYear(data.currentYear);
+    }).catch(() => {});
+  }, []);
 
   return (
     <Card styles={{ body: { padding: 12 } }}>
       <Tabs
         activeKey={activeTab}
         onChange={setActiveTab}
+        tabBarExtraContent={
+          <Space>
+            <Text type="secondary">年度</Text>
+            <Select size="small" style={{ width: 110 }} value={year} onChange={setYear}
+              options={(yearOptions.length ? yearOptions : [year]).map((y) => ({ value: y, label: `${y} 年` }))} />
+          </Space>
+        }
         items={[
           ...(isAdmin
             ? [
-                { key: 'import', label: '导入分析', children: <ImportTab onConfirmed={() => setActiveTab('plan')} /> },
-                { key: 'plan', label: '下发计划', children: <PlanTab active={activeTab === 'plan'} /> },
+                { key: 'import', label: '导入分析', children: <ImportTab year={year} onConfirmed={() => setActiveTab('plan')} /> },
+                { key: 'plan', label: '下发计划', children: <PlanTab active={activeTab === 'plan'} year={year} /> },
                 { key: 'patch', label: '补丁下发', children: <PatchTask /> },
               ]
             : []),
-          { key: 'mine', label: '我的任务', children: <MineTab active={activeTab === 'mine'} message={message} /> },
-          { key: 'ledger', label: '任务台账', children: <LedgerTab active={activeTab === 'ledger'} message={message} /> },
+          { key: 'mine', label: '我的任务', children: <MineTab active={activeTab === 'mine'} message={message} year={year} /> },
+          { key: 'ledger', label: '任务台账', children: <LedgerTab active={activeTab === 'ledger'} message={message} year={year} /> },
         ]}
       />
     </Card>
@@ -93,15 +111,15 @@ export default function TaskDispatch() {
 }
 
 /* ============================ 导入分析 ============================ */
-function ImportTab({ onConfirmed }: { onConfirmed: () => void }) {
+function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: number }) {
   const { message } = App.useApp();
   const [analysis, setAnalysis] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [subTab, setSubTab] = useState<'contract' | 'service'>('contract');
 
   const refreshAnalysis = useCallback(() => {
-    getDispatchAnalysis(YEAR).then((res: any) => setAnalysis(res.data || res)).catch(() => {});
-  }, []);
+    getDispatchAnalysis(year).then((res: any) => setAnalysis(res.data || res)).catch(() => {});
+  }, [year]);
 
   useEffect(() => { refreshAnalysis(); }, [refreshAnalysis]);
 
@@ -127,7 +145,7 @@ function ImportTab({ onConfirmed }: { onConfirmed: () => void }) {
   const confirmToPlan = async () => {
     setLoading(true);
     try {
-      const res: any = await generateDispatchNodes(YEAR);
+      const res: any = await generateDispatchNodes(year);
       message.success(res.msg || '已生成下发计划');
       onConfirmed();
     } catch (e: any) {
@@ -179,7 +197,7 @@ function ImportTab({ onConfirmed }: { onConfirmed: () => void }) {
         <Button type="primary" onClick={confirmToPlan} loading={loading} disabled={!analysis}>
           确认并进入下发计划
         </Button>
-        <Tag color="blue">年度：{YEAR}</Tag>
+        <Tag color="blue">年度：{year}</Tag>
       </Space>
 
       {/* 新签任务：指标卡 + 按客户名称分析 / 责任人总览 / 任务对应模块与金额汇总 */}
@@ -269,7 +287,7 @@ function ImportTab({ onConfirmed }: { onConfirmed: () => void }) {
 }
 
 /* ============================ 下发计划 ============================ */
-function PlanTab({ active }: { active: boolean }) {
+function PlanTab({ active, year }: { active: boolean; year: number }) {
   const { message } = App.useApp();
   const [rows, setRows] = useState<any[]>([]);
   const [source, setSource] = useState<string>();
@@ -278,11 +296,11 @@ function PlanTab({ active }: { active: boolean }) {
 
   const fetchData = useCallback(() => {
     setLoading(true);
-    getDispatchPlan({ year: YEAR, source, status })
+    getDispatchPlan({ year, source, status })
       .then((res: any) => setRows(res.data || res || []))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [source, status]);
+  }, [year, source, status]);
 
   useEffect(() => { if (active) fetchData(); }, [active, fetchData]);
 
@@ -297,7 +315,7 @@ function PlanTab({ active }: { active: boolean }) {
   const onRegenerate = async () => {
     setLoading(true);
     try {
-      const res: any = await generateDispatchNodes(YEAR);
+      const res: any = await generateDispatchNodes(year);
       message.success(res.msg || '已生成/刷新下发计划');
       fetchData();
     } catch (e: any) {
@@ -331,24 +349,33 @@ function PlanTab({ active }: { active: boolean }) {
 }
 
 /* ============================ 我的任务 ============================ */
-function MineTab({ active, message }: { active: boolean; message: any }) {
-  const { modal } = App.useApp();
+function MineTab({ active, message, year }: { active: boolean; message: any; year: number }) {
+  const permission = usePermission();
   const [rows, setRows] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState({ pageNum: 1, pageSize: 20 });
   const [status, setStatus] = useState<string>();
   const [keyword, setKeyword] = useState('');
+  const [manager, setManager] = useState<string>();
+  const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [form] = Form.useForm();
 
+  useEffect(() => {
+    getVisibleManagers().then((res: any) => {
+      const list = res?.data || res || [];
+      setManagers(Array.isArray(list) ? list : []);
+    }).catch(() => {});
+  }, []);
+
   const fetchData = useCallback(() => {
     setLoading(true);
-    getMyDispatchTasks({ ...page, status, keyword, taskYear: YEAR })
+    getMyDispatchTasks({ ...page, status, keyword, responsible: manager, taskYear: year })
       .then((res: any) => { setRows(res.rows || []); setTotal(res.total || 0); })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [page, status, keyword]);
+  }, [page, status, keyword, manager, year]);
 
   useEffect(() => { if (active) fetchData(); }, [active, fetchData]);
 
@@ -359,25 +386,6 @@ function MineTab({ active, message }: { active: boolean; message: any }) {
       processDesc: row.processDesc || '',
       submitPath: row.submitPath || '',
     });
-  };
-
-  // 处理动作按来源分流：补丁走"确认"语义（不要求提交物路径），其余走处理弹窗
-  const handleProcess = (r: any) => {
-    if (r.source === '补丁') {
-      modal.confirm({
-        title: '确认补丁代办',
-        content: `确认「${r.customerName} / ${r.node}」补丁代办？确认后数据将流转到补丁信息。`,
-        okText: '确认', cancelText: '取消',
-        onOk() {
-          return confirmPatchTaskDetails([r.refId]).then((res: any) => {
-            message.success(res.msg || '确认成功');
-            fetchData();
-          });
-        },
-      });
-    } else {
-      openProcess(r);
-    }
   };
 
   const saveProcess = () => {
@@ -395,8 +403,15 @@ function MineTab({ active, message }: { active: boolean; message: any }) {
     });
   };
 
+  // OPT-6: 判断是否本人任务（只有本人任务才显示处理按钮）
+  const isMyTask = (r: any) => {
+    const myId = permission.currentUserId;
+    return myId != null && r.responsibleUserId != null && Number(r.responsibleUserId) === Number(myId);
+  };
+
   const columns: ColumnsType<any> = [
     { title: '客户名称', dataIndex: 'customerName', width: 160 },
+    { title: '责任人', dataIndex: 'responsible', width: 100 },
     { title: '任务来源', dataIndex: 'source', width: 100 },
     { title: '任务名称', dataIndex: 'taskName', width: 140 },
     { title: '节点', dataIndex: 'node', width: 110 },
@@ -407,9 +422,12 @@ function MineTab({ active, message }: { active: boolean; message: any }) {
     { title: '处理时间', dataIndex: 'processTime', width: 120, render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD') : '-' },
     {
       title: '操作', width: 90, fixed: 'right',
-      render: (_: any, r: any) => r.status === '已处理'
-        ? <span style={{ color: '#999' }}>已处理</span>
-        : <Button size="small" type="link" onClick={() => handleProcess(r)}>{r.source === '补丁' ? '确认' : '处理'}</Button>,
+      render: (_: any, r: any) => {
+        if (r.status === '已处理') return <span style={{ color: '#999' }}>已处理</span>;
+        // OPT-6: 上级看下级任务只读，仅本人任务可处理
+        if (!isMyTask(r)) return <span style={{ color: '#999' }}>-</span>;
+        return <Button size="small" type="link" onClick={() => openProcess(r)}>处理</Button>;
+      },
     },
   ];
 
@@ -418,10 +436,14 @@ function MineTab({ active, message }: { active: boolean; message: any }) {
       <Space style={{ marginBottom: 12 }} wrap>
         <Select placeholder="全部状态" allowClear style={{ width: 130 }} value={status} onChange={(v) => { setStatus(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
           options={[{ value: '待处理', label: '待处理' }, { value: '已处理', label: '已处理' }]} />
+        <Select placeholder="全部客户经理" allowClear showSearch style={{ width: 160 }} value={manager}
+          filterOption={(input, opt) => (opt?.label as string)?.includes(input)}
+          onChange={(v) => { setManager(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
+          options={managers.map((m) => ({ value: m.nickName, label: m.nickName }))} />
         <Input.Search placeholder="搜索客户/任务/模块" allowClear style={{ width: 240 }}
           onSearch={(v) => { setKeyword(v); setPage((p) => ({ ...p, pageNum: 1 })); }} />
       </Space>
-      <Table size="small" rowKey={(r) => `${r.source}:${r.id}`} loading={loading} dataSource={rows} columns={columns} scroll={{ x: 1200 }}
+      <Table size="small" rowKey={(r) => `${r.source}:${r.id}`} loading={loading} dataSource={rows} columns={columns} scroll={{ x: 1300 }}
         pagination={{
           current: page.pageNum, pageSize: page.pageSize, total, showSizeChanger: true,
           pageSizeOptions: ['20', '50', '100'],
@@ -452,7 +474,7 @@ function MineTab({ active, message }: { active: boolean; message: any }) {
 }
 
 /* ============================ 任务台账 ============================ */
-function LedgerTab({ active, message }: { active: boolean; message: any }) {
+function LedgerTab({ active, message, year }: { active: boolean; message: any; year: number }) {
   const [rows, setRows] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState({ pageNum: 1, pageSize: 20 });
@@ -462,11 +484,11 @@ function LedgerTab({ active, message }: { active: boolean; message: any }) {
 
   const fetchData = useCallback(() => {
     setLoading(true);
-    getDispatchLedger({ ...page, source, keyword, taskYear: YEAR })
+    getDispatchLedger({ ...page, source, keyword, taskYear: year })
       .then((res: any) => { setRows(res.rows || []); setTotal(res.total || 0); })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [page, source, keyword]);
+  }, [page, source, keyword, year]);
 
   useEffect(() => { if (active) fetchData(); }, [active, fetchData]);
 
@@ -501,7 +523,7 @@ function LedgerTab({ active, message }: { active: boolean; message: any }) {
         <Input.Search placeholder="搜索客户/负责人/任务/模块" allowClear style={{ width: 260 }}
           onSearch={(v) => { setKeyword(v); setPage((p) => ({ ...p, pageNum: 1 })); }} />
         <Select placeholder="全部来源" allowClear style={{ width: 140 }} value={source} onChange={(v) => { setSource(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
-          options={[{ value: '新签', label: '新签' }, { value: '客户服务', label: '客户服务' }, { value: '补丁', label: '补丁' }]} />
+          options={[{ value: '新签', label: '新签' }, { value: '客户服务', label: '客户服务' }]} />
       </Space>
       <Table size="small" rowKey={(r) => `${r.source}:${r.id}`} loading={loading} dataSource={rows} columns={columns} scroll={{ x: 1400 }}
         pagination={{

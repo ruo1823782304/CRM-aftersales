@@ -12,9 +12,20 @@ export interface PermissionState {
   canViewUserSettings: boolean;
   canViewUserRoleSettings: boolean;
   deptId: number | null;
+  currentUserId: number | null;
   scopeOptions: ScopeOption[];
   defaultScope: string;
+  writableAll: boolean;
+  writableUserIds: number[];
   loaded: boolean;
+}
+
+/** 当前用户能否写入（编辑/导入/新增）责任人为 respUserId 的数据。
+ *  respUserId 缺失时返回 true（不隐藏按钮，由后端兜底拦截）。 */
+export function canWriteRow(perm: PermissionState, respUserId?: number | null): boolean {
+  if (perm.writableAll) return true;
+  if (respUserId == null) return true;
+  return perm.writableUserIds.includes(respUserId);
 }
 
 const defaultState: PermissionState = {
@@ -28,8 +39,11 @@ const defaultState: PermissionState = {
   canViewUserSettings: false,
   canViewUserRoleSettings: false,
   deptId: null,
+  currentUserId: null,
   scopeOptions: [],
   defaultScope: 'self',
+  writableAll: false,
+  writableUserIds: [],
   loaded: false,
 };
 
@@ -53,8 +67,11 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
           canViewUserSettings: !!data.canViewUserSettings,
           canViewUserRoleSettings: !!data.canViewUserRoleSettings,
           deptId: data.deptId ?? null,
+          currentUserId: data.currentUserId ?? null,
           scopeOptions: data.scopeOptions || [],
           defaultScope: data.defaultScope || 'all',
+          writableAll: !!data.writableAll,
+          writableUserIds: data.writableUserIds || [],
           loaded: true,
         });
       })
@@ -72,4 +89,10 @@ export function PermissionProvider({ children }: { children: React.ReactNode }) 
 
 export function usePermission() {
   return useContext(PermissionContext);
+}
+
+/** 返回判断函数：传入某行责任人 user_id，返回当前用户能否写入（编辑/导入/新增）该行。 */
+export function useCanWriteRow() {
+  const perm = useContext(PermissionContext);
+  return (respUserId?: number | null) => canWriteRow(perm, respUserId);
 }

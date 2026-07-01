@@ -28,7 +28,6 @@ import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 public class CrmPaymentServiceImpl implements ICrmPaymentService
 {
     private static final String FOCUS_INACTIVE = "未激活";
-    private static final String FOCUS_COMPLETED = "已完成";
 
     @Autowired
     private CrmPaymentMapper crmPaymentMapper;
@@ -95,12 +94,7 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     public int insertCrmPayment(CrmPayment crmPayment)
     {
         fillResponsibleUserId(crmPayment);
-        // G-3/G-5：导入/新增时尊重源数据 focus 与实回款时间——源 focus=已完成 或 实回款时间不为空 → 置已完成，不被 calcFocus 覆盖
-        if (FOCUS_COMPLETED.equals(crmPayment.getFocus()) || crmPayment.getActualPaymentTime() != null) {
-            crmPayment.setFocus(FOCUS_COMPLETED);
-        } else {
-            crmPayment.setFocus(calcFocus(crmPayment.getPaymentDueDate()));
-        }
+        // 写入时原样保留来源 focus（导入/新增），不在此刻计算；由每周五定时任务统一修正
         crmPayment.setCreateTime(DateUtils.getNowDate());
         int rows = crmPaymentMapper.insertCrmPayment(crmPayment);
         syncChangeOnSave(crmPayment);
@@ -112,15 +106,7 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     public int updateCrmPayment(CrmPayment crmPayment)
     {
         fillResponsibleUserId(crmPayment);
-        CrmPayment existing = crmPayment.getId() != null ? crmPaymentMapper.selectCrmPaymentById(crmPayment.getId()) : null;
-        if (existing != null && FOCUS_COMPLETED.equals(existing.getFocus())) {
-            crmPayment.setFocus(FOCUS_COMPLETED);
-        } else if (FOCUS_COMPLETED.equals(crmPayment.getFocus()) || crmPayment.getActualPaymentTime() != null) {
-            // G-3/G-5：源 focus=已完成 或 实回款时间不为空 → 置已完成（upsert 走更新分支时同样尊重源数据）
-            crmPayment.setFocus(FOCUS_COMPLETED);
-        } else {
-            crmPayment.setFocus(calcFocus(crmPayment.getPaymentDueDate()));
-        }
+        // 写入时原样保留 focus（关注标识仅 admin 可改，校验在 Controller.edit）；由每周五定时任务统一修正
         crmPayment.setUpdateTime(DateUtils.getNowDate());
         int rows = crmPaymentMapper.updateCrmPayment(crmPayment);
         syncChangeOnSave(crmPayment);
@@ -166,16 +152,15 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
         }
     }
 
-    /** 刷新所有回款记录的关注标识 */
-    @Override
-    public void refreshFocusAll()
+    /** 每周五凌晨 1:20 对全表关注标识统一修正一次（含导入数据）；写入时不计算，仅此处周期性重算 */
+    @Scheduled(cron = "0 20 1 * * FRI")
+    public void refreshFocusWeekly()
     {
-        CrmPayment query = new CrmPayment();
-        List<CrmPayment> all = crmPaymentMapper.selectCrmPaymentList(query);
+        List<CrmPayment> all = crmPaymentMapper.selectCrmPaymentList(new CrmPayment());
         // 按新的关注标识分组，每组只发一条批量 UPDATE，避免逐行 N 次往返
         Map<String, List<Long>> focusToIds = new HashMap<>();
         for (CrmPayment p : all) {
-            if (FOCUS_COMPLETED.equals(p.getFocus())) {
+            if ("已完成".equals(p.getFocus())) {
                 continue;
             }
             String newFocus = calcFocus(p.getPaymentDueDate());
@@ -186,13 +171,6 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
         for (Map.Entry<String, List<Long>> e : focusToIds.entrySet()) {
             crmPaymentMapper.updateFocusBatch(e.getValue(), e.getKey());
         }
-    }
-
-    /** 每天凌晨 1:20 刷新所有回款的关注标识 */
-    @Scheduled(cron = "0 20 1 * * ?")
-    public void refreshFocusDaily()
-    {
-        refreshFocusAll();
     }
 
     /**

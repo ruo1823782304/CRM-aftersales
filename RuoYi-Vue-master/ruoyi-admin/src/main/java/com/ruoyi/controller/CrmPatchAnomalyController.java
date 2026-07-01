@@ -28,7 +28,7 @@ public class CrmPatchAnomalyController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmPatchAnomaly query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmPatchAnomaly> list = anomalyService.selectAnomalyList(query);
         return getDataTable(list);
@@ -71,7 +71,7 @@ public class CrmPatchAnomalyController extends BaseController
     @GetMapping("/export")
     public void export(HttpServletResponse response, CrmPatchAnomaly query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmPatchAnomaly> list = anomalyService.selectAnomalyList(query);
         ExcelUtil<CrmPatchAnomaly> util = new ExcelUtil<>(CrmPatchAnomaly.class);
         util.exportExcel(response, list, "补丁异常数据");

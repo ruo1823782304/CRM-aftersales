@@ -37,8 +37,5 @@ export const importContracts = (formData: FormData) =>
 export const deleteContracts = (ids: number[]) =>
   request.delete(`/crm/contract/${ids.join(',')}`);
 
-export const refreshContractFocus = () =>
-  request.get('/crm/contract/refreshFocus');
-
 export const getProductModes = () =>
   request.get<any, { data: string[] }>('/crm/contract/productModes');

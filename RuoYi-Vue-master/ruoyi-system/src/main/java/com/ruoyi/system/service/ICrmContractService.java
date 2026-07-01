@@ -71,9 +71,6 @@ public interface ICrmContractService
      */
     public void upsertCrmContract(CrmContract crmContract);
 
-    /** 刷新所有合同的关注标识 */
-    public void refreshFocusAll();
-
     /** 查询所有不重复的产品模块 */
     public List<String> selectDistinctProductModes();
 }

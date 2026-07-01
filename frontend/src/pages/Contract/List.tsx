@@ -5,7 +5,7 @@ import { Button, Card, Input, Select, Tag, Table } from '@douyinfe/semi-ui';
 import dayjs from 'dayjs';
 import { listContracts, updateContract, exportContracts, downloadContractTemplate, importContracts, deleteContracts } from '../../api/contract';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
-import { usePermission } from '../../contexts/PermissionContext';
+import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
@@ -85,7 +85,8 @@ const normalizeStringValue = (value: unknown) => {
 
 export default function ContractList() {
   const { modal, message } = App.useApp();
-  const { canDelete } = usePermission();
+  const { canDelete, roleLevel } = usePermission();
+  const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
   const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [dataSource, setDataSource] = useState<ContractRecord[]>([]);
@@ -102,7 +103,7 @@ export default function ContractList() {
   const [drill, setDrill] = useState<{ forecastStatus?: string; amountChangeDirection?: string; focus?: string } | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<(string | number)[]>([]);
 
-  // 关注标识由每晚定时任务 + 每次新增/编辑时重算，无需在打开列表页时全表刷新（旧逻辑会拖慢页面并占满数据库连接）
+  // 关注标识：写入时原样保留，仅每周五定时任务统一修正；仅管理员可手动改，无需在打开列表页时刷新
   const [colWidths, setColWidths] = useState<Record<string, number>>(() => {
     try {
       const saved = localStorage.getItem('crm_contract_col_widths');
@@ -159,15 +160,17 @@ export default function ContractList() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  // 看板下钻：进入页面时读取 URL 参数（forecastStatus/amountChangeDirection/focus）注入查询条件
+  // 看板下钻：进入页面时读取 URL 参数（forecastStatus/amountChangeDirection/focus/contractNo）注入查询条件
   useEffect(() => {
     const fs = routerQuery.get('forecastStatus') || undefined;
     const acd = routerQuery.get('amountChangeDirection') || undefined;
     const fc = routerQuery.get('focus') || undefined;
+    const cn = routerQuery.get('contractNo') || undefined;
     const next: Record<string, any> = {};
     if (fs) next.forecastStatus = fs;
     if (acd) next.amountChangeDirection = acd;
     if (fc) next.focus = fc;
+    if (cn) next.contractNo = cn;
     if (Object.keys(next).length) {
       setSearchParams(next);
       setDrill({ forecastStatus: fs, amountChangeDirection: acd, focus: fc });
@@ -369,7 +372,9 @@ export default function ContractList() {
     fixed: 'right',
     render: (_: any, record: ContractRecord) => (
       <div className="semi-contract-row-actions">
-        <Button theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>修改</Button>
+        {canWriteRow((record as any).responsibleUserId) && (
+          <Button theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>修改</Button>
+        )}
       </div>
     ),
   };
@@ -604,9 +609,11 @@ export default function ContractList() {
             </AntSpace>
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="focus" label="关注标识" style={{ marginBottom: 0, width: 320 }}>
-                <AntSelect allowClear placeholder="自动计算">
-                  <AntSelect.Option value="已完成">已完成</AntSelect.Option>
+              <Form.Item name="focus" label={roleLevel === 'admin' ? '关注标识' : '关注标识（仅管理员可改）'} style={{ marginBottom: 0, width: 320 }}>
+                <AntSelect allowClear placeholder="请选择" disabled={roleLevel !== 'admin'}>
+                  {focusOptions.map((v) => (
+                    <AntSelect.Option key={v} value={v}>{v}</AntSelect.Option>
+                  ))}
                 </AntSelect>
               </Form.Item>
               <Form.Item name="signDate" label="预计签署时间" style={{ marginBottom: 0, width: 320 }}>

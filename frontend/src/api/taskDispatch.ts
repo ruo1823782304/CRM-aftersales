@@ -14,6 +14,7 @@ export interface DispatchTaskQuery {
   source?: string;
   status?: string;
   keyword?: string;
+  responsible?: string;
   taskYear?: number;
   pageNum?: number;
   pageSize?: number;
@@ -51,6 +52,10 @@ export const generateDispatchNodes = (year?: number) =>
 
 export const getDispatchPlan = (params: { year?: number; source?: string; status?: string }) =>
   request.get<any, { data: any[] }>('/crm/dispatch/plan', { params });
+
+// 年份选项：服务端当前年度 + 任务库已有年度（避免前端按浏览器时钟取年导致看不到数据）
+export const getDispatchYears = () =>
+  request.get<any, { data: { currentYear: number; years: number[] } }>('/crm/dispatch/years');
 
 export const dispatchNow = () =>
   request.post<any, { msg: string }>('/crm/dispatch/dispatch');

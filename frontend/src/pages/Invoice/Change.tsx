@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { App, Input as AntInput, Button as AntButton, DatePicker as AntDatePicker, Tag, Modal, Tooltip } from '../../components/SemiAntCompat';
-import { IconSearch, IconSend, IconExport, IconImport, IconDownload } from '@douyinfe/semi-icons';
+import { IconSearch, IconSend, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
 import { Button, Input, Select } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
-import { listInvoiceChanges, submitInvoiceChange, dispatchInvoiceChange, generateInvoiceChanges, exportInvoiceChanges, importInvoiceChanges, downloadInvoiceChangeTemplate } from '../../api/invoiceChange';
+import { listInvoiceChanges, submitInvoiceChange, dispatchInvoiceChange, generateInvoiceChanges, exportInvoiceChanges, importInvoiceChanges, downloadInvoiceChangeTemplate, deleteInvoiceChanges } from '../../api/invoiceChange';
 import { usePermission } from '../../contexts/PermissionContext';
 import { useHighlightRow } from '../../hooks/useHighlightRow';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -80,7 +80,7 @@ export default function InvoiceChange() {
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [filters, setFilters] = useState<InvoiceChangeFilterState>(initialFilters);
-  const { isLeader, roleLevel } = usePermission();
+  const { isLeader, roleLevel, loaded } = usePermission();
 
   const [editingChangedTime, setEditingChangedTime] = useState<Record<number, any>>({});
   // 变更原因用 ref 收集，避免按键触发整表重渲染（会打断中文输入法合成）
@@ -96,6 +96,7 @@ export default function InvoiceChange() {
   const [noteModalVisible, setNoteModalVisible] = useState(false);
   const [noteModalRecord, setNoteModalRecord] = useState<any>(null);
   const [noteText, setNoteText] = useState('');
+  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
   const [colWidths, setColWidths] = useState<Record<string, number>>(() => {
     try {
@@ -147,13 +148,13 @@ export default function InvoiceChange() {
   const canSubmit = !isLeader || isAdmin;
   const canApprove = isLeader;
 
-  const fetchData = useCallback(async (page?: number, size?: number) => {
+  const fetchData = useCallback(async (page?: number, size?: number, statusOverride?: string) => {
     setLoading(true);
     try {
       const params = {
         customerName: filters.customerName.trim() || undefined,
         responsible: filters.responsible.trim() || undefined,
-        status: filters.status || undefined,
+        status: (statusOverride !== undefined ? statusOverride : filters.status) || undefined,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
@@ -172,7 +173,21 @@ export default function InvoiceChange() {
     } finally { setLoading(false); }
   }, [filters, pageNum, pageSize]);
 
-  useEffect(() => { fetchData(); }, [pageNum, pageSize]);
+  // 首屏按角色默认筛选：员工→待提交，组长→待审批，其余(含管理层)→全部
+  const bootedRef = useRef(false);
+  useEffect(() => {
+    if (!loaded) return;
+    if (!bootedRef.current) {
+      bootedRef.current = true;
+      const def = roleLevel === 'staff' ? '待提交' : roleLevel === 'team_lead' ? '待审批' : '';
+      if (def) {
+        setFilters((prev) => ({ ...prev, status: def }));
+        fetchData(1, pageSize, def);
+        return;
+      }
+    }
+    fetchData();
+  }, [loaded, pageNum, pageSize]);
   const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
 
   const calcCumulative = (changedTime: any, firstTime: string | null) => {
@@ -194,6 +209,23 @@ export default function InvoiceChange() {
     });
     message.success('提交成功');
     fetchData();
+  };
+
+  const handleDelete = () => {
+    if (!selectedRowKeys.length) { message.warning('请先选择要删除的记录'); return; }
+    const ids = [...selectedRowKeys] as number[];
+    modal.confirm({
+      title: '确认删除',
+      content: `确认删除选中的 ${ids.length} 条记录？此操作不可恢复。`,
+      okText: '删除', okButtonProps: { danger: true }, cancelText: '取消',
+      onOk() {
+        return deleteInvoiceChanges(ids).then(() => {
+          message.success('删除完成');
+          setSelectedRowKeys([]);
+          fetchData();
+        });
+      },
+    });
   };
 
   const triggerDownload = (blob: Blob, filename: string) => {
@@ -232,10 +264,14 @@ export default function InvoiceChange() {
     const formData = new FormData();
     formData.append('file', file);
     e.target.value = '';
-    const res = await importInvoiceChanges(formData);
-    const cnt = res?.data?.successCount ?? 0;
-    message.success(`导入完成，成功 ${cnt} 条`);
-    fetchData();
+    try {
+      const res = await importInvoiceChanges(formData);
+      const cnt = res?.data?.successCount ?? 0;
+      message.success(`导入完成，成功 ${cnt} 条`);
+      fetchData();
+    } catch (err: any) {
+      message.error(err?.response?.data?.msg || '导入失败，请检查文件格式后重试');
+    }
   };
 
   const handleOpenNote = (record: any) => {
@@ -378,6 +414,7 @@ export default function InvoiceChange() {
               <Button theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</Button>
               <Button theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</Button>
               <Button theme="light" type="secondary" loading={loading} onClick={handleGenerate}>生成变更</Button>
+              {isAdmin && <Button theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>删除</Button>}
               <input ref={fileInputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={handleFileChange} />
             </>
           }
@@ -404,6 +441,10 @@ export default function InvoiceChange() {
           rowKey="id"
           loading={loading}
           rowClassName={highlightRowClassName}
+          {...(isAdmin ? { rowSelection: {
+            selectedRowKeys,
+            onChange: setSelectedRowKeys,
+          } } : {})}
           scrollX={totalWidth}
           topOffset={searchBarH}
           compactBottomArea

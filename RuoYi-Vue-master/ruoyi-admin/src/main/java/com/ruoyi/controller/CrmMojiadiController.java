@@ -58,7 +58,7 @@ public class CrmMojiadiController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmMojiadi query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         startPage();
         List<CrmMojiadi> list = mojiadiService.selectList(query);
         return getDataTable(list);
@@ -76,6 +76,15 @@ public class CrmMojiadiController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmMojiadi mojiadi)
     {
+        // 写入范围校验：员工仅本人，管理层同部互写、不含员工
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null) {
+            Long respUserId = mojiadi.getResponsibleUserId();
+            if (respUserId == null) respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(mojiadi.getServiceManager());
+            if (respUserId != null && !CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) {
+                return AjaxResult.error("无权新增该责任人的数据");
+            }
+        }
         return toAjax(mojiadiService.insert(mojiadi));
     }
 
@@ -84,7 +93,26 @@ public class CrmMojiadiController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmMojiadi mojiadi)
     {
+        // 历史调整数据除 admin 外不可修改 + 写入范围校验（员工仅本人，管理层互相可写、不含员工）
+        if (mojiadi.getId() != null && !isAdmin()) {
+            CrmMojiadi old = mojiadiService.selectById(mojiadi.getId());
+            if (old != null && "历史调整".equals(old.getFocusType())) {
+                return AjaxResult.error("历史调整数据不可修改");
+            }
+            java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+            if (writableUserIds != null && old != null
+                    && !CrmDataScopeUtils.isOperable(writableUserIds, old.getResponsibleUserId())) {
+                return AjaxResult.error("无权修改该数据");
+            }
+        }
         return toAjax(mojiadiService.update(mojiadi));
+    }
+
+    /** 当前登录用户是否为管理员（admin/sysadmin） */
+    private boolean isAdmin()
+    {
+        String level = CrmRoleLevelUtils.getCurrentRoleLevel();
+        return CrmRoleLevelUtils.LEVEL_ADMIN.equals(level) || CrmRoleLevelUtils.LEVEL_SYSADMIN.equals(level);
     }
 
     @PreAuthorize("@ss.hasPermi('system:mojiadi:remove')")
@@ -93,12 +121,15 @@ public class CrmMojiadiController extends BaseController
     public AjaxResult remove(@PathVariable Long[] ids)
     {
         if (!CrmRoleLevelUtils.canDelete()) { return AjaxResult.error("无操作权限"); }
+        boolean admin = isAdmin();
         Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
-        if (operableUserIds != null) {
-            for (CrmMojiadi t : mojiadiService.selectByIds(ids)) {
-                if (!CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
-                    return AjaxResult.error("无权删除他人数据");
-                }
+        for (CrmMojiadi t : mojiadiService.selectByIds(ids)) {
+            if (operableUserIds != null && !CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
+                return AjaxResult.error("无权删除他人数据");
+            }
+            // 历史调整数据除 admin 外不可删除
+            if (!admin && "历史调整".equals(t.getFocusType())) {
+                return AjaxResult.error("历史调整数据不可删除");
             }
         }
         return toAjax(mojiadiService.deleteByIds(ids));
@@ -110,7 +141,7 @@ public class CrmMojiadiController extends BaseController
     public void export(HttpServletResponse response, CrmMojiadi query,
                        @RequestParam(required = false) String ids) throws Exception
     {
-        CrmDataScopeUtils.setResponsibleScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmMojiadi> list;
         if (ids != null && !ids.isEmpty()) {
             Long[] idArr = Arrays.stream(ids.split(","))
@@ -206,8 +237,9 @@ public class CrmMojiadiController extends BaseController
             return AjaxResult.error("模板有误，请重新下载导入模板后重试");
         }
 
-        // 数据权限门禁：仅允许导入客服经理在当前用户可操作范围内的行
-        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
+        // 数据权限门禁：仅允许导入客服经理在当前用户可写范围内的行
+        // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限）
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         int skipNoPermission = 0;
 
         int successCount = 0;
@@ -225,9 +257,9 @@ public class CrmMojiadiController extends BaseController
                     && (afterCustomer == null || afterCustomer.isEmpty())) continue;
 
             try {
-                if (operableUserIds != null) {
+                if (writableUserIds != null) {
                     Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(serviceManager);
-                    if (!CrmDataScopeUtils.isOperable(operableUserIds, respUserId)) { skipNoPermission++; continue; }
+                    if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
                 }
 
                 CrmMojiadi m = new CrmMojiadi();
@@ -273,7 +305,7 @@ public class CrmMojiadiController extends BaseController
         resultData.put("failDetails", failDetails);
         resultData.put("skipCount", skipNoPermission);
         if (skipNoPermission > 0) {
-            resultData.put("skipSummary", "客服经理非本人/超出可操作范围 " + skipNoPermission + " 条");
+            resultData.put("skipSummary", "客服经理非本人/超出可写范围 " + skipNoPermission + " 条");
         }
         return AjaxResult.success("导入完成", resultData);
     }

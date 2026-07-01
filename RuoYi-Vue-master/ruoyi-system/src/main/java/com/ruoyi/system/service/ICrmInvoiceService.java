@@ -23,7 +23,4 @@ public interface ICrmInvoiceService
     public int deleteCrmInvoiceById(Long id);
 
     public void upsertCrmInvoice(CrmInvoice crmInvoice);
-
-    /** 刷新所有发票的关注标识 */
-    public void refreshFocusAll();
 }

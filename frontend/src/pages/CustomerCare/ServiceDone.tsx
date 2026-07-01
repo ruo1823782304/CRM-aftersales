@@ -28,9 +28,10 @@ type DoneRecord = any;
 
 const SERVICE_TYPES = ['回访', '巡检', '问题追踪记录表', '服务报告'];
 const METHODS = ['现场', '远程'];
+const FOCUS_OPTIONS = ['本周完成', '历史完成', '未完成'];
 
 const defaultWidths: Record<string, number> = {
-  responsible: 100, customerName: 180, serviceType: 130,
+  focus: 100, responsible: 100, customerName: 180, serviceType: 130,
   completionMethod: 100, completionTime: 120, contact: 140,
   visitEmailFeedbackTime: 160, remainingIssues: 240,
 };
@@ -39,6 +40,7 @@ type DoneFilterState = {
   customerName: string;
   responsible: string;
   serviceType?: string;
+  focus?: string;
   dateRange?: any[];
 };
 
@@ -46,6 +48,7 @@ const initialFilters: DoneFilterState = {
   customerName: '',
   responsible: '',
   serviceType: undefined,
+  focus: undefined,
   dateRange: undefined,
 };
 
@@ -106,6 +109,7 @@ export default function ServiceDone() {
     if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
     if (filters.responsible.trim()) params.responsible = filters.responsible.trim();
     if (filters.serviceType) params.serviceType = filters.serviceType;
+    if (filters.focus) params.focus = filters.focus;
     if (filters.dateRange?.[0]) params.beginCompletionTime = dayjs(filters.dateRange[0]).format('YYYY-MM-DD');
     if (filters.dateRange?.[1]) params.endCompletionTime = dayjs(filters.dateRange[1]).format('YYYY-MM-DD');
     setPageNum(1);
@@ -206,6 +210,7 @@ export default function ServiceDone() {
   });
 
   const columns: ColumnsType<DoneRecord> = [
+    col('focus', '关注标识'),
     col('responsible', '客户经理'),
     col('customerName', '客户名称'),
     col('serviceType', '服务类型'),
@@ -254,6 +259,15 @@ export default function ServiceDone() {
               value={filters.serviceType}
               onChange={(value) => setFilters((prev) => ({ ...prev, serviceType: normalizeSemiValue(value) }))}
               optionList={SERVICE_TYPES.map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="关注标识">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.focus}
+              onChange={(value) => setFilters((prev) => ({ ...prev, focus: normalizeSemiValue(value) }))}
+              optionList={FOCUS_OPTIONS.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
           <SemiFilterItem label="完成时间">

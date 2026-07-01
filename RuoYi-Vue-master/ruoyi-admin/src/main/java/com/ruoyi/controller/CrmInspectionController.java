@@ -43,7 +43,7 @@ public class CrmInspectionController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmInspection crmInspection)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmInspection);
+        CrmDataScopeUtils.setResponsibleScope(crmInspection, true);
         startPage();
         List<CrmInspection> list = crmInspectionService.selectCrmInspectionList(crmInspection);
         return getDataTable(list);
@@ -57,7 +57,7 @@ public class CrmInspectionController extends BaseController
     @PostMapping("/export")
     public void export(HttpServletResponse response, CrmInspection crmInspection)
     {
-        CrmDataScopeUtils.setResponsibleScope(crmInspection);
+        CrmDataScopeUtils.setResponsibleScope(crmInspection, true);
         List<CrmInspection> list = crmInspectionService.selectCrmInspectionList(crmInspection);
         ExcelUtil<CrmInspection> util = new ExcelUtil<CrmInspection>(CrmInspection.class);
         util.exportExcel(response, list, "走访巡检数据");

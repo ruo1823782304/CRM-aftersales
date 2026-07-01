@@ -6,17 +6,40 @@ import SectionHeader from './SectionHeader';
 import { exportTableToCsv } from '../utils/exportTable';
 import { getPatchStats } from '../../../api/dashboard';
 
+const DEFAULT_PATCH_STATS = {
+  monthlyStats: [],
+  overallStats: {},
+  moduleStats: [],
+  taskModuleStats: [],
+  details: [],
+  byManager: [],
+  anomalyStats: [],
+  anomalyDetails: [],
+  anomalyTrend: [],
+};
+
 const PatchPanel: React.FC = () => {
   const navigate = useNavigate();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     getPatchStats()
-      .then((res: any) => setData(res.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .then((res: any) => {
+        if (!cancelled) setData(res.data || DEFAULT_PATCH_STATS);
+      })
+      .catch(() => {
+        if (!cancelled) setData(DEFAULT_PATCH_STATS);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (loading) return <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>;

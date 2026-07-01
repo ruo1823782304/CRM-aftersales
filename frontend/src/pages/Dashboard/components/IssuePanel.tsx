@@ -17,16 +17,34 @@ const STATUS_COLS: { key: string; label: string }[] = [
   { key: 'suspended', label: '挂起' },
 ];
 
+const DEFAULT_ISSUE_STATS = {
+  anomalyStats: [],
+  anomalyDetails: [],
+  statusSummary: [],
+  byManager: [],
+};
+
 const IssuePanel: React.FC = () => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     getIssueStats()
-      .then((res: any) => setData(res.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .then((res: any) => {
+        if (!cancelled) setData(res.data || DEFAULT_ISSUE_STATS);
+      })
+      .catch(() => {
+        if (!cancelled) setData(DEFAULT_ISSUE_STATS);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (loading) return <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>;

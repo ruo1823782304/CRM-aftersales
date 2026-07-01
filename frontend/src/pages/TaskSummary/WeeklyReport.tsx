@@ -1,13 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
-import { App, Row, Col, Card, Table, Tag, Select, Button, Space, Typography, Spin } from 'antd';
-import { ExportOutlined, ReloadOutlined, SendOutlined, MergeCellsOutlined, DownloadOutlined } from '@ant-design/icons';
+import { Row, Col, Card, Table, Tag, Button, Space, Typography, Spin } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer,
 } from 'recharts';
 import {
-  getMatrix, getModuleSummary, getTrend, consolidate,
-  downloadSnapshot, submitToSuperior, getCurrentWeek,
+  getMatrix, getModuleSummary, getTrend, getCurrentWeek,
 } from '../../api/weeklyReport';
 
 const { Title, Text } = Typography;
@@ -45,14 +44,11 @@ interface ModuleSummaryRow {
 }
 
 export default function WeeklyReport() {
-  const { modal, message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const [weekKey, setWeekKey] = useState<string>('');
   const [matrix, setMatrix] = useState<MatrixRow[]>([]);
   const [moduleSummary, setModuleSummary] = useState<ModuleSummaryRow[]>([]);
   const [trendData, setTrendData] = useState<any[]>([]);
-  const [snapshotId, setSnapshotId] = useState<number | null>(null);
-  const [snapshotStatus, setSnapshotStatus] = useState<string>('');
 
   const fetchData = useCallback(async (wk?: string) => {
     setLoading(true);
@@ -79,58 +75,6 @@ export default function WeeklyReport() {
       fetchData(wk);
     });
   }, [fetchData]);
-
-  const handleConsolidate = () => {
-    modal.confirm({
-      title: '汇总确认',
-      content: '确认将当前所有下属的数据汇总为快照？汇总后可提交给上级。',
-      okText: '确认汇总',
-      cancelText: '取消',
-      onOk: () => {
-        return consolidate(weekKey).then(res => {
-          const snap = res.data;
-          setSnapshotId(snap?.id || null);
-          setSnapshotStatus(snap?.status || '已汇总');
-          message.success('数据汇总完成，可点击「提交」将汇总数据提交给上级');
-        });
-      },
-    });
-  };
-
-  const handleSubmitToSuperior = () => {
-    if (!snapshotId) {
-      message.warning('请先点击「汇总」按钮聚合下属数据');
-      return;
-    }
-    modal.confirm({
-      title: '提交确认',
-      content: '确认将汇总数据提交给上级领导？',
-      okText: '确认提交',
-      cancelText: '取消',
-      onOk: () => {
-        return submitToSuperior(snapshotId).then(() => {
-          setSnapshotStatus('已提交');
-          message.success('汇总数据已提交给上级领导');
-        });
-      },
-    });
-  };
-
-  const handleDownload = () => {
-    if (!snapshotId) {
-      message.warning('请先汇总数据');
-      return;
-    }
-    downloadSnapshot(snapshotId).then((res: any) => {
-      const blob = new Blob([res], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `周报汇总_${weekKey}.xlsx`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-  };
 
   const matrixColumns = [
     {
@@ -217,37 +161,12 @@ export default function WeeklyReport() {
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <Space>
-            <Title level={4} style={{ margin: 0 }}>周报汇总</Title>
+            <Title level={4} style={{ margin: 0 }}>周报进度监控</Title>
             {weekKey && <Tag>{weekKey}</Tag>}
-            {snapshotStatus === '已汇总' && <Tag color="blue">已汇总，待提交</Tag>}
-            {snapshotStatus === '已提交' && <Tag color="green">已提交给上级</Tag>}
           </Space>
           <Space>
-            <Button
-              type="primary"
-              ghost
-              icon={<MergeCellsOutlined />}
-              onClick={handleConsolidate}
-              disabled={snapshotStatus === '已汇总' || snapshotStatus === '已提交'}
-            >
-              汇总
-            </Button>
-            <Button
-              type="primary"
-              icon={<SendOutlined />}
-              onClick={handleSubmitToSuperior}
-              disabled={snapshotStatus !== '已汇总'}
-            >
-              提交
-            </Button>
-            <Button icon={<DownloadOutlined />} onClick={handleDownload} disabled={!snapshotId}>
-              导出
-            </Button>
-            <Button icon={<ReloadOutlined />} onClick={() => {
-              setSnapshotId(null);
-              setSnapshotStatus('');
-              fetchData(weekKey);
-            }}>
+            <Text type="secondary" style={{ fontSize: 12 }}>汇总操作请前往「周报分析」页面</Text>
+            <Button icon={<ReloadOutlined />} onClick={() => fetchData(weekKey)}>
               刷新
             </Button>
           </Space>

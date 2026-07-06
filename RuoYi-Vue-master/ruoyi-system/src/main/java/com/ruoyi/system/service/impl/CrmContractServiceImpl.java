@@ -99,7 +99,7 @@ public class CrmContractServiceImpl implements ICrmContractService
     public int updateCrmContract(CrmContract crmContract)
     {
         fillResponsibleUserId(crmContract);
-        // 写入时原样保留 focus（关注标识仅 admin 可改，校验在 Controller.edit）；由每周五定时任务统一修正
+        // 写入时原样保留用户填写的 focus；由每周五定时任务统一修正
         calcDiffAmount(crmContract);
         crmContract.setUpdateTime(DateUtils.getNowDate());
         int rows = crmContractMapper.updateCrmContract(crmContract);

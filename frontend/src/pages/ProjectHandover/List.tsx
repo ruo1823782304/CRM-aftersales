@@ -7,7 +7,7 @@ import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import {
   listProjectHandovers, updateProjectHandover, addProjectHandover,
-  exportProjectHandovers, downloadHandoverTemplate, importProjectHandovers, deleteProjectHandovers,
+  updateProjectHandoverFocus, exportProjectHandovers, downloadHandoverTemplate, importProjectHandovers, deleteProjectHandovers,
 } from '../../api/projectHandover';
 import { submitWeek } from '../../api/weeklyReport';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
@@ -28,9 +28,9 @@ import {
 type HandoverRecord = any;
 
 export const FLOW_STATUS_OPTIONS = ['已办结', '已打回', '待处理'];
-export const ADJUST_TYPE_OPTIONS = ['本周修改', '历史完成'];
+export const ADJUST_TYPE_OPTIONS = ['本周新增', '历史完成'];
 const flowStatusColor: Record<string, string> = { '已办结': 'green', '已打回': 'red', '待处理': 'orange' };
-const adjustTypeColor: Record<string, string> = { '本周修改': 'orange', '历史完成': 'default' };
+const adjustTypeColor: Record<string, string> = { '本周新增': 'orange', '历史完成': 'default' };
 
 const defaultWidths: Record<string, number> = {
   adjustType: 100, serviceManager: 100, customerName: 180, projectNo: 150, projectName: 200,
@@ -59,7 +59,7 @@ const initialFilters: HandoverFilterState = {
   projectNo: '',
   customerName: '',
   flowStatus: undefined,
-  adjustType: '本周修改',
+  adjustType: '本周新增',
   serviceManager: '',
 };
 
@@ -78,9 +78,11 @@ export default function ProjectHandoverList() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('edit');
   const [currentRecord, setCurrentRecord] = useState<HandoverRecord | null>(null);
+  const [focusEditRecord, setFocusEditRecord] = useState<HandoverRecord | null>(null);
+  const [focusEditValue, setFocusEditValue] = useState<string>();
   const [hasLegacy, setHasLegacy] = useState<string | undefined>(undefined);
   const [searchParams, setSearchParams] = useState<Record<string, any>>(
-    initialFlowStatus ? { flowStatus: initialFlowStatus, adjustType: '本周修改' } : { adjustType: '本周修改' }
+    initialFlowStatus ? { flowStatus: initialFlowStatus, adjustType: '本周新增' } : { adjustType: '本周新增' }
   );
   const [filters, setFilters] = useState<HandoverFilterState>(
     initialFlowStatus ? { ...initialFilters, flowStatus: initialFlowStatus } : initialFilters
@@ -199,7 +201,7 @@ export default function ProjectHandoverList() {
     setModalMode('add');
     setCurrentRecord(null);
     modalForm.resetFields();
-    modalForm.setFieldValue('adjustType', '本周修改');
+    modalForm.setFieldValue('adjustType', '本周新增');
     setHasLegacy(undefined);
     setModalOpen(true);
   };
@@ -217,6 +219,15 @@ export default function ProjectHandoverList() {
   };
 
   const closeModal = () => { setModalOpen(false); setCurrentRecord(null); setHasLegacy(undefined); modalForm.resetFields(); };
+
+  const handleFocusSave = async () => {
+    if (!focusEditRecord || !focusEditValue) { message.warning('请选择关注标识'); return; }
+    await updateProjectHandoverFocus(focusEditRecord.id, focusEditValue);
+    message.success('关注标识修改成功');
+    setFocusEditRecord(null);
+    setFocusEditValue(undefined);
+    fetchData();
+  };
 
   const handleSave = async () => {
     const values = modalForm.getFieldsValue();
@@ -283,10 +294,10 @@ export default function ProjectHandoverList() {
   });
 
   const columns: ColumnsType<HandoverRecord> = [
-    col('adjustType', '调整类型', {
+    col('adjustType', '关注标识', {
       render: (v: string) => (v ? <Tag color={adjustTypeColor[v] || 'default'}>{v}</Tag> : '-'),
     }),
-    col('serviceManager', '客服经理'),
+    col('serviceManager', '客户经理'),
     col('customerName', '客户名称', { ellipsis: true }),
     col('projectNo', '项目编号'),
     col('projectName', '项目名称', { ellipsis: true }),
@@ -301,13 +312,15 @@ export default function ProjectHandoverList() {
     {
       title: '操作', width: 80, fixed: 'right',
       render: (_: any, record: HandoverRecord) => {
-        // 历史完成数据除 admin 外不可修改
+        // 历史完成数据仅开放关注标识，其他字段仍保持原权限
         const locked = record.adjustType === '历史完成' && roleLevel !== 'admin' && roleLevel !== 'sysadmin';
         return (
           <div className="semi-contract-row-actions">
-            {canWriteRow((record as any).responsibleUserId) && (
-              <SemiButton theme="borderless" size="small" type="primary" disabled={locked} onClick={() => openEditModal(record)}>修改</SemiButton>
-            )}
+            {canWriteRow((record as any).responsibleUserId) && (locked ? (
+              <SemiButton theme="borderless" size="small" type="primary" onClick={() => { setFocusEditRecord(record); setFocusEditValue(record.adjustType); }}>修改标识</SemiButton>
+            ) : (
+              <SemiButton theme="borderless" size="small" type="primary" onClick={() => openEditModal(record)}>修改</SemiButton>
+            ))}
           </div>
         );
       },
@@ -354,7 +367,7 @@ export default function ProjectHandoverList() {
               optionList={FLOW_STATUS_OPTIONS.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="调整类型">
+          <SemiFilterItem label="关注标识">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -363,9 +376,9 @@ export default function ProjectHandoverList() {
               optionList={ADJUST_TYPE_OPTIONS.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客服经理">
+          <SemiFilterItem label="客户经理">
             <SemiInput
-              placeholder="请输入客服经理"
+              placeholder="请输入客户经理"
               showClear
               value={filters.serviceManager}
               onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))}
@@ -432,7 +445,7 @@ export default function ProjectHandoverList() {
               <Form.Item name="customerName" label="客户名称" style={{ marginBottom: 0, width: 300 }}>
                 <Input />
               </Form.Item>
-              <Form.Item name="serviceManager" label="客服经理" style={{ marginBottom: 0, width: 180 }}>
+              <Form.Item name="serviceManager" label="客户经理" style={{ marginBottom: 0, width: 180 }}>
                 <Input />
               </Form.Item>
               <Form.Item name="projectManager" label="项目经理" style={{ marginBottom: 0, width: 180 }}>
@@ -459,8 +472,8 @@ export default function ProjectHandoverList() {
                   {FLOW_STATUS_OPTIONS.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
                 </Select>
               </Form.Item>
-              <Form.Item name="adjustType" label="调整类型" style={{ marginBottom: 0, width: 160 }}>
-                <Select disabled>
+              <Form.Item name="adjustType" label="关注标识" style={{ marginBottom: 0, width: 160 }}>
+                <Select>
                   {ADJUST_TYPE_OPTIONS.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
                 </Select>
               </Form.Item>
@@ -494,6 +507,17 @@ export default function ProjectHandoverList() {
             </Space>
           </Space>
         </Form>
+      </Modal>
+      <Modal
+        title="修改关注标识"
+        open={!!focusEditRecord}
+        onCancel={() => { setFocusEditRecord(null); setFocusEditValue(undefined); }}
+        destroyOnHidden
+        footer={<Space><Button type="primary" onClick={handleFocusSave}>保存</Button><Button onClick={() => { setFocusEditRecord(null); setFocusEditValue(undefined); }}>取消</Button></Space>}
+      >
+        <Select style={{ width: '100%', marginTop: 12 }} value={focusEditValue} onChange={setFocusEditValue} placeholder="请选择关注标识">
+          {ADJUST_TYPE_OPTIONS.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
+        </Select>
       </Modal>
       <ImportResultModal open={!!importResult} result={importResult} onClose={() => setImportResult(null)} />
     </SemiDataPage>

@@ -17,7 +17,7 @@ public class CrmPaymentChange extends BaseEntity
     private Long paymentId;
 
     // ========== JOIN fields from crm_payment ==========
-    @Excel(name = "责任人", sort = 1)
+    @Excel(name = "客户经理", sort = 1)
     private String responsible;
 
     @Excel(name = "客户名称", sort = 2)

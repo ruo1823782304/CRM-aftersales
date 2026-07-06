@@ -74,8 +74,11 @@ public class CrmDispatchTask extends BaseEntity
     private Date dueDate;
 
     /** 状态(待下发/待处理/已处理) */
-    @Excel(name = "状态", sort = 10)
     private String status;
+
+    /** 非持久化：前端业务状态(已超期/即将到期/待处理/未触发/已完成) */
+    @Excel(name = "状态", sort = 10)
+    private String businessStatus;
 
     /** 处理时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
@@ -90,11 +93,27 @@ public class CrmDispatchTask extends BaseEntity
     @Excel(name = "提交物路径", sort = 13)
     private String submitPath;
 
+    /** 客户服务任务处理字段（不持久化到任务表，提交时同步到客户服务已完成） */
+    private String completionMethod;
+
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private Date completionTime;
+
+    private String contact;
+
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private Date visitEmailFeedbackTime;
+
+    private String remainingIssues;
+
     /** 任务年度 */
     private Integer taskYear;
 
     /** 非持久化：前端搜索关键词 */
     private String keyword;
+
+    /** 非持久化：产品模块/服务项模糊搜索 */
+    private String moduleKeyword;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -147,6 +166,9 @@ public class CrmDispatchTask extends BaseEntity
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
 
+    public String getBusinessStatus() { return businessStatus; }
+    public void setBusinessStatus(String businessStatus) { this.businessStatus = businessStatus; }
+
     public Date getProcessTime() { return processTime; }
     public void setProcessTime(Date processTime) { this.processTime = processTime; }
 
@@ -156,9 +178,27 @@ public class CrmDispatchTask extends BaseEntity
     public String getSubmitPath() { return submitPath; }
     public void setSubmitPath(String submitPath) { this.submitPath = submitPath; }
 
+    public String getCompletionMethod() { return completionMethod; }
+    public void setCompletionMethod(String completionMethod) { this.completionMethod = completionMethod; }
+
+    public Date getCompletionTime() { return completionTime; }
+    public void setCompletionTime(Date completionTime) { this.completionTime = completionTime; }
+
+    public String getContact() { return contact; }
+    public void setContact(String contact) { this.contact = contact; }
+
+    public Date getVisitEmailFeedbackTime() { return visitEmailFeedbackTime; }
+    public void setVisitEmailFeedbackTime(Date visitEmailFeedbackTime) { this.visitEmailFeedbackTime = visitEmailFeedbackTime; }
+
+    public String getRemainingIssues() { return remainingIssues; }
+    public void setRemainingIssues(String remainingIssues) { this.remainingIssues = remainingIssues; }
+
     public Integer getTaskYear() { return taskYear; }
     public void setTaskYear(Integer taskYear) { this.taskYear = taskYear; }
 
     public String getKeyword() { return keyword; }
     public void setKeyword(String keyword) { this.keyword = keyword; }
+
+    public String getModuleKeyword() { return moduleKeyword; }
+    public void setModuleKeyword(String moduleKeyword) { this.moduleKeyword = moduleKeyword; }
 }

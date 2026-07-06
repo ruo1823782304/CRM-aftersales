@@ -44,8 +44,8 @@ public class CrmPayment extends BaseEntity
     @JsonFormat(pattern = "yyyy-MM-dd")
     private Date paymentDate;
 
-    /** 回款责任人 */
-    @Excel(name = "回款责任人", sort = 17)
+    /** 客户经理 */
+    @Excel(name = "客户经理", sort = 17)
     private String responsible;
     /** 负责人用户ID */
     private Long responsibleUserId;

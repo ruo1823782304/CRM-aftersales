@@ -76,7 +76,7 @@ export default function ProjectHandoverAnomaly() {
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [currentNick, setCurrentNick] = useState('');
   useEffect(() => { getInfo().then((res: any) => setCurrentNick(res?.user?.nickName || res?.user?.userName || '')).catch(() => {}); }, []);
-  // 仅"客服经理是本人"的待提交数据可由本人填写并提交（含领导自己名下的数据）；领导对下属数据只读
+  // 仅“客户经理是本人”的待提交数据可由本人填写并提交（含领导自己名下的数据）；领导对下属数据只读
   // admin/系统管理员/总监：拥有全部数据的全部操作权限
   const isSuper = ['admin', 'sysadmin', 'director'].includes(roleLevel);
   const canEditRow = (record: any) => isSuper || (!!currentNick && record.serviceManager === currentNick);
@@ -180,7 +180,7 @@ export default function ProjectHandoverAnomaly() {
   };
 
   const columns: ColumnsType<any> = [
-    { title: '客服经理', dataIndex: 'serviceManager', width: 100, fixed: 'left' },
+    { title: '客户经理', dataIndex: 'serviceManager', width: 100, fixed: 'left' },
     { title: '客户名称', dataIndex: 'customerName', width: 180, ellipsis: true },
     { title: '项目编号', dataIndex: 'projectNo', width: 150 },
     { title: '项目名称', dataIndex: 'projectName', width: 200, ellipsis: true },
@@ -283,9 +283,9 @@ export default function ProjectHandoverAnomaly() {
               optionList={HANDOVER_SITUATIONS.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客服经理">
+          <SemiFilterItem label="客户经理">
             <Input
-              placeholder="请输入客服经理"
+              placeholder="请输入客户经理"
               showClear
               value={filters.serviceManager}
               onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))}

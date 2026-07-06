@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   App, Button, Drawer, Empty, Input, Space, Spin, Table, Tabs, Tag, Typography,
 } from 'antd';
-import { ExportOutlined, MergeCellsOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { DownloadOutlined, ExportOutlined, MergeCellsOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { exportTableToCsv } from '../Dashboard/utils/exportTable';
 import PivotTable from '../../components/PivotTable';
 import type { FieldDef, PivotConfig } from '../../components/PivotTable/types';
@@ -14,7 +14,7 @@ import {
   getPivotFields,
   savePivotConfig,
 } from '../../api/completedAnalysis';
-import { consolidateCompleted, getLatestUpload, getSheetData, getUploadList } from '../../api/completed';
+import { consolidateCompleted, exportCompleted, getLatestUpload, getSheetData, getUploadList } from '../../api/completed';
 import { getBiWeekRange, getMonthRange, isInBiWeek, isInLastYearSamePeriod, getLastYearSamePeriodLabel } from '../../utils/timeLabels';
 import '../Dashboard/styles/dashboard.css';
 import './weekly-analysis.css';
@@ -76,6 +76,21 @@ const money = (value: any) => (Number(value) || 0).toLocaleString('zh-CN', {
   maximumFractionDigits: 2,
 });
 
+const downloadBlob = (blob: Blob, fileName: string) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+function thisWeekLabelOf(sheet: string) {
+  if (sheet === 'kaipiao') return '本周开票';
+  if (sheet === 'huikuan') return '本周回款';
+  return '本周签署';
+}
+
 // 把 createTime（"yyyy-MM-dd HH:mm:ss"）格式化为 M.D，如 6.1
 function formatMonthDay(createTime: any): string {
   const text = String(createTime ?? '').slice(0, 10);
@@ -97,6 +112,7 @@ export default function CompletedAnalysis() {
   const [manager, setManager] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [uploadInfo, setUploadInfo] = useState<any>(null);
   const [sections, setSections] = useState<Record<string, BossRow[]>>({});
   // 各 section 当前快照原始行（含 __sheet 标记），供明细穿透使用
@@ -140,7 +156,9 @@ export default function CompletedAnalysis() {
   // 明细穿透：按 section + 大类 + 时间维度过滤原始行，弹出明细
   const openDrill = useCallback((section: BossSection, category: string, period: 'thisWeek' | 'biWeek' | 'thisMonth' | 'thisYear') => {
     const now = new Date();
-    const periodLabel = { thisWeek: '本周签署', biWeek: '双周', thisMonth: '本月', thisYear: '本年' }[period];
+    const periodLabel = period === 'thisWeek'
+      ? thisWeekLabelOf(section.sheet)
+      : { biWeek: '双周', thisMonth: '本月', thisYear: '本年' }[period];
     const rows = (rawSections[section.sheet] || []).filter(row => {
       const sheet = row.__sheet || section.sheet;
       if (!matchesFilters(sheet, row, manager, customerName)) return false;
@@ -155,7 +173,7 @@ export default function CompletedAnalysis() {
     setDrill({ open: true, title: `${section.title} · ${category} · ${periodLabel}（${rows.length} 条）`, rows });
   }, [rawSections, manager, customerName]);
 
-  // 汇总下级上传的已完成数据到当前账号，成功后刷新老板视图
+  // 汇总下级上传的已完成数据到当前账号，成功后刷新已完成数据视图
   const handleConsolidate = useCallback(() => {
     modal.confirm({
       title: '汇总确认',
@@ -171,6 +189,23 @@ export default function CompletedAnalysis() {
     });
   }, [modal, message, loadBossView]);
 
+  const handleDownloadLatest = useCallback(async () => {
+    if (!uploadInfo?.id) {
+      message.warning('请先汇总生成Excel');
+      return;
+    }
+    setDownloading(true);
+    try {
+      const blob = await exportCompleted(uploadInfo.id) as unknown as Blob;
+      const md = formatMonthDay(uploadInfo.createTime) || '最新';
+      downloadBlob(blob, `已完成汇总_${md}.xlsx`);
+    } catch {
+      message.error('下载失败');
+    } finally {
+      setDownloading(false);
+    }
+  }, [message, uploadInfo]);
+
   useEffect(() => {
     loadBossView();
   }, [loadBossView]);
@@ -180,12 +215,13 @@ export default function CompletedAnalysis() {
       <div className="weekly-analysis-header">
         <div>
           <Title level={4} style={{ margin: 0, color: '#1d1d1f', fontWeight: 700 }}>已完成分析</Title>
-          <Text type="secondary">老板视图 · 高级透视 · 已完成快照</Text>
+          <Text type="secondary">已完成数据视图 · 高级透视 · 已完成快照</Text>
         </div>
         <Space wrap>
           <Input allowClear prefix={<SearchOutlined />} placeholder="责任人" value={manager} onChange={(e) => setManager(e.target.value)} className="weekly-filter-input" />
           <Input allowClear prefix={<SearchOutlined />} placeholder="客户名称" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="weekly-filter-input" />
           <Button type="primary" icon={<MergeCellsOutlined />} onClick={handleConsolidate}>汇总</Button>
+          <Button icon={<DownloadOutlined />} loading={downloading} disabled={!uploadInfo?.id} onClick={handleDownloadLatest}>下载</Button>
           <Button icon={<ReloadOutlined />} onClick={loadBossView}>刷新</Button>
         </Space>
       </div>
@@ -195,7 +231,7 @@ export default function CompletedAnalysis() {
         items={[
           {
             key: 'dashboard',
-            label: '老板视图',
+            label: '已完成数据视图',
             children: (
               <Spin spinning={loading}>
                 <div className="dashboard-glass-card weekly-main-card">
@@ -216,6 +252,7 @@ export default function CompletedAnalysis() {
                           title={section.title}
                           unitTitle={section.unitTitle}
                           rows={sections[section.sheet] || buildBossRows(section, [], [], manager, customerName)}
+                          thisWeekLabel={thisWeekLabelOf(section.sheet)}
                           onDrill={(category, period) => openDrill(section, category, period)}
                           onExport={() => exportBossSection(section, sections[section.sheet] || [])}
                         />
@@ -378,8 +415,8 @@ function dateOf(sheet: string, row: any) {
 }
 
 function personOf(sheet: string, row: any) {
-  if (sheet === 'kaipiao') return String(row['开票责任人'] || row['客户经理'] || row['售前经理'] || '');
-  if (sheet === 'huikuan') return String(row['回款责任人'] || row['客户经理'] || row['售前经理'] || '');
+  if (sheet === 'kaipiao') return String(row['客户经理'] || row['开票责任人'] || row['售前经理'] || '');
+  if (sheet === 'huikuan') return String(row['客户经理'] || row['回款责任人'] || row['售前经理'] || '');
   return String(row['客服专员'] || '');
 }
 
@@ -398,10 +435,11 @@ function isThisWeekByNature(sheet: string, row: any) {
 
 type DrillPeriod = 'thisWeek' | 'biWeek' | 'thisMonth' | 'thisYear';
 
-function CompletedBossTable({ title, unitTitle, rows, onDrill, onExport }: {
+function CompletedBossTable({ title, unitTitle, rows, thisWeekLabel, onDrill, onExport }: {
   title: string;
   unitTitle: string;
   rows: BossRow[];
+  thisWeekLabel: string;
   onDrill: (category: string, period: DrillPeriod) => void;
   onExport: () => void;
 }) {
@@ -426,7 +464,7 @@ function CompletedBossTable({ title, unitTitle, rows, onDrill, onExport }: {
         dataSource={rows}
         columns={[
           { title, dataIndex: 'category', key: 'category', width: 160 },
-          { title: '本周签署', dataIndex: 'thisWeek', key: 'thisWeek', align: 'right' as const, render: drillCell('thisWeek') },
+          { title: thisWeekLabel, dataIndex: 'thisWeek', key: 'thisWeek', align: 'right' as const, render: drillCell('thisWeek') },
           { title: `双周（${getBiWeekRange()}）`, dataIndex: 'biWeek', key: 'biWeek', align: 'right' as const, render: drillCell('biWeek') },
           { title: `本月（${getMonthRange()}）`, dataIndex: 'thisMonth', key: 'thisMonth', align: 'right' as const, render: drillCell('thisMonth') },
           { title: `本年（${new Date().getFullYear()}年）`, dataIndex: 'thisYear', key: 'thisYear', align: 'right' as const, render: drillCell('thisYear') },
@@ -443,11 +481,11 @@ function CompletedBossTable({ title, unitTitle, rows, onDrill, onExport }: {
   );
 }
 
-// 导出某个 section 的老板视图聚合表为 CSV
+// 导出某个 section 的已完成数据视图聚合表为 CSV
 function exportBossSection(section: BossSection, rows: BossRow[]) {
   exportTableToCsv(section.title, [
     { title: section.title, get: (r: BossRow) => r.category },
-    { title: '本周签署', get: (r: BossRow) => r.thisWeek },
+    { title: thisWeekLabelOf(section.sheet), get: (r: BossRow) => r.thisWeek },
     { title: `双周（${getBiWeekRange()}）`, get: (r: BossRow) => r.biWeek },
     { title: `本月（${getMonthRange()}）`, get: (r: BossRow) => r.thisMonth },
     { title: `本年（${new Date().getFullYear()}年）`, get: (r: BossRow) => r.thisYear },
@@ -465,7 +503,7 @@ function DrillDrawer({ open, title, rows, onClose }: {
   const navigate = useNavigate();
   // 取所有行键的并集作为列（排除内部标记 __sheet），优先把合同编号/客户名称放前面
   const keys = Array.from(new Set(rows.flatMap(r => Object.keys(r || {})))).filter(k => k !== '__sheet');
-  const PRIORITY = ['合同编号', '客户名称', '实际客户名称', '客服专员', '客户经理', '开票责任人', '回款责任人'];
+  const PRIORITY = ['合同编号', '客户名称', '实际客户名称', '客户经理', '客服专员', '开票责任人', '回款责任人'];
   keys.sort((a, b) => {
     const ia = PRIORITY.indexOf(a); const ib = PRIORITY.indexOf(b);
     if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);

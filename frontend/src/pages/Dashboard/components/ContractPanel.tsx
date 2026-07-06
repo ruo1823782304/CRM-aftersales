@@ -130,6 +130,7 @@ const ContractPanel: React.FC = () => {
         section={completed?.xinqian}
         title="已完成新签"
         order={['标准维护', '制度升级', '非专职商务']}
+        thisWeekLabel="本周签署"
       />
 
       {/* ② 预测维度 */}

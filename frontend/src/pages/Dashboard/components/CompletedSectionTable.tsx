@@ -3,7 +3,7 @@ import { Table, Empty } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import SectionHeader from './SectionHeader';
 import { exportTableToCsv } from '../utils/exportTable';
-import { getWeekRange, getBiWeekRange, getMonthRange, getLastYearSamePeriodLabel } from '../../../utils/timeLabels';
+import { getBiWeekRange, getMonthRange, getLastYearSamePeriodLabel } from '../../../utils/timeLabels';
 
 interface SectionRow {
   category: string;
@@ -30,6 +30,8 @@ interface CompletedSectionTableProps {
   title: string;
   /** 大类固定显示顺序 */
   order: string[];
+  /** 本周列名，与已完成分析一致：本周签署/本周开票/本周回款 */
+  thisWeekLabel: string;
 }
 
 const fmt = (v?: number) =>
@@ -38,7 +40,7 @@ const fmt = (v?: number) =>
     : '-';
 
 /** 各模块面板顶部「已完成」整表：按固定大类顺序展示 本周/本月/本年/去年同期，末行小计 */
-const CompletedSectionTable: React.FC<CompletedSectionTableProps> = ({ section, title, order }) => {
+const CompletedSectionTable: React.FC<CompletedSectionTableProps> = ({ section, title, order, thisWeekLabel }) => {
   if (!section || !section.rows) {
     return <Empty description="暂无已完成数据，请先上传已完成汇总" style={{ margin: '24px 0' }} />;
   }
@@ -77,7 +79,7 @@ const CompletedSectionTable: React.FC<CompletedSectionTableProps> = ({ section, 
     isSubtotal: true,
   });
 
-  const weekLabel = `本周（${getWeekRange()}）`;
+  const weekLabel = thisWeekLabel;
   const biWeekLabel = `双周（${getBiWeekRange()}）`;
   const monthLabel = `本月（${getMonthRange()}）`;
   const yearLabel = `本年（${new Date().getFullYear()}年）`;

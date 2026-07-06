@@ -21,9 +21,16 @@ public interface CrmDispatchTaskMapper
 
     CrmDispatchTask selectById(Long id);
 
+    /** 处理任务时锁定当前行，防止重复提交生成重复完成记录。 */
+    CrmDispatchTask selectByIdForUpdate(Long id);
+
     CrmDispatchTask selectByUk(@Param("source") String source,
                                @Param("refKey") String refKey,
                                @Param("node") String node);
+
+    List<CrmDispatchTask> selectServiceTasksForReconcile(@Param("customerName") String customerName,
+                                                         @Param("taskName") String taskName,
+                                                         @Param("taskYear") Integer taskYear);
 
     int insert(CrmDispatchTask task);
 

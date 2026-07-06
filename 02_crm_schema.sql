@@ -42,8 +42,18 @@ SET @crm_patch_anomaly_exists := (SELECT COUNT(*) FROM information_schema.TABLES
                                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_patch_anomaly');
 SET @crm_weekly_update_log_exists := (SELECT COUNT(*) FROM information_schema.TABLES
                                       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_weekly_update_log');
+SET @crm_weekly_snapshot_exists := (SELECT COUNT(*) FROM information_schema.TABLES
+                                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_weekly_snapshot');
 SET @crm_patch_task_detail_exists := (SELECT COUNT(*) FROM information_schema.TABLES
                                       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_patch_task_detail');
+
+-- crm_weekly_snapshot 完整周报快照可能包含各模块原始数据，TEXT 容量不足，安全扩为 LONGTEXT
+SET @summary_json_type := (SELECT DATA_TYPE FROM information_schema.COLUMNS
+                           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_weekly_snapshot' AND COLUMN_NAME = 'summary_json');
+SET @ddl := IF(@crm_weekly_snapshot_exists > 0 AND COALESCE(@summary_json_type, '') <> 'longtext',
+    'ALTER TABLE crm_weekly_snapshot MODIFY COLUMN summary_json LONGTEXT COMMENT ''完整周报快照JSON''',
+    'SELECT ''crm_weekly_snapshot.summary_json already LONGTEXT'' AS msg');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- crm_contract 新增「是否能正常签署」列
 SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -188,7 +198,7 @@ SET @ddl := IF(@crm_patch_exists > 0 AND @crm_patch_anomaly_exists > 0,
     'SELECT 1');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
--- crm_project_handover（结项转售后）新增「调整类型」列（V5.4）
+-- crm_project_handover（结项转售后）补齐「关注标识」底层列（沿用 adjust_type 技术列名）
 --   旧库该表早于本列创建，CREATE TABLE IF NOT EXISTS 不会补列，
 --   定时任务 selectAnomalyHandovers / 列表页查询 adjust_type 会报 Unknown column。
 SET @crm_project_handover_exists := (SELECT COUNT(*) FROM information_schema.TABLES
@@ -196,14 +206,70 @@ SET @crm_project_handover_exists := (SELECT COUNT(*) FROM information_schema.TAB
 SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_project_handover' AND COLUMN_NAME = 'adjust_type');
 SET @ddl := IF(@crm_project_handover_exists > 0 AND @col_exists = 0,
-    'ALTER TABLE crm_project_handover ADD COLUMN adjust_type VARCHAR(20) DEFAULT ''本周修改'' COMMENT ''调整类型(本周修改/历史完成，每周二0点刷历史完成)'' AFTER legacy_issue_solution',
+    'ALTER TABLE crm_project_handover ADD COLUMN adjust_type VARCHAR(20) DEFAULT '''' COMMENT ''关注标识(本周新增/历史完成，导入原样保存)'' AFTER legacy_issue_solution',
     'SELECT ''crm_project_handover.adjust_type already exists'' AS msg');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
--- 仅在「本次首次加列」时回填一次：DEFAULT '本周修改' 会把加列前的存量行全盖成本周修改，
--- 这些是功能上线前的历史数据，应归为历史完成。@col_exists 取的是 ALTER 前的快照，故重放/空库不会误伤。
+-- 仅在首次加列时，把功能上线前的存量行归为历史完成。
 SET @ddl := IF(@crm_project_handover_exists > 0 AND @col_exists = 0,
-    'UPDATE crm_project_handover SET adjust_type = ''历史完成'' WHERE adjust_type = ''本周修改''',
+    'UPDATE crm_project_handover SET adjust_type = ''历史完成'' WHERE adjust_type IS NULL OR adjust_type = ''''',
     'SELECT ''crm_project_handover.adjust_type backfill skipped'' AS msg');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 统一业务字段注释/默认值；保留既有技术列名，避免破坏 Mapper 和权限链路。
+SET @crm_invoice_exists := (SELECT COUNT(*) FROM information_schema.TABLES
+                            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_invoice');
+SET @ddl := IF(@crm_invoice_exists > 0,
+    'ALTER TABLE crm_invoice MODIFY COLUMN responsible VARCHAR(50) DEFAULT '''' COMMENT ''客户经理'', MODIFY COLUMN responsible_user_id BIGINT DEFAULT NULL COMMENT ''客户经理用户ID'', MODIFY COLUMN change_count INT DEFAULT NULL COMMENT ''本次变更次数''',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_invoice_exists > 0,
+    'UPDATE crm_invoice SET change_count = NULL WHERE change_count = 0',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @crm_payment_exists := (SELECT COUNT(*) FROM information_schema.TABLES
+                            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_payment');
+SET @ddl := IF(@crm_payment_exists > 0,
+    'ALTER TABLE crm_payment MODIFY COLUMN responsible VARCHAR(50) DEFAULT '''' COMMENT ''客户经理'', MODIFY COLUMN responsible_user_id BIGINT DEFAULT NULL COMMENT ''客户经理用户ID'', MODIFY COLUMN change_count INT DEFAULT NULL COMMENT ''本次变更次数''',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_payment_exists > 0,
+    'UPDATE crm_payment SET change_count = NULL WHERE change_count = 0',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl := IF(@crm_project_handover_exists > 0,
+    'ALTER TABLE crm_project_handover MODIFY COLUMN service_manager VARCHAR(50) DEFAULT '''' COMMENT ''客户经理'', MODIFY COLUMN responsible_user_id BIGINT DEFAULT NULL COMMENT ''客户经理用户ID'', MODIFY COLUMN adjust_type VARCHAR(20) DEFAULT '''' COMMENT ''关注标识(本周新增/历史完成，导入原样保存)''',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @crm_mojiadi_exists := (SELECT COUNT(*) FROM information_schema.TABLES
+                            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_mojiadi');
+SET @ddl := IF(@crm_mojiadi_exists > 0,
+    'ALTER TABLE crm_mojiadi MODIFY COLUMN focus_type VARCHAR(50) DEFAULT '''' COMMENT ''关注标识(本周新增/历史完成，每周一0点自动刷新)'', MODIFY COLUMN service_manager VARCHAR(50) DEFAULT '''' COMMENT ''客户经理'', MODIFY COLUMN responsible_user_id BIGINT DEFAULT NULL COMMENT ''客户经理用户ID''',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 旧值只迁移一次到新口径；结项转售后不再周期转换，摸家底仍按每周一定时任务刷新。
+SET @ddl := IF(@crm_project_handover_exists > 0,
+    'UPDATE crm_project_handover SET adjust_type = CASE WHEN adjust_type IN (''本周修改'', ''本周调整'') THEN ''本周新增'' WHEN adjust_type = ''历史调整'' THEN ''历史完成'' ELSE adjust_type END WHERE adjust_type IN (''本周修改'', ''本周调整'', ''历史调整'')',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_mojiadi_exists > 0,
+    'UPDATE crm_mojiadi SET focus_type = CASE WHEN focus_type IN (''本周修改'', ''本周调整'') THEN ''本周新增'' WHEN focus_type = ''历史调整'' THEN ''历史完成'' ELSE focus_type END WHERE focus_type IN (''本周修改'', ''本周调整'', ''历史调整'')',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- crm_issue 留存字段改为持久化：仅首次补列时初始化存量数据，重复执行不得刷新。
+SET @crm_issue_exists := (SELECT COUNT(*) FROM information_schema.TABLES
+                          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_issue');
+SET @had_retain_days := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_issue' AND COLUMN_NAME = 'retain_days');
+SET @had_retain_nature := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_issue' AND COLUMN_NAME = 'retain_nature');
+SET @ddl := IF(@crm_issue_exists > 0 AND @had_retain_days = 0,
+    'ALTER TABLE crm_issue ADD COLUMN retain_days BIGINT DEFAULT NULL COMMENT ''问题留存时间（天）'' AFTER follow_responsibility',
+    'SELECT ''crm_issue.retain_days already exists'' AS msg');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_issue_exists > 0 AND @had_retain_nature = 0,
+    'ALTER TABLE crm_issue ADD COLUMN retain_nature VARCHAR(100) DEFAULT NULL COMMENT ''问题留存性质'' AFTER retain_days',
+    'SELECT ''crm_issue.retain_nature already exists'' AS msg');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_issue_exists > 0 AND (@had_retain_days = 0 OR @had_retain_nature = 0),
+    'UPDATE crm_issue SET retain_days = CASE WHEN submit_time IS NULL THEN NULL ELSE DATEDIFF(DATE(CONVERT_TZ(UTC_TIMESTAMP(), ''+00:00'', ''+08:00'')), DATE(submit_time)) END, retain_nature = CASE WHEN submit_time IS NULL THEN NULL WHEN DATEDIFF(DATE(CONVERT_TZ(UTC_TIMESTAMP(), ''+00:00'', ''+08:00'')), DATE(submit_time)) > 7 THEN ''历史问题'' ELSE ''新增问题'' END',
+    'SELECT ''crm_issue retention backfill skipped'' AS msg');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 
@@ -297,14 +363,14 @@ CREATE TABLE IF NOT EXISTS `crm_invoice` (
   `invoice_amount`         DECIMAL(15,2) DEFAULT 0 COMMENT '开票金额',
   `invoiced`               VARCHAR(5)    DEFAULT '否' COMMENT '是否需要发票（是/否）',
   `invoice_date`           DATE          DEFAULT NULL COMMENT '开票日期',
-  `responsible`            VARCHAR(50)   DEFAULT '' COMMENT '负责人',
-  `responsible_user_id`    BIGINT        DEFAULT NULL COMMENT '负责人用户ID',
+  `responsible`            VARCHAR(50)   DEFAULT '' COMMENT '客户经理',
+  `responsible_user_id`    BIGINT        DEFAULT NULL COMMENT '客户经理用户ID',
   `weekly_status`          VARCHAR(20)   DEFAULT '未更新' COMMENT '周报状态',
   `need_change`            VARCHAR(5)    DEFAULT '否' COMMENT '是否需要变更(是/否)',
   `generate_change`        VARCHAR(5)    DEFAULT '否' COMMENT '是否生成变更(是/否)',
   `expected_change_time`   DATE          DEFAULT NULL COMMENT '预计变更时间',
   `change_reason`          VARCHAR(2000) DEFAULT '' COMMENT '变更原因',
-  `change_count`           INT           DEFAULT 0 COMMENT '本次变更次数',
+  `change_count`           INT           DEFAULT NULL COMMENT '本次变更次数',
   `cumulative_change_time` VARCHAR(50)   DEFAULT '' COMMENT '累积变更时间',
   `focus`                  VARCHAR(20)   DEFAULT NULL COMMENT '关注标识',
   `invoice_due_date`       DATE          DEFAULT NULL COMMENT '应开票时间',
@@ -341,7 +407,7 @@ CREATE TABLE IF NOT EXISTS `crm_invoice_change` (
   `invoice_id`             BIGINT        DEFAULT NULL COMMENT '关联开票ID',
   `customer_name`          VARCHAR(200)  DEFAULT '' COMMENT '客户名称(冗余,历史铺底用)',
   `contract_name`          VARCHAR(200)  DEFAULT '' COMMENT '合同名称(冗余)',
-  `responsible`            VARCHAR(100)  DEFAULT '' COMMENT '责任人(冗余)',
+  `responsible`            VARCHAR(100)  DEFAULT '' COMMENT '客户经理(冗余)',
   `change_round`           VARCHAR(100)  DEFAULT '' COMMENT '变更笔次',
   `change_amount`          DECIMAL(15,2) DEFAULT 0 COMMENT '变更金额',
   `change_count`           INT           DEFAULT 0 COMMENT '变更次数',
@@ -370,14 +436,14 @@ CREATE TABLE IF NOT EXISTS `crm_payment` (
   `paid_amount`            DECIMAL(15,2) DEFAULT 0 COMMENT '实际回款金额',
   `paid`                   VARCHAR(5)    DEFAULT '否' COMMENT '是否需要回款（是/否）',
   `payment_date`           DATE          DEFAULT NULL COMMENT '回款日期',
-  `responsible`            VARCHAR(50)   DEFAULT '' COMMENT '负责人',
-  `responsible_user_id`    BIGINT        DEFAULT NULL COMMENT '负责人用户ID',
+  `responsible`            VARCHAR(50)   DEFAULT '' COMMENT '客户经理',
+  `responsible_user_id`    BIGINT        DEFAULT NULL COMMENT '客户经理用户ID',
   `weekly_status`          VARCHAR(20)   DEFAULT '未更新' COMMENT '周报状态',
   `need_change`            VARCHAR(5)    DEFAULT '否' COMMENT '是否需要变更(是/否)',
   `generate_change`        VARCHAR(5)    DEFAULT '否' COMMENT '是否生成变更(是/否)',
   `expected_change_time`   DATE          DEFAULT NULL COMMENT '预计变更时间',
   `change_reason`          VARCHAR(2000) DEFAULT '' COMMENT '变更原因',
-  `change_count`           INT           DEFAULT 0 COMMENT '本次变更次数',
+  `change_count`           INT           DEFAULT NULL COMMENT '本次变更次数',
   `cumulative_change_time` VARCHAR(50)   DEFAULT '' COMMENT '累积变更时间',
   `focus`                  VARCHAR(20)   DEFAULT NULL COMMENT '关注标识',
   `payment_due_date`       DATE          DEFAULT NULL COMMENT '应回款时间',
@@ -415,7 +481,7 @@ CREATE TABLE IF NOT EXISTS `crm_payment_change` (
   `payment_id`             BIGINT        DEFAULT NULL COMMENT '关联回款ID',
   `customer_name`          VARCHAR(200)  DEFAULT '' COMMENT '客户名称(冗余,历史铺底用)',
   `contract_name`          VARCHAR(200)  DEFAULT '' COMMENT '合同名称(冗余)',
-  `responsible`            VARCHAR(100)  DEFAULT '' COMMENT '责任人(冗余)',
+  `responsible`            VARCHAR(100)  DEFAULT '' COMMENT '客户经理(冗余)',
   `change_round`           VARCHAR(100)  DEFAULT '' COMMENT '变更笔次',
   `change_amount`          DECIMAL(15,2) DEFAULT 0 COMMENT '变更金额',
   `change_count`           INT           DEFAULT 0 COMMENT '变更次数',
@@ -521,7 +587,7 @@ CREATE TABLE IF NOT EXISTS `crm_issue` (
   `issue_category`              VARCHAR(50)   DEFAULT '' COMMENT '问题类型',
   `follow_responsibility`       VARCHAR(100)  DEFAULT '' COMMENT '跟进责任',
   `retain_days`                 BIGINT        DEFAULT NULL COMMENT '问题留存时间（天）',
-  `retain_nature`               VARCHAR(100)  DEFAULT '' COMMENT '问题留存性质',
+  `retain_nature`               VARCHAR(100)  DEFAULT NULL COMMENT '问题留存性质',
   `issue_status`                VARCHAR(50)   DEFAULT '' COMMENT '问题状态',
   `current_progress`            TEXT          COMMENT '目前进度',
   `primary_responsible`         VARCHAR(50)   DEFAULT '' COMMENT '首要责任人',
@@ -620,8 +686,8 @@ CREATE TABLE IF NOT EXISTS `crm_customer_service_done` (
 -- 17.1 结项转售后（清单）
 CREATE TABLE IF NOT EXISTS `crm_project_handover` (
   `id`                   BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `service_manager`      VARCHAR(50)  DEFAULT '' COMMENT '客服经理',
-  `responsible_user_id`  BIGINT       DEFAULT NULL COMMENT '客服经理用户ID',
+  `service_manager`      VARCHAR(50)  DEFAULT '' COMMENT '客户经理',
+  `responsible_user_id`  BIGINT       DEFAULT NULL COMMENT '客户经理用户ID',
   `customer_name`        VARCHAR(200) NOT NULL DEFAULT '' COMMENT '客户名称',
   `project_no`           VARCHAR(100) DEFAULT '' COMMENT '项目编号',
   `project_name`         VARCHAR(200) DEFAULT '' COMMENT '项目名称',
@@ -631,7 +697,7 @@ CREATE TABLE IF NOT EXISTS `crm_project_handover` (
   `flow_status`          VARCHAR(20)  DEFAULT '' COMMENT '流程状态(已办结/已打回/待处理)',
   `has_legacy_issue`     VARCHAR(10)  DEFAULT '' COMMENT '是否有遗留问题(是/否)',
   `legacy_issue_solution` VARCHAR(1000) DEFAULT '' COMMENT '遗留问题处理方案',
-  `adjust_type`          VARCHAR(20)  DEFAULT '本周修改' COMMENT '调整类型(本周修改/历史完成，每周二0点刷历史完成)',
+  `adjust_type`          VARCHAR(20)  DEFAULT '' COMMENT '关注标识(本周新增/历史完成，导入原样保存)',
   `create_time`          DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time`          DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
@@ -655,14 +721,14 @@ CREATE TABLE IF NOT EXISTS `crm_project_handover_anomaly` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='结项转售后异常';
 
 -- 17.3 摸家底（清单）。两层表头「调整前/调整后」子字段以 before_/after_ 前缀拆分为独立列；
---      纯增量导入、无业务主键；关注类型 本周调整/历史调整（每周一0点定时刷历史调整）。
+--      纯增量导入、无业务主键；每周一0点把「本周新增」自动刷新为「历史完成」。
 CREATE TABLE IF NOT EXISTS `crm_mojiadi` (
   `id`                        BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `focus_type`                VARCHAR(50)  DEFAULT '本周调整' COMMENT '关注类型(本周调整/历史调整)',
+  `focus_type`                VARCHAR(50)  DEFAULT '' COMMENT '关注标识(本周新增/历史完成，每周一0点自动刷新)',
   `maintain_type`             VARCHAR(50)  DEFAULT '' COMMENT '摸家底维护类型(新增数据/历史数据修正/删除数据)',
   `adjust_content`            VARCHAR(50)  DEFAULT '' COMMENT '调整内容',
-  `service_manager`           VARCHAR(50)  DEFAULT '' COMMENT '客服经理',
-  `responsible_user_id`       BIGINT       DEFAULT NULL COMMENT '客服经理用户ID',
+  `service_manager`           VARCHAR(50)  DEFAULT '' COMMENT '客户经理',
+  `responsible_user_id`       BIGINT       DEFAULT NULL COMMENT '客户经理用户ID',
   `before_customer_name`      VARCHAR(200) DEFAULT '' COMMENT '调整前-客户名称',
   `before_product_name`       VARCHAR(200) DEFAULT '' COMMENT '调整前-产品名称',
   `before_major_version`      VARCHAR(50)  DEFAULT '' COMMENT '调整前-大版本(UPRR/UPS/NUPS/OA/其他)',
@@ -782,7 +848,7 @@ CREATE TABLE IF NOT EXISTS `crm_weekly_snapshot` (
   `submit_to_id` BIGINT       DEFAULT NULL COMMENT '提交给谁(上级用户ID)',
   `submit_time`  DATETIME     DEFAULT NULL COMMENT '提交时间',
   `file_path`    VARCHAR(500) DEFAULT '' COMMENT '生成的Excel文件路径',
-  `summary_json` TEXT         COMMENT '汇总统计数据JSON',
+  `summary_json` LONGTEXT     COMMENT '完整周报快照JSON',
   `create_time`  DATETIME     DEFAULT CURRENT_TIMESTAMP,
   `update_time`  DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY `idx_week_key` (`week_key`),

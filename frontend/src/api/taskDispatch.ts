@@ -13,7 +13,10 @@ export interface DispatchContractQuery {
 export interface DispatchTaskQuery {
   source?: string;
   status?: string;
+  businessStatus?: string;
   keyword?: string;
+  customerName?: string;
+  moduleKeyword?: string;
   responsible?: string;
   taskYear?: number;
   pageNum?: number;
@@ -70,12 +73,24 @@ export const getDispatchLedger = (params: DispatchTaskQuery) =>
 export const exportDispatchTasks = (params: DispatchTaskQuery) =>
   request.get('/crm/dispatch/exportTask', { params, responseType: 'blob' });
 
-export const processDispatchTask = (data: {
-  id: number;
-  processTime: string;
-  processDesc: string;
-  submitPath: string;
-}) => request.put<any, { msg: string }>('/crm/dispatch/process', data);
+export type ProcessDispatchTaskData =
+  | {
+      id: number;
+      processTime: string;
+      processDesc: string;
+      submitPath: string;
+    }
+  | {
+      id: number;
+      completionMethod: '现场' | '远程';
+      completionTime: string;
+      contact: string;
+      visitEmailFeedbackTime?: string;
+      remainingIssues?: string;
+    };
+
+export const processDispatchTask = (data: ProcessDispatchTaskData) =>
+  request.put<any, { msg: string }>('/crm/dispatch/process', data);
 
 export const deleteDispatchTasks = (ids: number[]) =>
   request.delete(`/crm/dispatch/${ids.join(',')}`);

@@ -308,7 +308,7 @@ export default function InvoiceAnomaly() {
       title: '应付金额', dataIndex: 'amount', width: colWidths.amount, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
     },
-    { title: '开票责任人', dataIndex: 'responsible', width: colWidths.responsible },
+    { title: '客户经理', dataIndex: 'responsible', width: colWidths.responsible },
     {
       title: '目前进度', dataIndex: 'progress', width: colWidths.progress,
       render: (_: any, record: any) => {

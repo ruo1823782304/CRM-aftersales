@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  App, Button, DatePicker, Empty, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload,
+  App, Button, DatePicker, Empty, Input, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload,
 } from 'antd';
 import {
-  UploadOutlined, ReloadOutlined, ExportOutlined, SyncOutlined,
+  UploadOutlined, ReloadOutlined, ExportOutlined, SearchOutlined, SyncOutlined,
 } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import {
@@ -45,6 +45,16 @@ const emptySheetStates = (): Record<string, SheetState> => {
   FORECAST_SHEETS.forEach(s => { init[s.key] = { data: [], columns: [], loading: false, loaded: false }; });
   return init;
 };
+
+function filterForecastRows(rows: Record<string, any>[], manager: string, customerName: string) {
+  const managerText = manager.trim();
+  const customerText = customerName.trim();
+  return rows.filter(row => {
+    const person = String(row['客户经理'] || row['开票责任人'] || row['回款责任人'] || row['售前经理'] || '');
+    const customer = String(row['客户名称'] || row['实际客户名称'] || '');
+    return (!managerText || person.includes(managerText)) && (!customerText || customer.includes(customerText));
+  });
+}
 
 export default function ForecastAnalysis() {
   const { message } = App.useApp();
@@ -180,6 +190,8 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
   const { message } = App.useApp();
   const [activeSheet, setActiveSheet] = useState<string>(FORECAST_SHEETS[0].key);
   const [sheetStates, setSheetStates] = useState<Record<string, SheetState>>(emptySheetStates);
+  const [managerFilter, setManagerFilter] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('');
 
   const loadSheet = useCallback(async (sheetKey: string) => {
     if (!month) return;
@@ -266,27 +278,32 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
   return (
     <div className="dashboard-glass-card">
       <UploadBar uploadMonth={uploadMonth} setUploadMonth={setUploadMonth} uploading={uploading} onUpload={onUpload} />
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Input allowClear prefix={<SearchOutlined />} placeholder="客户经理" value={managerFilter} onChange={(e) => setManagerFilter(e.target.value)} style={{ width: 180 }} />
+        <Input allowClear prefix={<SearchOutlined />} placeholder="客户名称" value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} style={{ width: 220 }} />
+      </Space>
       <Tabs
         activeKey={activeSheet}
         onChange={handleTabChange}
         type="card"
         items={FORECAST_SHEETS.map(s => {
           const st = sheetStates[s.key];
+          const filteredData = filterForecastRows(st?.data || [], managerFilter, customerFilter);
           return {
             key: s.key,
-            label: <span>{s.label}{st?.loaded ? <span style={{ color: '#8c8c8c', marginLeft: 4 }}>({st.data.length})</span> : null}</span>,
+            label: <span>{s.label}{st?.loaded ? <span style={{ color: '#8c8c8c', marginLeft: 4 }}>({filteredData.length})</span> : null}</span>,
             children: (
               <Spin spinning={st?.loading || false}>
                 {st?.loaded ? (
-                  st.data.length > 0 ? (
+                  filteredData.length > 0 ? (
                     <Table
                       columns={buildColumns(s.key, st.columns)}
-                      dataSource={st.data}
+                      dataSource={filteredData}
                       rowKey="_rowKey"
                       size="small"
                       bordered
                       scroll={{ x: 'max-content' }}
-                      pagination={st.data.length > 50 ? { pageSize: 50, showSizeChanger: true, showTotal: t => `共 ${t} 条` } : false}
+                      pagination={filteredData.length > 50 ? { pageSize: 50, showSizeChanger: true, showTotal: t => `共 ${t} 条` } : false}
                     />
                   ) : <Empty description="该表暂无数据" />
                 ) : <div style={{ textAlign: 'center', padding: 40, color: '#8c8c8c' }}>加载中...</div>}

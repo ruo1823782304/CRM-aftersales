@@ -17,7 +17,7 @@ public class CrmInvoiceChange extends BaseEntity
     private Long invoiceId;
 
     // ========== JOIN fields from crm_invoice ==========
-    @Excel(name = "责任人", sort = 1)
+    @Excel(name = "客户经理", sort = 1)
     private String responsible;
 
     @Excel(name = "客户名称", sort = 2)

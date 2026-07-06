@@ -85,7 +85,7 @@ const normalizeStringValue = (value: unknown) => {
 
 export default function ContractList() {
   const { modal, message } = App.useApp();
-  const { canDelete, roleLevel } = usePermission();
+  const { canDelete } = usePermission();
   const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
   const [managers, setManagers] = useState<ManagerOption[]>([]);
@@ -103,7 +103,7 @@ export default function ContractList() {
   const [drill, setDrill] = useState<{ forecastStatus?: string; amountChangeDirection?: string; focus?: string } | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<(string | number)[]>([]);
 
-  // 关注标识：写入时原样保留，仅每周五定时任务统一修正；仅管理员可手动改，无需在打开列表页时刷新
+  // 关注标识：所有有行编辑权限的用户均可手动修改；每周五定时任务仍会统一修正
   const [colWidths, setColWidths] = useState<Record<string, number>>(() => {
     try {
       const saved = localStorage.getItem('crm_contract_col_widths');
@@ -609,8 +609,8 @@ export default function ContractList() {
             </AntSpace>
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="focus" label={roleLevel === 'admin' ? '关注标识' : '关注标识（仅管理员可改）'} style={{ marginBottom: 0, width: 320 }}>
-                <AntSelect allowClear placeholder="请选择" disabled={roleLevel !== 'admin'}>
+              <Form.Item name="focus" label="关注标识" style={{ marginBottom: 0, width: 320 }}>
+                <AntSelect allowClear placeholder="请选择">
                   {focusOptions.map((v) => (
                     <AntSelect.Option key={v} value={v}>{v}</AntSelect.Option>
                   ))}

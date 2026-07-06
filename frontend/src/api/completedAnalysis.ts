@@ -9,7 +9,7 @@ export type CompletedAnalysisParams = {
   metricKey?: string;
 };
 
-/** 获取老板视图聚合数据 */
+/** 获取已完成数据视图聚合数据 */
 export const getOverview = (params: CompletedAnalysisParams) =>
   request.get<any, { data: any }>('/crm/completedAnalysis/overview', { params });
 

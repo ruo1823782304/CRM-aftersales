@@ -212,9 +212,8 @@ export default function IssueAnomaly() {
     });
   };
 
-  const calcRetainDays = (submitTime: string) => {
-    if (!submitTime) return '-';
-    return `${dayjs().diff(dayjs(submitTime), 'day')}天`;
+  const formatRetainDays = (retainDays: number | null | undefined) => {
+    return retainDays == null ? '-' : `${retainDays}天`;
   };
 
   // 下属提交进度
@@ -287,7 +286,7 @@ export default function IssueAnomaly() {
     },
     { title: '问题类型', dataIndex: 'issueCategory', width: colWidths.issueCategory },
     { title: '跟进责任', dataIndex: 'followResponsibility', width: colWidths.followResponsibility },
-    { title: '问题留存时间', width: 120, render: (_: any, r: any) => calcRetainDays(r.submitTime) },
+    { title: '问题留存时间', dataIndex: 'retainDays', width: 120, render: (v: number | null) => formatRetainDays(v) },
     { title: '问题留存性质', dataIndex: 'retainNature', width: colWidths.retainNature },
     {
       title: '问题状态', dataIndex: 'issueStatus', width: colWidths.issueStatus,
@@ -484,7 +483,7 @@ export default function IssueAnomaly() {
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item label="问题留存时间" style={{ marginBottom: 0, width: 320 }}>
-                <Input readOnly value={editRecord ? calcRetainDays(editRecord.submitTime) : '-'} />
+                <Input readOnly value={formatRetainDays(editRecord?.retainDays)} />
               </Form.Item>
               <Form.Item label="问题留存性质" style={{ marginBottom: 0, width: 320 }}>
                 <Input readOnly value={editRecord?.retainNature || '-'} />

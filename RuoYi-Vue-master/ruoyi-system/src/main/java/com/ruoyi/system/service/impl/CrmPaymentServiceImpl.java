@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import com.ruoyi.system.mapper.CrmPaymentMapper;
+import com.ruoyi.system.mapper.CrmPaymentChangeMapper;
 import com.ruoyi.system.domain.CrmPayment;
 import com.ruoyi.system.service.ICrmPaymentService;
 import com.ruoyi.system.service.ICrmPaymentChangeService;
@@ -20,6 +21,7 @@ import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
+import com.ruoyi.system.utils.CrmChangeCountValidator;
 
 /**
  * 回款管理Service业务层处理
@@ -31,6 +33,9 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
 
     @Autowired
     private CrmPaymentMapper crmPaymentMapper;
+
+    @Autowired
+    private CrmPaymentChangeMapper paymentChangeMapper;
 
     @Autowired
     private ICrmWeeklyReportService weeklyReportService;
@@ -94,6 +99,7 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     public int insertCrmPayment(CrmPayment crmPayment)
     {
         fillResponsibleUserId(crmPayment);
+        validateChangeCount(crmPayment);
         // 写入时原样保留来源 focus（导入/新增），不在此刻计算；由每周五定时任务统一修正
         crmPayment.setCreateTime(DateUtils.getNowDate());
         int rows = crmPaymentMapper.insertCrmPayment(crmPayment);
@@ -106,6 +112,7 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     public int updateCrmPayment(CrmPayment crmPayment)
     {
         fillResponsibleUserId(crmPayment);
+        validateChangeCount(crmPayment);
         // 写入时原样保留 focus（关注标识仅 admin 可改，校验在 Controller.edit）；由每周五定时任务统一修正
         crmPayment.setUpdateTime(DateUtils.getNowDate());
         int rows = crmPaymentMapper.updateCrmPayment(crmPayment);
@@ -190,5 +197,15 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
         {
             crmPayment.setResponsibleUserId(userId);
         }
+    }
+
+    private void validateChangeCount(CrmPayment crmPayment)
+    {
+        if (crmPayment == null || crmPayment.getChangeCount() == null)
+        {
+            return;
+        }
+        Integer maxCompleted = paymentChangeMapper.selectMaxCompletedChangeCountByRound(crmPayment.getPaymentRound());
+        CrmChangeCountValidator.validate(crmPayment.getChangeCount(), maxCompleted);
     }
 }

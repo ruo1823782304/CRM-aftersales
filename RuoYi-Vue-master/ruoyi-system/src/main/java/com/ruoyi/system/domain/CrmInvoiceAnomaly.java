@@ -62,8 +62,8 @@ public class CrmInvoiceAnomaly extends BaseEntity
     @Excel(name = "应付金额", sort = 10)
     private BigDecimal amount;
 
-    /** 开票责任人 */
-    @Excel(name = "开票责任人", sort = 11)
+    /** 客户经理 */
+    @Excel(name = "客户经理", sort = 11)
     private String responsible;
 
     /** 变更次数 */

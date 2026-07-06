@@ -6,7 +6,7 @@ import {
 import {
   BarChartOutlined, DownloadOutlined, ExportOutlined, MergeCellsOutlined, ReloadOutlined, SearchOutlined,
 } from '@ant-design/icons';
-import { consolidate, getCurrentWeek } from '../../api/weeklyReport';
+import { consolidate, downloadSnapshot, getCurrentWeek } from '../../api/weeklyReport';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
@@ -16,6 +16,7 @@ import { EMPTY_CONFIG } from '../../components/PivotTable/types';
 import {
   HANDOVER_SITUATIONS,
   ISSUE_SITUATIONS,
+  moveNoProblemLast,
   UNCLASSIFIED,
 } from '../Dashboard/anomalyTaxonomy';
 import {
@@ -151,7 +152,8 @@ export default function WeeklyAnalysis() {
   const [overview, setOverview] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [consolidating, setConsolidating] = useState(false);
-  const [consolidateInfo, setConsolidateInfo] = useState<{ weekKey?: string; lastTime?: string } | null>(null);
+  const [consolidateInfo, setConsolidateInfo] = useState<{ snapshotId?: number; weekKey?: string; lastTime?: string } | null>(null);
+  const [snapshotDownloading, setSnapshotDownloading] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTitle, setDrawerTitle] = useState('');
   const [detailRows, setDetailRows] = useState<any[]>([]);
@@ -196,6 +198,7 @@ export default function WeeklyAnalysis() {
           return;
         }
         setConsolidateInfo({
+          snapshotId: data?.id,
           weekKey: data?.weekKey || weekKey,
           lastTime: data?.createTime || new Date().toLocaleString('zh-CN'),
         });
@@ -206,10 +209,39 @@ export default function WeeklyAnalysis() {
       .finally(() => setConsolidating(false));
   }, [modal, message, loadOverview]);
 
-  const handleConsolidate = () => {
-    getCurrentWeek()
+  const startConsolidate = () => {
+    return getCurrentWeek()
       .then((res: any) => runConsolidate(res.data || undefined, false))
       .catch(() => runConsolidate(undefined, false));
+  };
+
+  const handleConsolidate = () => {
+    modal.confirm({
+      title: '确认汇总',
+      content: '点击汇总后会清空上周数据并汇总本周数据，是否确认？',
+      okText: '确认',
+      cancelText: '取消',
+      onOk: startConsolidate,
+    });
+  };
+
+  const latestSnapshotId = consolidateInfo?.snapshotId || overview?.weeklySnapshot?.id;
+
+  const handleDownloadSnapshot = async () => {
+    if (!latestSnapshotId) {
+      message.warning('请先汇总生成Excel');
+      return;
+    }
+    setSnapshotDownloading(true);
+    try {
+      const blob = await downloadSnapshot(latestSnapshotId) as unknown as Blob;
+      const weekKey = consolidateInfo?.weekKey || overview?.weeklySnapshot?.weekKey || overview?.currentWeek || '最新';
+      downloadBlob(blob, `周报汇总_${weekKey}.xlsx`);
+    } catch {
+      message.error('下载失败');
+    } finally {
+      setSnapshotDownloading(false);
+    }
   };
 
   const openDetail = (metricKey: string, title: string, extra?: Partial<WeeklyAnalysisParams>) => {
@@ -236,14 +268,16 @@ export default function WeeklyAnalysis() {
   const detailColumns = useMemo(() => {
     const keys = Array.from(new Set(detailRows.flatMap(row => Object.keys(row || {})))).filter(key => key !== 'key');
     return keys.map(key => ({
-      title: DETAIL_LABELS[key] || key,
+      title: key === 'serviceManager' && (activeModule === 'handover' || activeModule === 'mojiadi')
+        ? '客户经理'
+        : (DETAIL_LABELS[key] || key),
       dataIndex: key,
       key,
       width: ['customerName', 'contractName', 'projectName', 'title', 'reason'].includes(key) ? 220 : 120,
       ellipsis: true,
       render: (value: any) => typeof value === 'number' && /amount|金额/i.test(key) ? money(value) : (value ?? '-'),
     }));
-  }, [detailRows]);
+  }, [detailRows, activeModule]);
 
   const activeLabel = MODULES.find(item => item.key === activeModule)?.label || '';
 
@@ -254,7 +288,7 @@ export default function WeeklyAnalysis() {
           <Title level={4} style={{ margin: 0, color: '#1d1d1f', fontWeight: 700 }}>
             周报分析
           </Title>
-          <Text type="secondary">老板周会视图 · {overview?.currentWeek || '-'}</Text>
+          <Text type="secondary">周报数据视图 · {overview?.currentWeek || '-'}</Text>
         </div>
         <Space wrap>
           <Input
@@ -281,6 +315,14 @@ export default function WeeklyAnalysis() {
           >
             汇总
           </Button>
+          <Button
+            icon={<DownloadOutlined />}
+            loading={snapshotDownloading}
+            disabled={!latestSnapshotId}
+            onClick={handleDownloadSnapshot}
+          >
+            下载
+          </Button>
           <Button icon={<ReloadOutlined />} onClick={loadOverview}>刷新</Button>
         </Space>
       </div>
@@ -297,7 +339,7 @@ export default function WeeklyAnalysis() {
         items={[
           {
             key: 'dashboard',
-            label: '老板周会视图',
+            label: '周报数据视图',
             children: (
               <Spin spinning={loading}>
                 <div className="dashboard-glass-card weekly-main-card">
@@ -545,18 +587,18 @@ function ModuleDashboard({
     }), { thisWeek: 0, thisMonth: 0, thisYear: 0 });
     return (
       <SimpleTable
-        title="摸家底修改统计"
+        title="摸家底新增统计"
         rows={[
           ...rows,
           { key: 'total', serviceManager: '总计', ...total, isSummary: true },
         ]}
         columns={[
           ['serviceManager', '客户经理'],
-          ['thisWeek', '本周修改'],
-          ['thisMonth', '本月修改'],
-          ['thisYear', '本年修改'],
+          ['thisWeek', '本周新增'],
+          ['thisMonth', '本月新增'],
+          ['thisYear', '本年新增'],
         ]}
-        action={<Button size="small" onClick={() => onOpenDetail('mojiadi_this_week', '摸家底本周修改')}>查看本周明细</Button>}
+        action={<Button size="small" onClick={() => onOpenDetail('mojiadi_this_week', '摸家底本周新增')}>查看本周明细</Button>}
         rowClassName={(row: any) => row.isSummary ? 'subtotal-row' : ''}
       />
     );
@@ -912,9 +954,10 @@ function WeeklyAnomalyMatrix({
       const count = hasAggregatedCount ? num(row.count ?? row.productCount) : 1;
       countMap[sub] = (countMap[sub] || 0) + count;
     });
+    const finalOrderedSubs = moduleType === 'issue' ? moveNoProblemLast(orderedSubs) : orderedSubs;
 
     let total = 0;
-    const data: WeeklyAnomalyDisplayRow[] = orderedSubs.map((sub) => {
+    const data: WeeklyAnomalyDisplayRow[] = finalOrderedSubs.map((sub) => {
       const count = countMap[sub] || 0;
       total += count;
       return { key: sub, sub, count };

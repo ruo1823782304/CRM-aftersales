@@ -55,6 +55,7 @@ const InvoicePanel: React.FC = () => {
         section={completed?.kaipiao}
         title="已完成开票"
         order={['标准维护', '制度升级', '非专职商务', '项目尾款']}
+        thisWeekLabel="本周开票"
       />
 
       {/* ② 预测开票 */}

@@ -3,7 +3,6 @@ package com.ruoyi.system.service.impl;
 import java.util.List;
 import com.ruoyi.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import com.ruoyi.system.domain.CrmProjectHandover;
 import com.ruoyi.system.mapper.CrmProjectHandoverMapper;
@@ -76,7 +75,6 @@ public class CrmProjectHandoverServiceImpl implements ICrmProjectHandoverService
     public int upsert(CrmProjectHandover handover)
     {
         fillResponsibleUserId(handover);
-        fillDefaultAdjustType(handover);
         String customerName = handover.getCustomerName();
         String projectName = handover.getProjectName();
         if (customerName != null && !customerName.isEmpty()
@@ -91,18 +89,11 @@ public class CrmProjectHandoverServiceImpl implements ICrmProjectHandoverService
         return handoverMapper.insertHandover(handover);
     }
 
-    /** 每周二0点把所有「本周修改」刷为「历史完成」 */
-    @Scheduled(cron = "0 0 0 ? * TUE")
-    public void rollAdjustTypeToHistory()
-    {
-        handoverMapper.updateAdjustTypeToHistory();
-    }
-
     private void fillDefaultAdjustType(CrmProjectHandover handover)
     {
         if (handover != null && (handover.getAdjustType() == null || handover.getAdjustType().trim().isEmpty()))
         {
-            handover.setAdjustType("本周修改");
+            handover.setAdjustType("本周新增");
         }
     }
 

@@ -44,6 +44,15 @@ import com.ruoyi.system.utils.CrmDataScopeUtils;
 @RequestMapping("/crm/issue")
 public class CrmIssueController extends BaseController
 {
+    private static final String[] IMPORT_HEADERS = {
+        "异常情况", "原因", "后续计划", "问题类型",
+        "跟进责任", "问题留存时间", "问题留存性质", "问题状态", "目前进度",
+        "首要责任人", "问题编号", "标题", "提出时间", "问题描述",
+        "分配人", "客户名称", "产品解决方案", "合同名称", "问题类别",
+        "当前状态", "提出人", "分配人解决方案", "登记时间", "关闭时间",
+        "解决时间", "预估工时"
+    };
+
     @Autowired
     private ICrmIssueService issueService;
 
@@ -131,14 +140,6 @@ public class CrmIssueController extends BaseController
         headerStyle.setFont(headerFont);
         headerStyle.setAlignment(HorizontalAlignment.CENTER);
 
-        String[] headers = {
-            "异常情况", "原因", "后续计划", "问题类型",
-            "跟进责任", "问题留存时间", "问题留存性质", "问题状态", "目前进度",
-            "首要责任人", "问题编号", "标题", "提出时间", "问题描述",
-            "分配人", "客户名称", "产品解决方案", "合同名称", "问题类别",
-            "当前状态", "提出人", "分配人解决方案", "登记时间", "关闭时间",
-            "解决时间", "预估工时"
-        };
         int[] colWidths = {
             3500, 8000, 8000, 3000,
             3000, 3500, 4000, 4000, 4000,
@@ -149,9 +150,9 @@ public class CrmIssueController extends BaseController
         };
 
         Row headerRow = sheet.createRow(0);
-        for (int i = 0; i < headers.length; i++) {
+        for (int i = 0; i < IMPORT_HEADERS.length; i++) {
             Cell cell = headerRow.createCell(i);
-            cell.setCellValue(headers[i]);
+            cell.setCellValue(IMPORT_HEADERS[i]);
             cell.setCellStyle(headerStyle);
             sheet.setColumnWidth(i, colWidths[i]);
         }
@@ -212,6 +213,14 @@ public class CrmIssueController extends BaseController
             String h = getCellStr(headerRow, i);
             if (h != null && !h.isEmpty()) hMap.put(h.trim(), i);
         }
+        List<String> missingHeaders = new ArrayList<>();
+        for (String header : IMPORT_HEADERS) {
+            if (!hMap.containsKey(header)) missingHeaders.add(header);
+        }
+        if (!missingHeaders.isEmpty()) {
+            wb.close();
+            return AjaxResult.error("Excel 格式错误：缺少表头“" + String.join("、", missingHeaders) + "”");
+        }
 
         List<CrmIssue> list = new ArrayList<>();
         List<Map<String, Object>> failDetails = new ArrayList<>();
@@ -255,6 +264,8 @@ public class CrmIssueController extends BaseController
                 c.setFollowUpPlan(getByHeaders(row, hMap, "后续计划"));
                 c.setIssueCategory(getByHeaders(row, hMap, "问题类型"));
                 // 跟进责任不取 Excel 值，由 Service 按问题状态统一派生（E-1）
+                c.setRetainDays(getLongByHeaders(row, hMap, "问题留存时间"));
+                c.setRetainNature(getByHeaders(row, hMap, "问题留存性质"));
                 c.setIssueStatus(getByHeaders(row, hMap, "问题状态"));
                 c.setCurrentProgress(getByHeaders(row, hMap, "目前进度"));
                 c.setPrimaryResponsible(getByHeaders(row, hMap, "首要责任人"));
@@ -428,6 +439,24 @@ public class CrmIssueController extends BaseController
             }
         }
         return null;
+    }
+
+    private Long getLongByHeaders(Row row, Map<String, Integer> hMap, String header)
+    {
+        Integer col = hMap.get(header);
+        if (col == null) return null;
+        String value = getCellStr(row, col);
+        if (value == null || value.trim().isEmpty()) return null;
+        String normalized = value.trim();
+        if (normalized.endsWith("天")) normalized = normalized.substring(0, normalized.length() - 1).trim();
+        try
+        {
+            return new BigDecimal(normalized).longValueExact();
+        }
+        catch (Exception e)
+        {
+            throw new IllegalArgumentException("“" + header + "”必须填写整数天数，当前填写“" + value + "”");
+        }
     }
 
     private String getCellStr(Row row, int col)

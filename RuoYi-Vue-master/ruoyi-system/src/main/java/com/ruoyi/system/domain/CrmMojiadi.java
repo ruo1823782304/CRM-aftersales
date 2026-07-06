@@ -18,8 +18,8 @@ public class CrmMojiadi extends BaseEntity
 
     private Long id;
 
-    /** 关注类型：本周调整/历史调整（新增/导入默认本周调整，每周一0点刷历史调整） */
-    @Excel(name = "关注类型", sort = 1)
+    /** 关注标识：本周新增/历史完成（手工新增默认本周新增，导入原样保存） */
+    @Excel(name = "关注标识", sort = 1)
     private String focusType;
 
     /** 摸家底维护类型：新增数据/历史数据修正/删除数据 */
@@ -30,11 +30,11 @@ public class CrmMojiadi extends BaseEntity
     @Excel(name = "调整内容", sort = 3)
     private String adjustContent;
 
-    /** 客服经理（数据权限定位字段） */
-    @Excel(name = "客服经理", sort = 4)
+    /** 客户经理（数据权限定位字段） */
+    @Excel(name = "客户经理", sort = 4)
     private String serviceManager;
 
-    /** 客服经理用户ID */
+    /** 客户经理用户ID */
     private Long responsibleUserId;
 
     // ===================== 调整前 =====================

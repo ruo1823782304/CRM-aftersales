@@ -49,8 +49,8 @@ public class CrmForecastServiceImpl implements ICrmForecastService
     private static final Map<String, String[]> SHEET_HEADERS = new LinkedHashMap<>();
     static {
         SHEET_HEADERS.put(SHEET_XINQIAN, new String[]{"关注标识","客户经理","客户名称","产品模块","合同类型","预计签署时间","预计开票金额","预计维护金额","维护开始时间","维护结束时间","目前进度","年度日期","全年可确认收入","年度维护占比"});
-        SHEET_HEADERS.put(SHEET_KAIPIAO, new String[]{"完成情况","收入","维护开始时间","维护结束时间","年底时间","款项类型","预计开票时间","应开票时间","客户名称","合同编号","合同名称","合同金额","回款笔次","支付条件","应付金额","开票责任人"});
-        SHEET_HEADERS.put(SHEET_HUIKUAN, new String[]{"完成情况","款项类型","预计回款时间","应回款时间","客户名称","合同编号","合同名称","合同金额","回款笔次","支付条件","应付金额","回款责任人"});
+        SHEET_HEADERS.put(SHEET_KAIPIAO, new String[]{"完成情况","收入","维护开始时间","维护结束时间","年底时间","款项类型","预计开票时间","应开票时间","客户名称","合同编号","合同名称","合同金额","回款笔次","支付条件","应付金额","客户经理"});
+        SHEET_HEADERS.put(SHEET_HUIKUAN, new String[]{"完成情况","款项类型","预计回款时间","应回款时间","客户名称","合同编号","合同名称","合同金额","回款笔次","支付条件","应付金额","客户经理"});
     }
 
     /** 各 sheet 必需列（用于表头校验，容忍年份标签列差异） */
@@ -181,6 +181,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                 rowData.put(headers.get(c), value);
             }
             if (allEmpty) continue;
+            normalizeManagerHeader(sheetType, rowData);
 
             CrmForecastData data = new CrmForecastData();
             data.setUploadId(upload.getId());
@@ -241,8 +242,17 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             data.setCategory(str(row.get("款项类型")));
             data.setAmount(num(row.get("应付金额")));
             data.setIncome(SHEET_KAIPIAO.equals(sheetType) ? num(row.get("收入")) : null);
-            data.setResponsible(SHEET_KAIPIAO.equals(sheetType) ? str(row.get("开票责任人")) : str(row.get("回款责任人")));
+            data.setResponsible(str(row.get("客户经理")));
         }
+    }
+
+    /** 新模板统一为“客户经理”，旧预测表头仍可导入。 */
+    private void normalizeManagerHeader(String sheetType, Map<String, Object> row)
+    {
+        if (!SHEET_KAIPIAO.equals(sheetType) && !SHEET_HUIKUAN.equals(sheetType)) return;
+        if (!str(row.get("客户经理")).isEmpty()) return;
+        String oldHeader = SHEET_KAIPIAO.equals(sheetType) ? "开票责任人" : "回款责任人";
+        row.put("客户经理", str(row.get(oldHeader)));
     }
 
     // ============================ 查询 ============================

@@ -59,12 +59,12 @@ const MojiadiPanel: React.FC = () => {
   return (
     <div className="chart-container" style={{ marginBottom: 16 }}>
       <SectionHeader
-        title="摸家底修改统计"
-        onExport={() => exportTableToCsv('摸家底修改统计', [
+        title="摸家底新增统计"
+        onExport={() => exportTableToCsv('摸家底新增统计', [
           { title: '客户经理', get: (r: any) => r.serviceManager },
-          { title: '本周修改', get: (r: any) => r.thisWeek },
-          { title: '本月修改', get: (r: any) => r.thisMonth },
-          { title: '本年修改', get: (r: any) => r.thisYear },
+          { title: '本周新增', get: (r: any) => r.thisWeek },
+          { title: '本月新增', get: (r: any) => r.thisMonth },
+          { title: '本年新增', get: (r: any) => r.thisYear },
         ], rows)}
       />
       <Table
@@ -76,9 +76,9 @@ const MojiadiPanel: React.FC = () => {
             dataIndex: 'serviceManager',
             render: (value: string, row: any) => row.isSummary ? <span style={{ fontWeight: 700 }}>{value}</span> : value,
           },
-          { title: '本周修改', dataIndex: 'thisWeek', align: 'right' as const, render: (value: number, row: any) => <span style={{ fontWeight: row.isSummary ? 700 : 400 }}>{value.toLocaleString()}</span> },
-          { title: '本月修改', dataIndex: 'thisMonth', align: 'right' as const, render: (value: number, row: any) => <span style={{ fontWeight: row.isSummary ? 700 : 400 }}>{value.toLocaleString()}</span> },
-          { title: '本年修改', dataIndex: 'thisYear', align: 'right' as const, render: (value: number, row: any) => <span style={{ fontWeight: row.isSummary ? 700 : 400 }}>{value.toLocaleString()}</span> },
+          { title: '本周新增', dataIndex: 'thisWeek', align: 'right' as const, render: (value: number, row: any) => <span style={{ fontWeight: row.isSummary ? 700 : 400 }}>{value.toLocaleString()}</span> },
+          { title: '本月新增', dataIndex: 'thisMonth', align: 'right' as const, render: (value: number, row: any) => <span style={{ fontWeight: row.isSummary ? 700 : 400 }}>{value.toLocaleString()}</span> },
+          { title: '本年新增', dataIndex: 'thisYear', align: 'right' as const, render: (value: number, row: any) => <span style={{ fontWeight: row.isSummary ? 700 : 400 }}>{value.toLocaleString()}</span> },
         ]}
         pagination={false}
         size="small"

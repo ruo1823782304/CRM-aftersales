@@ -112,7 +112,7 @@ public class CrmInvoiceController extends BaseController
             "款项类型", "是否需要变更", "预计变更时间", "变更原因", "本次变更次数",
             "累积变更时间", "关注标识", "应开票时间", "客户名称", "合同编号",
             "合同名称", "第一次应开票时间", "合同金额", "回款笔次", "支付条件",
-            "应付金额", "开票责任人"
+            "应付金额", "客户经理"
         };
         int[] colWidths = {
             3000, 3500, 4000, 6000, 3500,
@@ -215,7 +215,7 @@ public class CrmInvoiceController extends BaseController
                 inv.setPaymentRound(getByHeaders(row, hMap, "回款笔次"));
                 inv.setPaymentCondition(getByHeaders(row, hMap, "支付条件"));
                 inv.setAmount(getDecimalByHeaders(row, hMap, "应付金额"));
-                inv.setResponsible(getByHeaders(row, hMap, "开票责任人", "负责人"));
+                inv.setResponsible(getByHeaders(row, hMap, "客户经理", "开票责任人", "负责人"));
 
                 // G-2 条件1：当年（有实开票时间只看它=当年；否则看应开票时间=当年）
                 java.util.Date yardstick = inv.getActualInvoiceTime() != null

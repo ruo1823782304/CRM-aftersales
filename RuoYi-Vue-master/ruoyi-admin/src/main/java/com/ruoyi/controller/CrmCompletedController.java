@@ -28,6 +28,8 @@ import com.ruoyi.system.utils.CrmRoleLevelUtils;
 @RequestMapping("/crm/completed")
 public class CrmCompletedController extends BaseController
 {
+    private static final String HISTORY_STATUS_PREFIX = "历史导入-";
+
     @Autowired
     private ICrmCompletedService completedService;
 
@@ -103,6 +105,21 @@ public class CrmCompletedController extends BaseController
         // 管理员查看所有上传记录，不按userId过滤
         Long userId = loginUser.getUser().isAdmin() ? null : loginUser.getUserId();
         List<CrmCompletedUpload> list = completedService.getUploadList(userId, deptId);
+        if (userId != null && deptId == null)
+        {
+            Set<Long> existingIds = new HashSet<>();
+            for (CrmCompletedUpload upload : list)
+            {
+                existingIds.add(upload.getId());
+            }
+            for (CrmCompletedUpload upload : completedService.getUploadList(null, null))
+            {
+                if (isHistoryUpload(upload) && existingIds.add(upload.getId()))
+                {
+                    list.add(upload);
+                }
+            }
+        }
         return success(list);
     }
 
@@ -273,6 +290,11 @@ public class CrmCompletedController extends BaseController
             catch (Exception ignored) {}
         }
         return t;
+    }
+
+    private boolean isHistoryUpload(CrmCompletedUpload upload)
+    {
+        return upload != null && upload.getStatus() != null && upload.getStatus().startsWith(HISTORY_STATUS_PREFIX);
     }
 
     /** 动态生成模板 */

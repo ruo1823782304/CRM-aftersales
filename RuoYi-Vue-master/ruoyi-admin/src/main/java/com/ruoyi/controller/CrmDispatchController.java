@@ -257,6 +257,11 @@ public class CrmDispatchController extends BaseController
     public TableDataInfo myTasks(CrmDispatchTask query)
     {
         CrmDataScopeUtils.setResponsibleScope(query);
+        Set<String> allowedStatuses = new HashSet<>(Arrays.asList("已超期", "即将到期", "待处理", "未触发", "已完成"));
+        if (query.getBusinessStatus() == null || !allowedStatuses.contains(query.getBusinessStatus()))
+        {
+            query.setBusinessStatus("ACTIVE");
+        }
         startPage();
         List<CrmDispatchTask> list = dispatchService.selectMyTasks(query);
         return getDataTable(list);
@@ -266,7 +271,8 @@ public class CrmDispatchController extends BaseController
     @GetMapping("/ledger")
     public TableDataInfo ledger(CrmDispatchTask query)
     {
-        // 台账为全局只读视图，不设数据范围限制（所有已下发任务均可见）
+        CrmDataScopeUtils.setResponsibleScope(query);
+        query.setBusinessStatus("已完成");
         startPage();
         List<CrmDispatchTask> list = dispatchService.selectMyTasks(query);
         return getDataTable(list);
@@ -277,7 +283,8 @@ public class CrmDispatchController extends BaseController
     @GetMapping("/exportTask")
     public void exportTask(HttpServletResponse response, CrmDispatchTask query)
     {
-        // 台账导出不设数据范围限制，导出全部已下发任务
+        CrmDataScopeUtils.setResponsibleScope(query);
+        query.setBusinessStatus("已完成");
         List<CrmDispatchTask> list = dispatchService.selectMyTasks(query);
         ExcelUtil<CrmDispatchTask> util = new ExcelUtil<>(CrmDispatchTask.class);
         util.exportExcel(response, list, "任务台账数据");
@@ -288,9 +295,15 @@ public class CrmDispatchController extends BaseController
     @PutMapping("/process")
     public AjaxResult process(@RequestBody CrmDispatchTask task)
     {
-        Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
-        int n = dispatchService.processTask(task, operableUserIds);
-        return n > 0 ? success("处理成功") : error("无权处理该任务或任务不存在");
+        try
+        {
+            int n = dispatchService.processTask(task, Collections.singleton(SecurityUtils.getUserId()));
+            return n > 0 ? success("处理成功") : error("任务已处理、无权处理或任务不存在");
+        }
+        catch (IllegalArgumentException e)
+        {
+            return error(e.getMessage());
+        }
     }
 
     @PreAuthorize("@ss.hasPermi('system:dispatch:remove')")

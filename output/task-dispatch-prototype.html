@@ -1,0 +1,1155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>任务下发 - 前端原型</title>
+  <style>
+    :root {
+      --bg: #f5f7fa;
+      --panel: #ffffff;
+      --line: #d9e1ec;
+      --line-soft: #edf1f7;
+      --text: #172033;
+      --muted: #657287;
+      --primary: #1677ff;
+      --primary-soft: #eaf2ff;
+      --green: #1f9d55;
+      --green-soft: #e9f8ef;
+      --orange: #d97706;
+      --orange-soft: #fff4df;
+      --red: #d93025;
+      --red-soft: #fff0ef;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-width: 1180px;
+      color: var(--text);
+      background: var(--bg);
+      font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", Arial, sans-serif;
+      letter-spacing: 0;
+    }
+
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+
+    .app-shell { min-height: 100vh; display: flex; }
+
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: 220px;
+      background: #102033;
+      color: #dbe6f4;
+    }
+
+    .brand {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-weight: 700;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .nav { padding: 12px 8px; }
+    .nav-section { margin: 8px 0; color: #8ea2ba; font-size: 12px; padding: 0 14px; }
+
+    .nav-item {
+      height: 40px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 14px;
+      margin: 2px 0;
+      border-radius: 6px;
+      color: #dbe6f4;
+    }
+
+    .nav-item.active { background: var(--primary); color: #fff; }
+    .nav-item.dim { color: #9fb1c8; }
+
+    .main {
+      margin-left: 220px;
+      width: calc(100% - 220px);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      height: 64px;
+      background: rgba(255, 255, 255, 0.94);
+      border-bottom: 1px solid var(--line-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .topbar-title { font-size: 18px; font-weight: 800; }
+
+    .topbar-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+    }
+
+    .content { padding: 20px; }
+
+    .tabs {
+      background: var(--panel);
+      border: 1px solid var(--line-soft);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .tab-list {
+      height: 52px;
+      display: flex;
+      align-items: stretch;
+      border-bottom: 1px solid var(--line-soft);
+      background: #fff;
+    }
+
+    .tab-button {
+      min-width: 128px;
+      padding: 0 18px;
+      border: 0;
+      border-right: 1px solid var(--line-soft);
+      background: transparent;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .tab-button.active {
+      color: var(--primary);
+      background: var(--primary-soft);
+      box-shadow: inset 0 -3px 0 var(--primary);
+    }
+
+    .tab-panel { display: none; padding: 16px; }
+    .tab-panel.active { display: block; }
+    .hidden { display: none !important; }
+
+    .grid { display: grid; gap: 12px; }
+    .grid.two { grid-template-columns: 1fr 1fr; }
+    .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+    .panel {
+      background: #fff;
+      border: 1px solid var(--line-soft);
+      border-radius: 8px;
+      padding: 14px;
+    }
+
+    .panel + .panel { margin-top: 12px; }
+
+    .panel-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .panel-title h2, .panel-title h3 { margin: 0; font-size: 16px; }
+    .panel-title small { color: var(--muted); font-size: 12px; }
+
+    .upload-zone {
+      border: 1px dashed #9dbbe8;
+      background: #fbfdff;
+      border-radius: 8px;
+      padding: 16px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 18px;
+      min-height: 108px;
+    }
+
+    .upload-zone strong { display: block; margin-bottom: 6px; font-size: 15px; }
+    .upload-zone span { display: block; color: var(--muted); font-size: 13px; line-height: 1.6; }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .toolbar-left, .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--text);
+      min-height: 34px;
+      padding: 0 13px;
+      border-radius: 6px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn.soft { background: var(--primary-soft); border-color: #bad5ff; color: #0958d9; }
+    .btn.danger { background: var(--red-soft); border-color: #ffc4bf; color: var(--red); }
+    .btn:disabled { cursor: not-allowed; opacity: 0.52; }
+
+    .form-control {
+      min-height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 0 10px;
+      background: #fff;
+      color: var(--text);
+      min-width: 160px;
+    }
+
+    textarea.form-control {
+      height: auto;
+      min-height: 80px;
+      padding: 8px 10px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+
+    .metric {
+      padding: 14px;
+      border: 1px solid var(--line-soft);
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    .metric-label { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+    .metric-value { font-size: 25px; line-height: 1.2; font-weight: 800; }
+    .metric-note { margin-top: 6px; color: var(--muted); font-size: 12px; }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 22px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .tag.blue { color: #0958d9; background: #eef6ff; border: 1px solid #c8ddff; }
+    .tag.green { color: #137333; background: var(--green-soft); border: 1px solid #b8e6c8; }
+    .tag.orange { color: #a15c00; background: var(--orange-soft); border: 1px solid #ffd996; }
+    .tag.red { color: #b42318; background: var(--red-soft); border: 1px solid #ffc4bf; }
+    .tag.gray { color: #5b6472; background: #f2f4f7; border: 1px solid #e4e7ec; }
+
+    .empty-note {
+      border: 1px dashed var(--line);
+      background: #fafcff;
+      border-radius: 8px;
+      padding: 24px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 14px;
+    }
+
+    .analysis-result { display: none; }
+    .analysis-result.active { display: block; }
+
+    .table-wrap {
+      overflow: auto;
+      border-radius: 8px;
+      border: 1px solid var(--line-soft);
+      background: #fff;
+    }
+
+    table {
+      width: 100%;
+      min-width: 1120px;
+      border-collapse: collapse;
+      table-layout: fixed;
+      background: #fff;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--line-soft);
+      padding: 10px 11px;
+      text-align: left;
+      font-size: 13px;
+      line-height: 1.45;
+      vertical-align: top;
+      word-break: break-word;
+    }
+
+    th {
+      background: #f8fafc;
+      color: #4b5563;
+      font-weight: 800;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+
+    tr:last-child td { border-bottom: 0; }
+
+    .path-cell { display: flex; gap: 6px; align-items: flex-start; }
+    .path-text { color: #0958d9; font-family: Consolas, "Courier New", monospace; font-size: 12px; line-height: 1.5; }
+
+    .copy-btn {
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 5px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: #344054;
+      flex-shrink: 0;
+      font-size: 12px;
+    }
+
+    .modal-mask {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.42);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .modal-mask.active { display: flex; }
+
+    .modal {
+      width: 660px;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 24px 80px rgba(15, 23, 42, 0.24);
+      overflow: hidden;
+    }
+
+    .modal-header, .modal-footer {
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .modal-footer { border-bottom: 0; border-top: 1px solid var(--line-soft); justify-content: flex-end; }
+    .modal-header h2 { margin: 0; font-size: 17px; }
+    .modal-body { padding: 18px; }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { color: #374151; font-weight: 800; font-size: 13px; }
+
+    .toast {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 120;
+      display: none;
+      background: #102033;
+      color: #fff;
+      border-radius: 8px;
+      padding: 11px 14px;
+      box-shadow: var(--shadow);
+      font-size: 13px;
+    }
+
+    .toast.active { display: block; }
+
+    @media (max-width: 1280px) {
+      body { min-width: 1080px; }
+      .grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">客服看板系统</div>
+      <nav class="nav" aria-label="模拟系统导航">
+        <div class="nav-item dim">首页看板</div>
+        <div class="nav-item dim">我的待办</div>
+        <div class="nav-item active">任务下发</div>
+        <div class="nav-item dim">任务汇总</div>
+        <div class="nav-section">业务模块</div>
+        <div class="nav-item dim">合同新签</div>
+        <div class="nav-item dim">开票管理</div>
+        <div class="nav-item dim">回款管理</div>
+        <div class="nav-item dim">售后问题</div>
+        <div class="nav-item dim">补丁推送</div>
+        <div class="nav-item dim">客户关怀</div>
+      </nav>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">任务下发原型预览</div>
+        <div class="topbar-meta">
+          <span>仅前端静态原型</span>
+          <select class="form-control" id="role-select" aria-label="切换权限视图">
+            <option value="admin">管理员视图</option>
+            <option value="user">普通用户视图</option>
+          </select>
+          <span class="avatar">客</span>
+          <span id="role-label">管理员</span>
+        </div>
+      </header>
+
+      <section class="content">
+        <section class="tabs">
+          <div class="tab-list" role="tablist">
+            <button class="tab-button active" data-tab="import" data-admin-only="true" role="tab">导入分析</button>
+            <button class="tab-button" data-tab="plan" data-admin-only="true" role="tab">下发计划</button>
+            <button class="tab-button" data-tab="mine" role="tab">我的任务</button>
+            <button class="tab-button" data-tab="ledger" role="tab">任务台账</button>
+          </div>
+
+          <section class="tab-panel active" id="tab-import" data-admin-only="true" role="tabpanel">
+            <div class="panel">
+              <div class="panel-title">
+                <h2>任务导入</h2>
+                <small>按用户提供的两个 Excel 模板字段设计；当前只做前端模拟分析</small>
+              </div>
+              <div class="grid">
+                <div class="upload-zone">
+                  <div>
+                    <strong>本年度新签任务表</strong>
+                    <span>模板字段：任务名称、关注标识、客户经理、客户名称、产品模块、预计维护金额、实际签署金额、维护开始/结束时间、90D/60D/30D/0D 完成状态、合同编号。</span>
+                    <span id="contract-file-name">已读取模板：新签任务导入模版.xlsx</span>
+                  </div>
+                  <div>
+                    <input id="contract-file" type="file" hidden />
+                    <button class="btn soft" data-file-trigger="contract-file">选择文件</button>
+                  </div>
+                </div>
+                <div class="upload-zone">
+                  <div>
+                    <strong>客户服务任务</strong>
+                    <span>模板字段：客户经理、客户名称、客户分级、回访频率、巡检频率、问题追踪记录表、服务报告(年)。</span>
+                    <span id="service-file-name">已读取模板：客户服务任务导入模版.xlsx</span>
+                  </div>
+                  <div>
+                    <input id="service-file" type="file" hidden />
+                    <button class="btn soft" data-file-trigger="service-file">选择文件</button>
+                  </div>
+                </div>
+              </div>
+              <div class="toolbar" style="margin-top: 14px; margin-bottom: 0;">
+                <div class="toolbar-left">
+                  <button class="btn primary" id="analyze-btn">任务分析</button>
+                  <button class="btn" id="reset-analysis-btn">重置模拟导入</button>
+                </div>
+                <div class="toolbar-right">
+                  <span class="tag blue">年度：2026</span>
+                  <span class="tag gray">模拟数据，不接后端</span>
+                </div>
+              </div>
+            </div>
+
+            <div id="analysis-empty" class="empty-note" style="margin-top: 12px;">
+              点击「任务分析」后，前台展示新签任务数据、模块金额汇总、责任人金额/模块/任务总览、客户服务任务频率汇总。
+            </div>
+
+            <div id="analysis-result" class="analysis-result" style="margin-top: 12px;">
+              <div class="panel">
+                <div class="panel-title">
+                  <h2>分析完成</h2>
+                  <button class="btn primary" id="confirm-to-plan-btn">确认并进入下发计划</button>
+                </div>
+                <div class="grid four">
+                  <div class="metric">
+                    <div class="metric-label">新签任务数据</div>
+                    <div class="metric-value">352</div>
+                    <div class="metric-note">按模板明细行统计</div>
+                  </div>
+                  <div class="metric">
+                    <div class="metric-label">新签客户数</div>
+                    <div class="metric-value">70</div>
+                    <div class="metric-note">按客户名称去重</div>
+                  </div>
+                  <div class="metric">
+                    <div class="metric-label">产品模块数</div>
+                    <div class="metric-value">54</div>
+                    <div class="metric-note">按产品模块去重</div>
+                  </div>
+                  <div class="metric">
+                    <div class="metric-label">预计维护总金额</div>
+                    <div class="metric-value">1188.01万</div>
+                    <div class="metric-note">来自「预计维护金额」</div>
+                  </div>
+                </div>
+                <div class="grid four" style="margin-top: 12px;">
+                  <div class="metric">
+                    <div class="metric-label">实际签署总金额</div>
+                    <div class="metric-value">925.16万</div>
+                    <div class="metric-note">来自「实际签署金额」</div>
+                  </div>
+                  <div class="metric">
+                    <div class="metric-label">客户服务客户数</div>
+                    <div class="metric-value">117</div>
+                    <div class="metric-note">客户服务模板明细</div>
+                  </div>
+                  <div class="metric">
+                    <div class="metric-label">客户服务任务数</div>
+                    <div class="metric-value">798</div>
+                    <div class="metric-note">回访+巡检+问题追踪+服务报告</div>
+                  </div>
+                  <div class="metric">
+                    <div class="metric-label">待生成下发节点</div>
+                    <div class="metric-value">2206</div>
+                    <div class="metric-note">新签4节点 + 客户服务频率</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-title">
+                  <h2>任务对应模块与金额汇总</h2>
+                  <small>按产品模块聚合新签任务</small>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style="width: 330px;">产品模块</th>
+                        <th style="width: 90px;">任务数</th>
+                        <th style="width: 90px;">客户数</th>
+                        <th style="width: 140px;">预计维护金额</th>
+                        <th style="width: 140px;">实际签署金额</th>
+                        <th style="width: 140px;">差异金额</th>
+                      </tr>
+                    </thead>
+                    <tbody id="module-summary-body"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-title">
+                  <h2>责任人金额、模块、任务总览</h2>
+                  <small>按客户经理聚合新签与客户服务任务</small>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style="width: 100px;">责任人</th>
+                        <th style="width: 90px;">客户数</th>
+                        <th style="width: 100px;">模块数</th>
+                        <th style="width: 110px;">新签任务数</th>
+                        <th style="width: 140px;">预计维护金额</th>
+                        <th style="width: 140px;">实际签署金额</th>
+                        <th style="width: 120px;">服务客户数</th>
+                        <th style="width: 130px;">服务任务数</th>
+                      </tr>
+                    </thead>
+                    <tbody id="owner-summary-body"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-title">
+                  <h2>客户服务任务频率汇总</h2>
+                  <small>按客户服务模板的频率字段聚合</small>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style="width: 100px;">任务类型</th>
+                        <th style="width: 120px;">年度任务数</th>
+                        <th style="width: 180px;">生成规则</th>
+                        <th style="width: 200px;">前台展示字段</th>
+                      </tr>
+                    </thead>
+                    <tbody id="service-summary-body"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="tab-panel" id="tab-plan" data-admin-only="true" role="tabpanel">
+            <div class="toolbar">
+              <div class="toolbar-left">
+                <select class="form-control" id="plan-source-filter">
+                  <option value="">全部来源</option>
+                  <option value="新签">新签</option>
+                  <option value="客户服务">客户服务</option>
+                </select>
+                <select class="form-control" id="plan-status-filter">
+                  <option value="">全部状态</option>
+                  <option value="待下发">待下发</option>
+                  <option value="已下发">已下发</option>
+                </select>
+              </div>
+              <div class="toolbar-right">
+                <button class="btn" id="back-to-import-btn">回退至任务导入</button>
+                <button class="btn primary" id="simulate-dispatch-btn">一键下发</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 100px;">任务来源</th>
+                    <th style="width: 160px;">下发批次</th>
+                    <th style="width: 170px;">任务节点/服务项</th>
+                    <th style="width: 110px;">任务数</th>
+                    <th style="width: 110px;">客户数</th>
+                    <th style="width: 150px;">对应总金额</th>
+                    <th style="width: 180px;">涉及责任人</th>
+                    <th style="width: 180px;">触发/完成窗口</th>
+                    <th style="width: 100px;">状态</th>
+                  </tr>
+                </thead>
+                <tbody id="plan-table-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="tab-panel" id="tab-mine" role="tabpanel">
+            <div class="toolbar">
+              <div class="toolbar-left">
+                <select class="form-control" id="mine-status-filter">
+                  <option value="">全部状态</option>
+                  <option value="待处理">待处理</option>
+                  <option value="已处理">已处理</option>
+                  <option value="即将到期">即将到期</option>
+                </select>
+                <input class="form-control" id="mine-keyword" placeholder="搜索客户/任务/模块" />
+              </div>
+              <div class="toolbar-right">
+                <span class="tag orange">普通用户可见</span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 150px;">客户名称</th>
+                    <th style="width: 120px;">任务来源</th>
+                    <th style="width: 170px;">任务名称</th>
+                    <th style="width: 190px;">产品模块/服务项</th>
+                    <th style="width: 130px;">金额/频率</th>
+                    <th style="width: 150px;">完成窗口</th>
+                    <th style="width: 90px;">状态</th>
+                    <th style="width: 120px;">处理时间</th>
+                    <th style="width: 100px;">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="mine-table-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="tab-panel" id="tab-ledger" role="tabpanel">
+            <div class="toolbar">
+              <div class="toolbar-left">
+                <input class="form-control" id="ledger-keyword" placeholder="搜索客户/负责人/任务/模块" />
+                <select class="form-control" id="ledger-source-filter">
+                  <option value="">全部来源</option>
+                  <option value="新签">新签</option>
+                  <option value="客户服务">客户服务</option>
+                </select>
+              </div>
+              <div class="toolbar-right">
+                <span class="tag blue">普通用户可见</span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 150px;">客户名称</th>
+                    <th style="width: 100px;">责任人</th>
+                    <th style="width: 100px;">任务来源</th>
+                    <th style="width: 150px;">任务名称</th>
+                    <th style="width: 190px;">产品模块/服务项</th>
+                    <th style="width: 130px;">金额/频率</th>
+                    <th style="width: 145px;">完成窗口</th>
+                    <th style="width: 90px;">状态</th>
+                    <th style="width: 170px;">处理描述</th>
+                    <th style="width: 230px;">提交物路径</th>
+                  </tr>
+                </thead>
+                <tbody id="ledger-table-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-mask" id="process-modal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="process-modal-title">
+      <div class="modal-header">
+        <h2 id="process-modal-title">处理任务</h2>
+        <button class="btn" id="close-modal-btn">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="panel" style="margin-bottom: 12px;">
+          <div class="panel-title" style="margin-bottom: 6px;">
+            <h3 id="modal-task-name">任务名称</h3>
+            <span class="tag blue" id="modal-customer">客户</span>
+          </div>
+          <div id="modal-task-desc" style="color: var(--muted); font-size: 13px; line-height: 1.6;"></div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="process-status">处理状态</label>
+            <select class="form-control" id="process-status">
+              <option value="已处理">已处理</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="process-time">处理时间</label>
+            <input class="form-control" id="process-time" type="date" />
+          </div>
+          <div class="field full">
+            <label for="process-desc">处理描述</label>
+            <textarea class="form-control" id="process-desc" placeholder="例如：已完成客户新签意向确认，客户预计下周反馈盖章流程。"></textarea>
+          </div>
+          <div class="field full">
+            <label for="process-path">提交物路径</label>
+            <input class="form-control" id="process-path" placeholder="例如：Z:\\客服二部\\2026任务\\客户A\\新签意向确认.pdf" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="cancel-process-btn">取消</button>
+        <button class="btn primary" id="save-process-btn">保存处理结果</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const moduleSummaryRows = [
+      ["0121421-反洗钱报送系统", 16, 16, "190.04万", "160.32万", "-29.71万"],
+      ["0121131-金融基础数据报送系统", 25, 25, "91.24万", "60.16万", "-31.08万"],
+      ["0121111-金融统计（大集中版）报送系统", 41, 41, "80.89万", "59.88万", "-21.01万"],
+      ["012211-非现场监管报送系统（1104）", 24, 24, "77.23万", "63.17万", "-14.06万"],
+      ["0121521-利率报备（逐笔）报送系统", 19, 19, "69.21万", "50.58万", "-18.64万"],
+      ["012231-监管数据标准化报送（EAST）系统", 13, 13, "63.31万", "55.14万", "-8.17万"],
+      ["012351-国际收支报送（BOP）系统", 12, 12, "58.52万", "53.06万", "-5.46万"],
+      ["012371-外汇账户报送（ACC）系统", 15, 15, "44.44万", "39.34万", "-5.10万"]
+    ];
+
+    const ownerSummaryRows = [
+      ["翟婧媖", 18, 37, 96, "383.89万", "307.42万", 23, 194],
+      ["胡丽欢", 7, 31, 62, "221.12万", "178.37万", 11, 104],
+      ["王佳楠", 6, 23, 50, "213.35万", "133.84万", 7, 64],
+      ["陈丝琪", 11, 29, 42, "120.78万", "116.73万", 20, 101],
+      ["尚莹", 14, 17, 33, "97.63万", "54.77万", 29, 161],
+      ["周芷若", 4, 19, 31, "86.22万", "85.65万", 10, 73],
+      ["颜悦", 4, 14, 28, "43.96万", "28.80万", 4, 28],
+      ["谢明皓", 4, 3, 6, "13.37万", "11.87万", 7, 37]
+    ];
+
+    const serviceSummaryRows = [
+      ["回访", 226, "按回访频率生成年度任务", "客户经理、客户名称、客户分级、回访频率"],
+      ["巡检", 226, "按巡检频率生成年度任务", "客户经理、客户名称、客户分级、巡检频率"],
+      ["问题追踪", 226, "按问题追踪记录表频率生成年度任务", "客户经理、客户名称、客户分级、问题追踪记录表"],
+      ["服务报告", 120, "按服务报告(年)生成年度任务", "客户经理、客户名称、客户分级、服务报告(年)"]
+    ];
+
+    const planRows = [
+      ["新签", "2026新签-90D", "90D 意向确认", 352, 70, "1188.01万", "8人", "维护开始日前 100 天下发，90~60 天完成", "待下发"],
+      ["新签", "2026新签-60D", "60D 维护价格", 352, 70, "1188.01万", "8人", "维护开始日前 60 天下发，60~30 天完成", "待下发"],
+      ["新签", "2026新签-30D", "30D 合同内容", 352, 70, "1188.01万", "8人", "维护开始日前 30 天下发，30~0 天完成", "待下发"],
+      ["新签", "2026新签-0D", "0D 合同签署", 352, 70, "1188.01万", "8人", "维护开始日当天下发，到期后完成", "待下发"],
+      ["客户服务", "2026服务-回访", "回访", 226, 117, "-", "8人", "按回访频率拆分季度提醒", "待下发"],
+      ["客户服务", "2026服务-巡检", "巡检", 226, 117, "-", "8人", "按巡检频率拆分季度提醒", "待下发"],
+      ["客户服务", "2026服务-问题追踪", "问题追踪", 226, 117, "-", "8人", "按问题追踪频率拆分季度提醒", "待下发"],
+      ["客户服务", "2026服务-服务报告", "服务报告", 120, 117, "-", "8人", "按服务报告年度频率生成提醒", "待下发"]
+    ];
+
+    const taskRows = [
+      {
+        id: 1,
+        customer: "福建华通银行股份有限公司",
+        owner: "尚莹",
+        source: "新签",
+        task: "90D 意向确认",
+        module: "0121421-反洗钱报送系统",
+        amount: "预计 0.25万",
+        window: "2026-01-10 至 2026-02-09",
+        status: "待处理",
+        processTime: "",
+        processDesc: "",
+        path: "",
+        description: "确认客户新签意向及流程安排，包括邮件通知续费、沟通确认意向等。"
+      },
+      {
+        id: 2,
+        customer: "广州发展集团财务有限公司",
+        owner: "谢明皓",
+        source: "新签",
+        task: "60D 维护价格",
+        module: "0121131-金融基础数据报送系统",
+        amount: "预计 1.10万",
+        window: "2026-02-01 至 2026-03-01",
+        status: "即将到期",
+        processTime: "",
+        processDesc: "",
+        path: "",
+        description: "确认最终维护价格，邮件通知续费，沟通维护价格并提供报价单。"
+      },
+      {
+        id: 3,
+        customer: "花旗银行（中国）有限公司",
+        owner: "尚莹",
+        source: "新签",
+        task: "30D 合同内容",
+        module: "0121111-金融统计（大集中版）报送系统",
+        amount: "预计 3.60万",
+        window: "2026-02-28 至 2026-03-31",
+        status: "已处理",
+        processTime: "2026-03-12",
+        processDesc: "合同模板已发客户确认，等待客户内部流程反馈。",
+        path: "Z:\\客服二部\\2026任务\\花旗银行\\合同模板确认.docx",
+        description: "磋商维护合同内容，确认合同模板，推进合同初审。"
+      },
+      {
+        id: 4,
+        customer: "中国信托商业银行股份有限公司上海分行",
+        owner: "尚莹",
+        source: "客户服务",
+        task: "二季度回访",
+        module: "回访频率 2 次/年",
+        amount: "频率 2",
+        window: "2026-05-01 至 2026-05-31",
+        status: "待处理",
+        processTime: "",
+        processDesc: "",
+        path: "",
+        description: "完成客户回访，提交回访记录或邮件反馈。"
+      },
+      {
+        id: 5,
+        customer: "东方汇理银行（中国）有限公司",
+        owner: "周芷若",
+        source: "客户服务",
+        task: "二季度巡检",
+        module: "巡检频率 4 次/年",
+        amount: "频率 4",
+        window: "2026-05-01 至 2026-05-31",
+        status: "已处理",
+        processTime: "2026-05-18",
+        processDesc: "已完成巡检，客户确认无遗留事项。",
+        path: "Z:\\客服二部\\2026任务\\东方汇理\\巡检记录.pdf",
+        description: "完成季度巡检，并提交巡检记录。"
+      },
+      {
+        id: 6,
+        customer: "星展银行（中国）有限公司",
+        owner: "胡丽欢",
+        source: "客户服务",
+        task: "问题追踪",
+        module: "问题追踪记录表 1 次/年",
+        amount: "频率 1",
+        window: "2026-05-01 至 2026-05-31",
+        status: "待处理",
+        processTime: "",
+        processDesc: "",
+        path: "",
+        description: "跟踪客户遗留问题，提交当前处理进展。"
+      }
+    ];
+
+    let activeTaskId = null;
+
+    const $ = (selector) => document.querySelector(selector);
+    const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+
+    function statusTag(status) {
+      const map = {
+        "待下发": "gray",
+        "已下发": "blue",
+        "待处理": "orange",
+        "即将到期": "red",
+        "已处理": "green"
+      };
+      return `<span class="tag ${map[status] || "gray"}">${status}</span>`;
+    }
+
+    function showToast(message) {
+      const toast = $("#toast");
+      toast.textContent = message;
+      toast.classList.add("active");
+      window.clearTimeout(showToast.timer);
+      showToast.timer = window.setTimeout(() => toast.classList.remove("active"), 2200);
+    }
+
+    function switchTab(tab) {
+      const role = $("#role-select").value;
+      if (role === "user" && (tab === "import" || tab === "plan")) {
+        tab = "mine";
+      }
+      $$(".tab-button").forEach((button) => {
+        button.classList.toggle("active", button.dataset.tab === tab);
+      });
+      $$(".tab-panel").forEach((panel) => {
+        panel.classList.toggle("active", panel.id === `tab-${tab}`);
+      });
+    }
+
+    function applyRole() {
+      const role = $("#role-select").value;
+      const isAdmin = role === "admin";
+      $("#role-label").textContent = isAdmin ? "管理员" : "普通用户";
+      $$("[data-admin-only='true']").forEach((el) => el.classList.toggle("hidden", !isAdmin));
+      if (!isAdmin && ($("#tab-import").classList.contains("active") || $("#tab-plan").classList.contains("active"))) {
+        switchTab("mine");
+      }
+      if (isAdmin && !$(".tab-button.active")) switchTab("import");
+    }
+
+    function renderSimpleRows(target, rows) {
+      $(target).innerHTML = rows.map((row) => `
+        <tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>
+      `).join("");
+    }
+
+    function renderPlanTable() {
+      const sourceFilter = $("#plan-source-filter").value;
+      const statusFilter = $("#plan-status-filter").value;
+      const rows = planRows.filter((row) => {
+        const sourceOk = !sourceFilter || row[0] === sourceFilter;
+        const statusOk = !statusFilter || row[8] === statusFilter;
+        return sourceOk && statusOk;
+      });
+      $("#plan-table-body").innerHTML = rows.map((row) => `
+        <tr>
+          <td>${row[0]}</td>
+          <td><strong>${row[1]}</strong></td>
+          <td>${row[2]}</td>
+          <td>${row[3]}</td>
+          <td>${row[4]}</td>
+          <td>${row[5]}</td>
+          <td>${row[6]}</td>
+          <td>${row[7]}</td>
+          <td>${statusTag(row[8])}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderMineTable() {
+      const statusFilter = $("#mine-status-filter").value;
+      const keyword = $("#mine-keyword").value.trim();
+      const rows = taskRows.filter((row) => {
+        const statusOk = !statusFilter || row.status === statusFilter;
+        const keywordOk = !keyword || `${row.customer}${row.task}${row.module}${row.source}`.includes(keyword);
+        return statusOk && keywordOk;
+      });
+
+      $("#mine-table-body").innerHTML = rows.map((row) => `
+        <tr>
+          <td>${row.customer}</td>
+          <td>${row.source}</td>
+          <td><strong>${row.task}</strong></td>
+          <td>${row.module}</td>
+          <td>${row.amount}</td>
+          <td>${row.window}</td>
+          <td>${statusTag(row.status)}</td>
+          <td>${row.processTime || "-"}</td>
+          <td><button class="btn soft" data-process-id="${row.id}">处理</button></td>
+        </tr>
+      `).join("");
+    }
+
+    function renderLedgerTable() {
+      const sourceFilter = $("#ledger-source-filter").value;
+      const keyword = $("#ledger-keyword").value.trim();
+      const rows = taskRows.filter((row) => {
+        const sourceOk = !sourceFilter || row.source === sourceFilter;
+        const keywordOk = !keyword || `${row.customer}${row.owner}${row.task}${row.module}`.includes(keyword);
+        return sourceOk && keywordOk;
+      });
+
+      $("#ledger-table-body").innerHTML = rows.map((row) => `
+        <tr>
+          <td>${row.customer}</td>
+          <td>${row.owner}</td>
+          <td>${row.source}</td>
+          <td><strong>${row.task}</strong></td>
+          <td>${row.module}</td>
+          <td>${row.amount}</td>
+          <td>${row.window}</td>
+          <td>${statusTag(row.status)}</td>
+          <td>${row.processDesc || "-"}</td>
+          <td>
+            ${row.path ? `
+              <div class="path-cell">
+                <span class="path-text">${row.path}</span>
+                <button class="copy-btn" data-copy="${row.path}">复制</button>
+              </div>
+            ` : "-"}
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    function openProcessModal(taskId) {
+      const task = taskRows.find((item) => item.id === Number(taskId));
+      if (!task) return;
+      activeTaskId = task.id;
+      $("#modal-task-name").textContent = task.task;
+      $("#modal-customer").textContent = task.customer;
+      $("#modal-task-desc").textContent = task.description;
+      $("#process-status").value = "已处理";
+      $("#process-time").value = task.processTime || new Date().toISOString().slice(0, 10);
+      $("#process-desc").value = task.processDesc || "";
+      $("#process-path").value = task.path || "";
+      $("#process-modal").classList.add("active");
+      $("#process-modal").setAttribute("aria-hidden", "false");
+    }
+
+    function closeProcessModal() {
+      $("#process-modal").classList.remove("active");
+      $("#process-modal").setAttribute("aria-hidden", "true");
+      activeTaskId = null;
+    }
+
+    function saveProcessResult() {
+      const task = taskRows.find((item) => item.id === activeTaskId);
+      if (!task) return;
+      const time = $("#process-time").value;
+      const desc = $("#process-desc").value.trim();
+      const path = $("#process-path").value.trim();
+      if (!time) return showToast("请填写处理时间");
+      if (!desc) return showToast("请填写处理描述");
+      if (!path) return showToast("请填写提交物路径");
+      task.status = "已处理";
+      task.processTime = time;
+      task.processDesc = desc;
+      task.path = path;
+      renderMineTable();
+      renderLedgerTable();
+      closeProcessModal();
+      showToast("处理结果已保存到模拟台账");
+    }
+
+    function bindEvents() {
+      $$(".tab-button").forEach((button) => button.addEventListener("click", () => switchTab(button.dataset.tab)));
+      $$("[data-file-trigger]").forEach((button) => {
+        button.addEventListener("click", () => $(`#${button.dataset.fileTrigger}`).click());
+      });
+      $("#contract-file").addEventListener("change", (event) => {
+        const file = event.target.files[0];
+        $("#contract-file-name").textContent = file ? `已选择：${file.name}` : "已读取模板：新签任务导入模版.xlsx";
+      });
+      $("#service-file").addEventListener("change", (event) => {
+        const file = event.target.files[0];
+        $("#service-file-name").textContent = file ? `已选择：${file.name}` : "已读取模板：客户服务任务导入模版.xlsx";
+      });
+      $("#analyze-btn").addEventListener("click", () => {
+        $("#analysis-empty").style.display = "none";
+        $("#analysis-result").classList.add("active");
+        showToast("已按模板字段完成前台模拟分析");
+      });
+      $("#reset-analysis-btn").addEventListener("click", () => {
+        $("#contract-file").value = "";
+        $("#service-file").value = "";
+        $("#contract-file-name").textContent = "已读取模板：新签任务导入模版.xlsx";
+        $("#service-file-name").textContent = "已读取模板：客户服务任务导入模版.xlsx";
+        $("#analysis-empty").style.display = "block";
+        $("#analysis-result").classList.remove("active");
+      });
+      $("#confirm-to-plan-btn").addEventListener("click", () => {
+        switchTab("plan");
+        showToast("已确认分析结果，进入下发计划");
+      });
+      $("#back-to-import-btn").addEventListener("click", () => {
+        switchTab("import");
+        showToast("已回退至任务导入");
+      });
+      $("#simulate-dispatch-btn").addEventListener("click", () => {
+        planRows.forEach((row) => row[8] = "已下发");
+        renderPlanTable();
+        showToast("已模拟一键下发");
+      });
+      $("#plan-source-filter").addEventListener("change", renderPlanTable);
+      $("#plan-status-filter").addEventListener("change", renderPlanTable);
+      $("#mine-status-filter").addEventListener("change", renderMineTable);
+      $("#mine-keyword").addEventListener("input", renderMineTable);
+      $("#ledger-source-filter").addEventListener("change", renderLedgerTable);
+      $("#ledger-keyword").addEventListener("input", renderLedgerTable);
+      $("#role-select").addEventListener("change", applyRole);
+      document.addEventListener("click", (event) => {
+        const processButton = event.target.closest("[data-process-id]");
+        if (processButton) openProcessModal(processButton.dataset.processId);
+        const copyButton = event.target.closest("[data-copy]");
+        if (copyButton) {
+          navigator.clipboard?.writeText(copyButton.dataset.copy).then(
+            () => showToast("提交物路径已复制"),
+            () => showToast("当前浏览器不允许复制，请手动选中路径")
+          );
+        }
+      });
+      $("#close-modal-btn").addEventListener("click", closeProcessModal);
+      $("#cancel-process-btn").addEventListener("click", closeProcessModal);
+      $("#save-process-btn").addEventListener("click", saveProcessResult);
+      $("#process-modal").addEventListener("click", (event) => {
+        if (event.target.id === "process-modal") closeProcessModal();
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeProcessModal();
+      });
+    }
+
+    renderSimpleRows("#module-summary-body", moduleSummaryRows);
+    renderSimpleRows("#owner-summary-body", ownerSummaryRows);
+    renderSimpleRows("#service-summary-body", serviceSummaryRows);
+    renderPlanTable();
+    renderMineTable();
+    renderLedgerTable();
+    bindEvents();
+    applyRole();
+  </script>
+</body>
+</html>

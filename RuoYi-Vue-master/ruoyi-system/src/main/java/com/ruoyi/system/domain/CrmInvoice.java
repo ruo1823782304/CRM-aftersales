@@ -44,8 +44,8 @@ public class CrmInvoice extends BaseEntity
     @JsonFormat(pattern = "yyyy-MM-dd")
     private Date invoiceDate;
 
-    /** 开票责任人 */
-    @Excel(name = "开票责任人", sort = 17)
+    /** 客户经理 */
+    @Excel(name = "客户经理", sort = 17)
     private String responsible;
     /** 负责人用户ID */
     private Long responsibleUserId;

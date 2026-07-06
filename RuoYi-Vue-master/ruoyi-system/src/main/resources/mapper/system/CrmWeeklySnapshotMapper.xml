@@ -29,6 +29,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by create_time desc
     </select>
 
+    <select id="selectLatestByCreator" resultMap="CrmWeeklySnapshotResult">
+        select * from crm_weekly_snapshot
+        where creator_id = #{creatorId}
+        order by create_time desc, id desc
+        limit 1
+    </select>
+
     <select id="selectList" parameterType="CrmWeeklySnapshot" resultMap="CrmWeeklySnapshotResult">
         select * from crm_weekly_snapshot
         <where>
@@ -55,6 +62,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="summaryJson != null">summary_json = #{summaryJson},</if>
             update_time = now(),
         </trim>
+        where id = #{id}
+    </update>
+
+    <update id="replaceCrmWeeklySnapshot" parameterType="CrmWeeklySnapshot">
+        update crm_weekly_snapshot
+        set creator_name = #{creatorName},
+            dept_id = #{deptId},
+            status = #{status},
+            submit_to_id = null,
+            submit_time = null,
+            file_path = #{filePath},
+            summary_json = #{summaryJson},
+            create_time = now(),
+            update_time = now()
         where id = #{id}
     </update>
 </mapper>

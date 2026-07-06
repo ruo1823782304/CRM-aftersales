@@ -28,6 +28,4 @@ public interface CrmProjectHandoverMapper
 
     int deleteByIds(Long[] ids);
 
-    /** 每周二0点把所有「本周修改」刷为「历史完成」 */
-    int updateAdjustTypeToHistory();
 }

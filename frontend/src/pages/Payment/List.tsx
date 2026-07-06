@@ -255,6 +255,7 @@ export default function PaymentList() {
       expectedChangeTime: record.expectedChangeTime ? dayjs(record.expectedChangeTime) : null,
       paymentDueDate: record.paymentDueDate ? dayjs(record.paymentDueDate) : null,
       firstPaymentTime: record.firstPaymentTime ? dayjs(record.firstPaymentTime) : null,
+      changeCount: record.changeCount == null || Number(record.changeCount) === 0 ? null : record.changeCount,
     });
     setModalOpen(true);
   };
@@ -273,6 +274,7 @@ export default function PaymentList() {
       expectedChangeTime: values.expectedChangeTime ? dayjs(values.expectedChangeTime).format('YYYY-MM-DD') : null,
       paymentDueDate: values.paymentDueDate ? dayjs(values.paymentDueDate).format('YYYY-MM-DD') : null,
       firstPaymentTime: values.firstPaymentTime ? dayjs(values.firstPaymentTime).format('YYYY-MM-DD') : null,
+      changeCount: values.changeCount === '' || values.changeCount == null ? null : Number(values.changeCount),
     };
     updatePayment(data).then(() => { message.success('保存成功'); closeModal(); fetchData(); });
   };
@@ -288,7 +290,7 @@ export default function PaymentList() {
       title: '变更原因', dataIndex: 'changeReason', width: 180, ellipsis: true,
       render: (v: string) => <Tooltip title={v}><span>{v || '-'}</span></Tooltip>,
     },
-    { title: '本次变更次数', dataIndex: 'changeCount', width: 110, align: 'center' },
+    { title: '本次变更次数', dataIndex: 'changeCount', width: 110, align: 'center', render: (v: number | null) => v == null || Number(v) === 0 ? '' : v },
     { title: '累积变更时间', dataIndex: 'cumulativeChangeTime', width: 120 },
     {
       title: '关注标识', dataIndex: 'focus', width: 100,
@@ -313,7 +315,7 @@ export default function PaymentList() {
       title: '应付金额', dataIndex: 'amount', width: 120, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
     },
-    { title: '回款责任人', dataIndex: 'responsible', width: 100 },
+    { title: '客户经理', dataIndex: 'responsible', width: 100 },
     {
       title: '操作', width: 80, fixed: 'right',
       render: (_: any, record: PaymentRecord) => (
@@ -521,7 +523,7 @@ export default function PaymentList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="responsible" label="回款责任人（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+              <Form.Item name="responsible" label="客户经理（不可修改）" style={{ marginBottom: 0, width: 310 }}>
                 <Input disabled />
               </Form.Item>
               <Form.Item name="paymentDueDate" label="应回款时间（不可修改）" style={{ marginBottom: 0, width: 310 }}>
@@ -550,7 +552,7 @@ export default function PaymentList() {
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="changeCount" label="本次变更次数" style={{ marginBottom: 0, width: 310 }}>
-                <Input type="number" />
+                <Input type="number" min={1} step={1} />
               </Form.Item>
               <Form.Item name="cumulativeChangeTime" label="累积变更时间" style={{ marginBottom: 0, width: 310 }}>
                 <Input />

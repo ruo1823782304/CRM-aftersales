@@ -34,7 +34,7 @@ public class CrmPaymentChangeController extends BaseController
 
     /** 导入模板表头（与导出 @Excel 列顺序一致，支持导出→编辑→导入往返） */
     private static final String[] HEADERS = {
-        "责任人", "客户名称", "合同名称", "变更笔次", "变更金额", "变更次数",
+        "客户经理", "客户名称", "合同名称", "变更笔次", "变更金额", "变更次数",
         "第一次应回款时间", "当前系统时间", "变更后时间", "累计变更时间", "变更原因",
         "审批时间", "审批结果", "状态"
     };
@@ -43,7 +43,8 @@ public class CrmPaymentChangeController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmPaymentChange query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query, true);
+        applyDefaultChangeScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query);
         startPage();
         List<CrmPaymentChange> list = changeService.selectChangeList(query);
         return getDataTable(list);
@@ -74,10 +75,25 @@ public class CrmPaymentChangeController extends BaseController
     @GetMapping("/export")
     public void export(HttpServletResponse response, CrmPaymentChange query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query, true);
+        applyDefaultChangeScope(query);
+        CrmDataScopeUtils.setResponsibleScope(query);
         List<CrmPaymentChange> list = changeService.selectChangeList(query);
         ExcelUtil<CrmPaymentChange> util = new ExcelUtil<>(CrmPaymentChange.class);
         util.exportExcel(response, list, "回款变更数据");
+    }
+
+    /** 管理层初始查看本人+本组；填写客户经理查询时按角色最大可见范围检索。 */
+    private void applyDefaultChangeScope(CrmPaymentChange query)
+    {
+        Object requested = query.getParams().get("dataScope");
+        if (requested != null && !requested.toString().trim().isEmpty()) { return; }
+        if (query.getResponsible() != null && !query.getResponsible().trim().isEmpty()) { return; }
+        String level = CrmRoleLevelUtils.getCurrentRoleLevel();
+        if (!CrmRoleLevelUtils.LEVEL_MANAGER.equals(level) && !CrmRoleLevelUtils.LEVEL_TEAM_LEAD.equals(level)) { return; }
+        com.ruoyi.common.core.domain.entity.SysUser user = CrmRoleLevelUtils.getCurrentResolvedUser();
+        if (user != null && user.getDeptId() != null) {
+            query.getParams().put("dataScope", "dept:" + user.getDeptId());
+        }
     }
 
     @PreAuthorize("@ss.hasPermi('system:paymentChange:list')")
@@ -145,6 +161,9 @@ public class CrmPaymentChangeController extends BaseController
             String h = getCellStr(headerRow, i);
             if (h != null && !h.isEmpty()) hMap.put(h, i);
         }
+        if (!hMap.containsKey("客户经理") && hMap.containsKey("责任人")) {
+            hMap.put("客户经理", hMap.get("责任人"));
+        }
         for (String rh : HEADERS) {
             if (!hMap.containsKey(rh)) {
                 wb.close();
@@ -162,7 +181,7 @@ public class CrmPaymentChangeController extends BaseController
             CrmPaymentChange c = new CrmPaymentChange();
             c.setCustomerName(customerName);
             c.setContractName(getByHeaders(row, hMap, "合同名称"));
-            c.setResponsible(getByHeaders(row, hMap, "责任人"));
+            c.setResponsible(getByHeaders(row, hMap, "客户经理", "责任人"));
             c.setChangeRound(getByHeaders(row, hMap, "变更笔次"));
             c.setChangeAmount(getDecimalByHeaders(row, hMap, "变更金额"));
             c.setChangeCount(getIntByHeaders(row, hMap, "变更次数"));

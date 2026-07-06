@@ -34,7 +34,7 @@ public class CrmProjectHandoverAnomaly extends BaseEntity
 
     // ========== 以下字段来自 JOIN crm_project_handover，不持久化 ==========
 
-    @Excel(name = "客服经理", sort = 1)
+    @Excel(name = "客户经理", sort = 1)
     private String serviceManager;
 
     @Excel(name = "客户名称", sort = 2)

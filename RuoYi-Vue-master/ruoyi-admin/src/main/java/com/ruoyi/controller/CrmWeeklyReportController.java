@@ -110,7 +110,8 @@ public class CrmWeeklyReportController extends BaseController
     @GetMapping("/snapshot/{id}")
     public AjaxResult getSnapshot(@PathVariable Long id)
     {
-        return success(weeklyReportService.getSnapshot(id));
+        CrmWeeklySnapshot snapshot = weeklyReportService.getSnapshot(id);
+        return canAccessSnapshot(snapshot) ? success(snapshot) : error("无权查看该周报快照");
     }
 
     /** 下载汇总Excel */
@@ -121,7 +122,12 @@ public class CrmWeeklyReportController extends BaseController
         try
         {
             CrmWeeklySnapshot snapshot = weeklyReportService.getSnapshot(id);
-            if (snapshot == null || snapshot.getFilePath() == null)
+            if (!canAccessSnapshot(snapshot))
+            {
+                writeError(response, HttpServletResponse.SC_FORBIDDEN, "无权下载该周报快照");
+                return;
+            }
+            if (snapshot.getFilePath() == null)
             {
                 writeError(response, HttpServletResponse.SC_NOT_FOUND, "汇总快照不存在");
                 return;
@@ -168,6 +174,16 @@ public class CrmWeeklyReportController extends BaseController
         catch (Exception ignore)
         {
         }
+    }
+
+    private boolean canAccessSnapshot(CrmWeeklySnapshot snapshot)
+    {
+        if (snapshot == null) return false;
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        if (loginUser == null || loginUser.getUser() == null) return false;
+        if (loginUser.getUser().isAdmin()) return true;
+        Long userId = loginUser.getUserId();
+        return userId != null && (userId.equals(snapshot.getCreatorId()) || userId.equals(snapshot.getSubmitToId()));
     }
 
     /** 提交给上级 */

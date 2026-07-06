@@ -20,15 +20,14 @@ import PatchTask from '../Patch/PatchTask';
 
 const { Text } = Typography;
 
-function statusTag(status: string, windowEnd?: string) {
-  if (status === '已处理') return <Tag color="green">已处理</Tag>;
-  // 未完成：距窗口截止 <=7 天 标红醒目
-  if (windowEnd) {
-    const days = dayjs(windowEnd).diff(dayjs(), 'day');
-    if (days < 0) return <Tag color="red">已超期</Tag>;
-    if (days <= 7) return <Tag color="red">即将到期</Tag>;
-  }
+function statusTag(status: string) {
+  if (status === '已完成' || status === '已处理') return <Tag color="green">已完成</Tag>;
+  if (status === '已超期') return <Tag color="red">已超期</Tag>;
+  if (status === '即将到期') return <Tag color="volcano">即将到期</Tag>;
+  if (status === '未触发') return <Tag>未触发</Tag>;
   if (status === '待下发') return <Tag>待下发</Tag>;
+  if (status === '已下发') return <Tag color="green">已下发</Tag>;
+  if (status === '部分下发') return <Tag color="blue">部分下发</Tag>;
   return <Tag color="orange">待处理</Tag>;
 }
 
@@ -355,7 +354,9 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState({ pageNum: 1, pageSize: 20 });
   const [status, setStatus] = useState<string>();
-  const [keyword, setKeyword] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [source, setSource] = useState<string>();
+  const [moduleKeyword, setModuleKeyword] = useState('');
   const [manager, setManager] = useState<string>();
   const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [loading, setLoading] = useState(false);
@@ -371,31 +372,60 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
 
   const fetchData = useCallback(() => {
     setLoading(true);
-    getMyDispatchTasks({ ...page, status, keyword, responsible: manager, taskYear: year })
+    getMyDispatchTasks({
+      ...page,
+      businessStatus: status,
+      customerName,
+      source,
+      moduleKeyword,
+      responsible: manager,
+      taskYear: year,
+    })
       .then((res: any) => { setRows(res.rows || []); setTotal(res.total || 0); })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [page, status, keyword, manager, year]);
+  }, [page, status, customerName, source, moduleKeyword, manager, year]);
 
   useEffect(() => { if (active) fetchData(); }, [active, fetchData]);
 
   const openProcess = (row: any) => {
     setEditing(row);
-    form.setFieldsValue({
-      processTime: row.processTime ? dayjs(row.processTime) : dayjs(),
-      processDesc: row.processDesc || '',
-      submitPath: row.submitPath || '',
-    });
+    form.resetFields();
+    if (row.source === '客户服务') {
+      form.setFieldsValue({
+        completionMethod: undefined,
+        completionTime: undefined,
+        contact: '',
+        visitEmailFeedbackTime: undefined,
+        remainingIssues: '',
+      });
+    } else {
+      form.setFieldsValue({
+        processTime: row.processTime ? dayjs(row.processTime) : dayjs(),
+        processDesc: row.processDesc || '',
+        submitPath: row.submitPath || '',
+      });
+    }
   };
 
   const saveProcess = () => {
     form.validateFields().then((v) => {
-      return processDispatchTask({
-        id: editing.id,
-        processTime: v.processTime.format('YYYY-MM-DD'),
-        processDesc: v.processDesc,
-        submitPath: v.submitPath,
-      }).then((res: any) => {
+      const payload = editing.source === '客户服务'
+        ? {
+            id: editing.id,
+            completionMethod: v.completionMethod as '现场' | '远程',
+            completionTime: v.completionTime.format('YYYY-MM-DD'),
+            contact: v.contact.trim(),
+            visitEmailFeedbackTime: v.visitEmailFeedbackTime?.format('YYYY-MM-DD'),
+            remainingIssues: v.remainingIssues?.trim(),
+          }
+        : {
+            id: editing.id,
+            processTime: v.processTime.format('YYYY-MM-DD'),
+            processDesc: v.processDesc,
+            submitPath: v.submitPath,
+          };
+      return processDispatchTask(payload).then((res: any) => {
         message.success(res.msg || '处理成功');
         setEditing(null);
         fetchData();
@@ -418,12 +448,13 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
     { title: '产品模块/服务项', dataIndex: 'productMode', width: 190 },
     { title: '金额/频率', dataIndex: 'amountOrFreq', width: 120 },
     { title: '完成窗口', dataIndex: 'windowEnd', width: 130, render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD') : '-' },
-    { title: '状态', dataIndex: 'status', width: 100, render: (v: string, r: any) => statusTag(v, r.windowEnd) },
+    { title: '状态', dataIndex: 'businessStatus', width: 100, render: (v: string) => statusTag(v) },
     { title: '处理时间', dataIndex: 'processTime', width: 120, render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD') : '-' },
     {
       title: '操作', width: 90, fixed: 'right',
       render: (_: any, r: any) => {
-        if (r.status === '已处理') return <span style={{ color: '#999' }}>已处理</span>;
+        if (r.businessStatus === '已完成') return <span style={{ color: '#999' }}>已完成</span>;
+        if (r.businessStatus === '未触发') return <span style={{ color: '#999' }}>-</span>;
         // OPT-6: 上级看下级任务只读，仅本人任务可处理
         if (!isMyTask(r)) return <span style={{ color: '#999' }}>-</span>;
         return <Button size="small" type="link" onClick={() => openProcess(r)}>处理</Button>;
@@ -435,13 +466,27 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
     <div>
       <Space style={{ marginBottom: 12 }} wrap>
         <Select placeholder="全部状态" allowClear style={{ width: 130 }} value={status} onChange={(v) => { setStatus(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
-          options={[{ value: '待处理', label: '待处理' }, { value: '已处理', label: '已处理' }]} />
+          options={[
+            { value: '已超期', label: '已超期' },
+            { value: '即将到期', label: '即将到期' },
+            { value: '待处理', label: '待处理' },
+            { value: '未触发', label: '未触发' },
+            { value: '已完成', label: '已完成' },
+          ]} />
         <Select placeholder="全部客户经理" allowClear showSearch style={{ width: 160 }} value={manager}
           filterOption={(input, opt) => (opt?.label as string)?.includes(input)}
           onChange={(v) => { setManager(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
           options={managers.map((m) => ({ value: m.nickName, label: m.nickName }))} />
-        <Input.Search placeholder="搜索客户/任务/模块" allowClear style={{ width: 240 }}
-          onSearch={(v) => { setKeyword(v); setPage((p) => ({ ...p, pageNum: 1 })); }} />
+        <Input.Search placeholder="搜索客户" allowClear style={{ width: 170 }}
+          onSearch={(v) => { setCustomerName(v); setPage((p) => ({ ...p, pageNum: 1 })); }} />
+        <Select placeholder="全部任务来源" allowClear style={{ width: 170 }} value={source}
+          onChange={(v) => { setSource(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
+          options={[
+            { value: '新签', label: '新签' },
+            { value: '客户服务', label: '客户服务' },
+          ]} />
+        <Input.Search placeholder="搜索模块/服务项" allowClear style={{ width: 190 }}
+          onSearch={(v) => { setModuleKeyword(v); setPage((p) => ({ ...p, pageNum: 1 })); }} />
       </Space>
       <Table size="small" rowKey={(r) => `${r.source}:${r.id}`} loading={loading} dataSource={rows} columns={columns} scroll={{ x: 1300 }}
         pagination={{
@@ -458,15 +503,54 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
           </div>
         )}
         <Form form={form} layout="vertical">
-          <Form.Item name="processTime" label="处理时间" rules={[{ required: true, message: '请选择处理时间' }]}>
-            <DatePicker style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item name="processDesc" label="处理描述" rules={[{ required: true, message: '请填写处理描述' }]}>
-            <Input.TextArea rows={3} placeholder="例如：已完成客户新签意向确认……" />
-          </Form.Item>
-          <Form.Item name="submitPath" label="提交物路径" rules={[{ required: true, message: '请填写提交物路径' }]}>
-            <Input placeholder="例如：Z:\客服二部\2026任务\客户A\新签意向确认.pdf" />
-          </Form.Item>
+          {editing?.source === '客户服务' ? (
+            <>
+              <Form.Item label="客户经理">
+                <Input value={editing.responsible || ''} disabled />
+              </Form.Item>
+              <Form.Item label="客户名称">
+                <Input value={editing.customerName || ''} disabled />
+              </Form.Item>
+              <Form.Item label="服务类型">
+                <Input value={editing.taskName === '问题追踪' ? '问题追踪记录表' : (editing.taskName || '')} disabled />
+              </Form.Item>
+              <Form.Item name="completionMethod" label="完成方式" rules={[{ required: true, message: '请选择完成方式' }]}>
+                <Select placeholder="请选择现场或远程" options={[
+                  { value: '现场', label: '现场' },
+                  { value: '远程', label: '远程' },
+                ]} />
+              </Form.Item>
+              <Form.Item name="completionTime" label="完成时间" rules={[{ required: true, message: '请选择完成时间' }]}>
+                <DatePicker style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item name="contact" label="客户对接人" rules={[
+                { required: true, message: '请填写客户对接人' },
+                { whitespace: true, message: '客户对接人不能为空' },
+              ]}>
+                <Input maxLength={255} placeholder="请输入客户对接人" />
+              </Form.Item>
+              {editing.taskName === '回访' && (
+                <Form.Item name="visitEmailFeedbackTime" label="回访邮件反馈时间" rules={[{ required: true, message: '请选择回访邮件反馈时间' }]}>
+                  <DatePicker style={{ width: '100%' }} />
+                </Form.Item>
+              )}
+              <Form.Item name="remainingIssues" label="遗留事项" rules={[{ max: 1000, message: '遗留事项不能超过1000字' }]}>
+                <Input.TextArea rows={3} maxLength={1000} showCount placeholder="选填，不影响提交" />
+              </Form.Item>
+            </>
+          ) : (
+            <>
+              <Form.Item name="processTime" label="处理时间" rules={[{ required: true, message: '请选择处理时间' }]}>
+                <DatePicker style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item name="processDesc" label="处理描述" rules={[{ required: true, message: '请填写处理描述' }]}>
+                <Input.TextArea rows={3} placeholder="例如：已完成客户新签意向确认……" />
+              </Form.Item>
+              <Form.Item name="submitPath" label="提交物路径" rules={[{ required: true, message: '请填写提交物路径' }]}>
+                <Input placeholder="例如：Z:\客服二部\2026任务\客户A\新签意向确认.pdf" />
+              </Form.Item>
+            </>
+          )}
         </Form>
       </Modal>
     </div>
@@ -507,7 +591,7 @@ function LedgerTab({ active, message, year }: { active: boolean; message: any; y
     { title: '节点', dataIndex: 'node', width: 110 },
     { title: '产品模块/服务项', dataIndex: 'productMode', width: 190 },
     { title: '完成窗口', dataIndex: 'windowEnd', width: 130, render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD') : '-' },
-    { title: '状态', dataIndex: 'status', width: 100, render: (v: string, r: any) => statusTag(v, r.windowEnd) },
+    { title: '状态', dataIndex: 'businessStatus', width: 100, render: (v: string) => statusTag(v) },
     { title: '处理描述', dataIndex: 'processDesc', width: 180, render: (v: string) => v || '-' },
     {
       title: '提交物路径', dataIndex: 'submitPath', width: 260,

@@ -327,7 +327,7 @@ export default function PaymentAnomaly() {
       title: '应付金额', dataIndex: 'amount', width: 120, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
     },
-    { title: '回款责任人', dataIndex: 'responsible', width: 100 },
+    { title: '客户经理', dataIndex: 'responsible', width: 100 },
     {
       title: '目前进度', dataIndex: 'progress', width: 260,
       render: (_: any, record: any) => {

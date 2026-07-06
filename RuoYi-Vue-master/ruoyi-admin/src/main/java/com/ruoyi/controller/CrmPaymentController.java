@@ -112,7 +112,7 @@ public class CrmPaymentController extends BaseController
             "款项类型", "是否需要变更", "预计变更时间", "变更原因", "本次变更次数",
             "累积变更时间", "关注标识", "应回款时间", "客户名称", "合同编号",
             "合同名称", "第一次应回款时间", "合同金额", "回款笔次", "支付条件",
-            "应付金额", "回款责任人"
+            "应付金额", "客户经理"
         };
         int[] colWidths = {
             3000, 3500, 4000, 6000, 3500,
@@ -214,7 +214,7 @@ public class CrmPaymentController extends BaseController
                 p.setPaymentRound(getByHeaders(row, hMap, "回款笔次"));
                 p.setPaymentCondition(getByHeaders(row, hMap, "支付条件"));
                 p.setAmount(getDecimalByHeaders(row, hMap, "应付金额"));
-                p.setResponsible(getByHeaders(row, hMap, "回款责任人", "负责人"));
+                p.setResponsible(getByHeaders(row, hMap, "客户经理", "回款责任人", "负责人"));
 
                 // G-2 条件1：当年（有实回款时间只看它=当年；否则看应回款时间=当年）
                 java.util.Date yardstick = p.getActualPaymentTime() != null

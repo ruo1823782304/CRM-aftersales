@@ -45,20 +45,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <!-- 变更表自身即权威历史；不再按源单据 need_change 实时过滤 -->
             <if test="customerName != null and customerName != ''"> and COALESCE(NULLIF(c.customer_name,''), p.customer_name) like concat('%', #{customerName}, '%')</if>
             <if test="responsible != null and responsible != ''"> and COALESCE(NULLIF(c.responsible,''), p.responsible) like concat('%', #{responsible}, '%')</if>
-            <choose>
-                <when test="status != null and status != ''"> and c.status = #{status}</when>
-                <otherwise> and c.status != '已完结'</otherwise>
-            </choose>
+            <if test="status != null and status != ''"> and c.status = #{status}</if>
             <if test="params != null and params.responsibleUserIdScope != null">
                 and (
                     p.responsible_user_id in
                     <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
                     <if test="params.responsibleScope != null">
-                        or (
-                            p.responsible_user_id is null
-                            and p.responsible in
-                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
-                        )
+                        or COALESCE(NULLIF(c.responsible,''), p.responsible) in
+                        <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
                     </if>
                 )
             </if>
@@ -80,6 +74,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectMaxChangeCount" parameterType="Long" resultType="java.lang.Integer">
         select max(change_count) from crm_payment_change where payment_id = #{paymentId}
+    </select>
+
+    <select id="selectMaxCompletedChangeCountByRound" resultType="java.lang.Integer">
+        select max(change_count)
+        from crm_payment_change
+        where change_round = #{changeRound}
+          and status = '已完结'
     </select>
 
     <select id="selectLatestByPaymentId" parameterType="Long" resultMap="PaymentChangeResult">

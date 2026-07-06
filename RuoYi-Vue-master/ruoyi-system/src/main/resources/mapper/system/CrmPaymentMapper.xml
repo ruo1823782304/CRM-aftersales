@@ -214,7 +214,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="generateChange != null">generate_change = #{generateChange},</if>
             <if test="expectedChangeTime != null">expected_change_time = #{expectedChangeTime},</if>
             <if test="changeReason != null">change_reason = #{changeReason},</if>
-            <if test="changeCount != null">change_count = #{changeCount},</if>
+            change_count = #{changeCount},
             <if test="cumulativeChangeTime != null">cumulative_change_time = #{cumulativeChangeTime},</if>
             <if test="focus != null">focus = #{focus},</if>
             <if test="paymentDueDate != null">payment_due_date = #{paymentDueDate},</if>

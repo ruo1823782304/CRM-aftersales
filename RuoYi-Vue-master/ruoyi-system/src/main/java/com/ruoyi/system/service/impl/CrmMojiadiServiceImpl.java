@@ -18,8 +18,8 @@ import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 @Service
 public class CrmMojiadiServiceImpl implements ICrmMojiadiService
 {
-    /** 关注类型默认值（新增/导入） */
-    private static final String FOCUS_THIS_WEEK = "本周调整";
+    /** 导入空值时使用的关注标识默认值。 */
+    private static final String FOCUS_THIS_WEEK = "本周新增";
 
     @Autowired
     private CrmMojiadiMapper mojiadiMapper;
@@ -49,7 +49,6 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
     public int insert(CrmMojiadi mojiadi)
     {
         fillResponsibleUserId(mojiadi);
-        fillDefaultFocus(mojiadi);
         mojiadi.setCreateTime(DateUtils.getNowDate());
         int rows = mojiadiMapper.insertMojiadi(mojiadi);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "mojiadi", rows); } catch (Exception ignored) {}
@@ -83,19 +82,19 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
         return rows;
     }
 
-    /** 每周一 0:00 把所有「本周调整」刷为「历史调整」 */
-    @Scheduled(cron = "0 0 0 ? * MON")
-    public void rollFocusToHistory()
-    {
-        mojiadiMapper.updateFocusToHistory();
-    }
-
     private void fillDefaultFocus(CrmMojiadi mojiadi)
     {
         if (mojiadi != null && (mojiadi.getFocusType() == null || mojiadi.getFocusType().trim().isEmpty()))
         {
             mojiadi.setFocusType(FOCUS_THIS_WEEK);
         }
+    }
+
+    /** 每周一 0:00 把所有「本周新增」刷新为「历史完成」。 */
+    @Scheduled(cron = "0 0 0 ? * MON")
+    public void rollFocusToHistory()
+    {
+        mojiadiMapper.updateFocusToHistory();
     }
 
     private void fillResponsibleUserId(CrmMojiadi mojiadi)

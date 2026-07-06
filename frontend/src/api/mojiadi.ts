@@ -22,6 +22,9 @@ export const addMojiadi = (data: any) =>
 export const updateMojiadi = (data: any) =>
   request.put('/crm/mojiadi', data);
 
+export const updateMojiadiFocus = (id: number, focusType: string) =>
+  request.put('/crm/mojiadi/focus', { id, focusType });
+
 export const deleteMojiadis = (ids: number[]) =>
   request.delete(`/crm/mojiadi/${ids.join(',')}`);
 

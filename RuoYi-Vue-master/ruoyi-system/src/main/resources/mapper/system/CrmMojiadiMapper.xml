@@ -49,8 +49,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <include refid="selectMojiadiVo"/>
         <where>
             <if test="focusType != null and focusType != ''"> and focus_type = #{focusType}</if>
-            <!-- V5.4：未显式筛选关注类型时，默认隐藏历史调整数据 -->
-            <if test="focusType == null or focusType == ''"> and (focus_type is null or focus_type != '历史调整')</if>
             <if test="maintainType != null and maintainType != ''"> and maintain_type = #{maintainType}</if>
             <if test="serviceManager != null and serviceManager != ''"> and service_manager like concat('%', #{serviceManager}, '%')</if>
             <if test="beforeCustomerName != null and beforeCustomerName != ''"> and (before_customer_name like concat('%', #{beforeCustomerName}, '%') or after_customer_name like concat('%', #{beforeCustomerName}, '%'))</if>
@@ -88,7 +86,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <insert id="insertMojiadi" parameterType="com.ruoyi.system.domain.CrmMojiadi" useGeneratedKeys="true" keyProperty="id">
         insert into crm_mojiadi
         <trim prefix="(" suffix=")" suffixOverrides=",">
-            <if test="focusType != null and focusType != ''">focus_type,</if>
+            <if test="focusType != null">focus_type,</if>
             <if test="maintainType != null and maintainType != ''">maintain_type,</if>
             <if test="adjustContent != null and adjustContent != ''">adjust_content,</if>
             <if test="serviceManager != null and serviceManager != ''">service_manager,</if>
@@ -116,7 +114,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="createTime != null">create_time,</if>
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
-            <if test="focusType != null and focusType != ''">#{focusType},</if>
+            <if test="focusType != null">#{focusType},</if>
             <if test="maintainType != null and maintainType != ''">#{maintainType},</if>
             <if test="adjustContent != null and adjustContent != ''">#{adjustContent},</if>
             <if test="serviceManager != null and serviceManager != ''">#{serviceManager},</if>
@@ -186,7 +184,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </delete>
 
     <update id="updateFocusToHistory">
-        update crm_mojiadi set focus_type = '历史调整' where focus_type = '本周调整'
+        update crm_mojiadi set focus_type = '历史完成' where focus_type = '本周新增'
     </update>
 
 </mapper>

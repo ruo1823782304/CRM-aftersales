@@ -51,9 +51,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="countMojiadiTotal" resultType="int">
         select count(*) from crm_mojiadi
     </select>
-    <!-- 摸家底周报仅统计「本周调整」 -->
+    <!-- 摸家底周报仅统计「本周新增」 -->
     <select id="countMojiadiThisWeekAdjust" resultType="int">
-        select count(*) from crm_mojiadi where focus_type = '本周调整'
+        select count(*) from crm_mojiadi where focus_type = '本周新增'
     </select>
 
     <!-- 各模块本周新增（按 create_time） -->

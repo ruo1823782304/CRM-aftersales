@@ -22,11 +22,13 @@ import org.springframework.stereotype.Service;
 
 import com.ruoyi.common.annotation.Excel;
 import com.ruoyi.common.core.domain.entity.SysDept;
+import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.domain.*;
 import com.ruoyi.system.mapper.*;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
+import com.ruoyi.system.service.ICrmDashboardService;
 import com.ruoyi.system.service.ISysDeptService;
 import com.ruoyi.system.service.ISysUserService;
 import com.ruoyi.system.utils.CrmWorkdayCalendar;
@@ -53,6 +55,9 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
     private ISysUserService userService;
 
     @Autowired
+    private ICrmDashboardService dashboardService;
+
+    @Autowired
     private CrmContractMapper contractMapper;
 
     @Autowired
@@ -72,6 +77,9 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
 
     @Autowired
     private CrmCustomerServiceDoneMapper customerServiceDoneMapper;
+
+    @Autowired
+    private CrmCustomerServiceMapper customerServiceMapper;
 
     @Autowired
     private CrmMojiadiMapper mojiadiMapper;
@@ -263,7 +271,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         counts[6][1] = trendMapper.countHandoverNewByWeek(wsStr, weStr);
         counts[6][2] = trendMapper.countHandoverChangedByWeek(wsStr, weStr);
 
-        // 摸家底：仅统计「本周调整」，计入增量(changed)列
+        // 摸家底：仅统计「本周新增」，计入增量(changed)列
         counts[7][0] = trendMapper.countMojiadiTotal();
         counts[7][1] = 0;
         counts[7][2] = trendMapper.countMojiadiThisWeekAdjust();
@@ -338,6 +346,11 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
 
         // 查询各模块数据
         Map<String, Object> summaryData = new LinkedHashMap<>();
+        Map<String, Object> rawData = new LinkedHashMap<>();
+        summaryData.put("schema_version", 2);
+        summaryData.put("captured_at", LocalDateTime.now().toString());
+        summaryData.put("completed", completedStatsFor(userId, userName, deptId));
+        summaryData.put("trend", getTrend(12));
 
         // 合同新签
         CrmContract cq = new CrmContract();
@@ -346,6 +359,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             .filter(c -> contractSubmitters.contains(c.getResponsible()))
             .collect(Collectors.toList());
         summaryData.put("contract_count", filteredContracts.size());
+        rawData.put("contract", filteredContracts);
 
         // 开票
         CrmInvoice iq = new CrmInvoice();
@@ -354,6 +368,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             .filter(inv -> invoiceSubmitters.contains(inv.getResponsible()))
             .collect(Collectors.toList());
         summaryData.put("invoice_count", filteredInvoices.size());
+        rawData.put("invoice", filteredInvoices);
 
         // 回款
         CrmPayment pq = new CrmPayment();
@@ -362,6 +377,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             .filter(p -> paymentSubmitters.contains(p.getResponsible()))
             .collect(Collectors.toList());
         summaryData.put("payment_count", filteredPayments.size());
+        rawData.put("payment", filteredPayments);
 
         // 售后问题
         CrmIssue isq = new CrmIssue();
@@ -370,6 +386,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             .filter(s -> issueSubmitters.contains(s.getPrimaryResponsible()))
             .collect(Collectors.toList());
         summaryData.put("issue_count", filteredIssues.size());
+        rawData.put("issue", filteredIssues);
 
         // 补丁推送
         CrmPatch ptq = new CrmPatch();
@@ -378,6 +395,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             .filter(p -> patchSubmitters.contains(p.getServiceManager()))
             .collect(Collectors.toList());
         summaryData.put("patch_count", filteredPatches.size());
+        rawData.put("patch", filteredPatches);
 
         // 客户关怀（客户服务已完成）
         CrmCustomerServiceDone csq = new CrmCustomerServiceDone();
@@ -386,6 +404,14 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             .filter(c -> csSubmitters.contains(c.getResponsible()))
             .collect(Collectors.toList());
         summaryData.put("customer_service_count", filteredCustomerServices.size());
+        rawData.put("customer_service_done", filteredCustomerServices);
+
+        CrmCustomerService serviceQuery = new CrmCustomerService();
+        List<CrmCustomerService> servicePlans = customerServiceMapper.selectList(serviceQuery);
+        List<CrmCustomerService> filteredServicePlans = servicePlans.stream()
+            .filter(c -> csSubmitters.contains(c.getResponsible()))
+            .collect(Collectors.toList());
+        rawData.put("customer_service", filteredServicePlans);
 
         // 结项转售后
         CrmProjectHandover hq = new CrmProjectHandover();
@@ -394,14 +420,20 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             .filter(h -> handoverSubmitters.contains(h.getServiceManager()))
             .collect(Collectors.toList());
         summaryData.put("handover_count", filteredHandovers.size());
+        rawData.put("handover", filteredHandovers);
 
-        // 摸家底（仅纳入已提交下属，且仅统计「本周调整」）
+        // 摸家底（仅纳入已提交下属，且仅统计「本周新增」）
         CrmMojiadi mq = new CrmMojiadi();
         List<CrmMojiadi> mojiadis = mojiadiMapper.selectList(mq);
+        List<CrmMojiadi> submittedMojiadis = mojiadis.stream()
+            .filter(m -> mojiadiSubmitters.contains(m.getServiceManager()))
+            .collect(Collectors.toList());
         List<CrmMojiadi> filteredMojiadis = mojiadis.stream()
-            .filter(m -> mojiadiSubmitters.contains(m.getServiceManager()) && "本周调整".equals(m.getFocusType()))
+            .filter(m -> mojiadiSubmitters.contains(m.getServiceManager()) && "本周新增".equals(m.getFocusType()))
             .collect(Collectors.toList());
         summaryData.put("mojiadi_count", filteredMojiadis.size());
+        rawData.put("mojiadi", submittedMojiadis);
+        summaryData.put("raw_data", rawData);
 
         // 生成Excel文件
         String fileName = "weekly_" + weekKey + "_" + userId + "_" + System.currentTimeMillis() + ".xlsx";
@@ -425,8 +457,38 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         {
             snapshot.setSummaryJson("{}");
         }
-        snapshotMapper.insertCrmWeeklySnapshot(snapshot);
+        List<CrmWeeklySnapshot> existing = snapshotMapper.selectByCreatorAndWeek(userId, weekKey);
+        if (existing != null && !existing.isEmpty())
+        {
+            snapshot.setId(existing.get(0).getId());
+            snapshotMapper.replaceCrmWeeklySnapshot(snapshot);
+        }
+        else
+        {
+            snapshotMapper.insertCrmWeeklySnapshot(snapshot);
+        }
         return snapshot;
+    }
+
+    private Map<String, Object> completedStatsFor(Long userId, String userName, Long deptId)
+    {
+        if (userId != null && userId == 1L)
+        {
+            return dashboardService.getCompletedStats(null, null, null);
+        }
+        String dataScope = "5";
+        SysUser user = userId == null ? null : userService.selectUserById(userId);
+        if (user != null && user.getRoles() != null)
+        {
+            for (SysRole role : user.getRoles())
+            {
+                if (role.getDataScope() != null && role.getDataScope().compareTo(dataScope) < 0)
+                {
+                    dataScope = role.getDataScope();
+                }
+            }
+        }
+        return dashboardService.getCompletedStats(dataScope, userName, deptId);
     }
 
     @Override

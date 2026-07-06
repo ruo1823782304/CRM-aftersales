@@ -29,7 +29,7 @@ public interface CrmWeeklyTrendMapper
     public int countHandoverTotal();
     public int countMojiadiTotal();
 
-    /** 摸家底本周调整数（关注类型=本周调整） */
+    /** 摸家底本周新增数（关注标识=本周新增） */
     public int countMojiadiThisWeekAdjust();
 
     /** 统计各模块本周新增 */

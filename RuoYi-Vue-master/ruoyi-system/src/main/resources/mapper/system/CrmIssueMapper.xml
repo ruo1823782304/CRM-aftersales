@@ -11,6 +11,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="followUpPlan"         column="follow_up_plan"       />
         <result property="issueCategory"        column="issue_category"       />
         <result property="followResponsibility" column="follow_responsibility"/>
+        <result property="retainDays"           column="retain_days"          />
+        <result property="retainNature"         column="retain_nature"        />
         <result property="issueStatus"          column="issue_status"         />
         <result property="currentProgress"      column="current_progress"     />
         <result property="primaryResponsible"   column="primary_responsible"  />
@@ -39,6 +41,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <sql id="selectIssueVo">
         select id, anomaly_situation, cause, follow_up_plan, issue_category, follow_responsibility,
+               retain_days, retain_nature,
                issue_status, current_progress, primary_responsible, primary_responsible_user_id,
                issue_no, title, submit_time, description, assigner,
                customer_name, product_solution, contract_name, issue_type,
@@ -129,6 +132,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="followUpPlan != null">follow_up_plan,</if>
             <if test="issueCategory != null">issue_category,</if>
             <if test="followResponsibility != null">follow_responsibility,</if>
+            <if test="retainDays != null">retain_days,</if>
+            <if test="retainNature != null">retain_nature,</if>
             <if test="issueStatus != null">issue_status,</if>
             <if test="currentProgress != null">current_progress,</if>
             <if test="primaryResponsible != null">primary_responsible,</if>
@@ -159,6 +164,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="followUpPlan != null">#{followUpPlan},</if>
             <if test="issueCategory != null">#{issueCategory},</if>
             <if test="followResponsibility != null">#{followResponsibility},</if>
+            <if test="retainDays != null">#{retainDays},</if>
+            <if test="retainNature != null">#{retainNature},</if>
             <if test="issueStatus != null">#{issueStatus},</if>
             <if test="currentProgress != null">#{currentProgress},</if>
             <if test="primaryResponsible != null">#{primaryResponsible},</if>
@@ -189,6 +196,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <insert id="batchInsert" parameterType="java.util.List">
         insert into crm_issue (
             anomaly_situation, cause, follow_up_plan, issue_category, follow_responsibility,
+            retain_days, retain_nature,
             issue_status, current_progress, primary_responsible, primary_responsible_user_id,
             issue_no, title, submit_time, description, assigner,
             customer_name, product_solution, contract_name, issue_type,
@@ -199,6 +207,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <foreach collection="list" item="item" separator=",">
             (
                 #{item.anomalySituation}, #{item.cause}, #{item.followUpPlan}, #{item.issueCategory}, #{item.followResponsibility},
+                #{item.retainDays}, #{item.retainNature},
                 #{item.issueStatus}, #{item.currentProgress}, #{item.primaryResponsible}, #{item.primaryResponsibleUserId},
                 #{item.issueNo}, #{item.title}, #{item.submitTime}, #{item.description}, #{item.assigner},
                 #{item.customerName}, #{item.productSolution}, #{item.contractName}, #{item.issueType},
@@ -226,6 +235,26 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             update_time = NOW(),
         </trim>
         where id = #{id}
+    </update>
+
+    <update id="updateImportRetentionById" parameterType="com.ruoyi.system.domain.CrmIssue">
+        update crm_issue
+        set submit_time = #{submitTime}, retain_days = #{retainDays}, retain_nature = #{retainNature}, update_time = NOW()
+        where id = #{id}
+    </update>
+
+    <update id="refreshRetentionFields">
+        update crm_issue
+        set retain_days = case
+                when submit_time is null then null
+                else datediff(date(convert_tz(utc_timestamp(), '+00:00', '+08:00')), date(submit_time))
+            end,
+            retain_nature = case
+                when submit_time is null then null
+                when datediff(date(convert_tz(utc_timestamp(), '+00:00', '+08:00')), date(submit_time)) &gt; 7 then '历史问题'
+                else '新增问题'
+            end,
+            update_time = NOW()
     </update>
 
     <delete id="deleteByIds" parameterType="String">

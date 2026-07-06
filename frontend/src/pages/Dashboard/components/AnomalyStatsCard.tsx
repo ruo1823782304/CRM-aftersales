@@ -7,7 +7,7 @@ import { getAnomalyStats } from '../../../api/dashboard';
 import {
   ANOMALY_ROUTE, ANOMALY_MODULE_LABEL, UNCLASSIFIED,
   CONTRACT_TAXONOMY, INVOICE_TAXONOMY, PAYMENT_TAXONOMY, PATCH_TAXONOMY,
-  ISSUE_SITUATIONS, SERVICE_TYPES, SERVICE_LEVELS, HANDOVER_SITUATIONS,
+  ISSUE_SITUATIONS, SERVICE_TYPES, SERVICE_LEVELS, HANDOVER_SITUATIONS, moveNoProblemLast,
 } from '../anomalyTaxonomy';
 
 type Group = { group: string; subs: string[] };
@@ -128,6 +128,7 @@ const AnomalyStatsCard: React.FC = () => {
       if (!groupOrder.includes(g)) { groupOrder.push(g); subsByGroup[g] = []; }
       if (!subsByGroup[g].includes(s)) subsByGroup[g].push(s);
     });
+    if (activeModule === 'issue') subsByGroup[''] = moveNoProblemLast(subsByGroup[''] || []);
 
     const out: DisplayRow[] = [];
     let totalCount = 0;

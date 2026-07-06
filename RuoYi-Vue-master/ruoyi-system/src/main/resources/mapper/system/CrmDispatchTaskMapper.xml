@@ -20,6 +20,7 @@
         <result property="windowEnd"         column="window_end"/>
         <result property="dueDate"           column="due_date"/>
         <result property="status"            column="status"/>
+        <result property="businessStatus"    column="business_status"/>
         <result property="processTime"       column="process_time"/>
         <result property="processDesc"       column="process_desc"/>
         <result property="submitPath"        column="submit_path"/>
@@ -32,6 +33,16 @@
         id, source, ref_id, ref_key, task_name, node, customer_name, product_mode, responsible,
         responsible_user_id, task_desc, amount_or_freq, dispatch_time, window_start, window_end,
         due_date, status, process_time, process_desc, submit_path, task_year, create_time, update_time
+    </sql>
+
+    <sql id="businessStatusExpr">
+        case
+            when status = '已处理' then '已完成'
+            when status = '待下发' then '未触发'
+            when status = '待处理' and window_end is not null and window_end &lt; curdate() then '已超期'
+            when status = '待处理' and window_end is not null and window_end &lt;= date_add(curdate(), interval 7 day) then '即将到期'
+            else '待处理'
+        end
     </sql>
 
     <sql id="scopeFilter">
@@ -81,22 +92,41 @@
 
     <!-- 统一我的任务/台账：仅新签+客户服务（补丁任务已移至补丁信息模块独立管理，不再在此展示）。 -->
     <select id="selectUnifiedMyTasks" parameterType="com.ruoyi.system.domain.CrmDispatchTask" resultMap="CrmDispatchTaskResult">
-        select <include refid="cols"/>
+        select <include refid="cols"/>, <include refid="businessStatusExpr"/> as business_status
         from crm_dispatch_task
         <where>
-            <!-- 我的任务/台账只展示已下发任务（待处理/已处理），待下发仅在「下发计划」可见 -->
-            status != '待下发'
             <include refid="scopeFilter"/>
             <if test="source != null and source != ''"> and source = #{source}</if>
-            <if test="status != null and status != ''"> and status = #{status}</if>
             <if test="taskYear != null"> and task_year = #{taskYear}</if>
             <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
+            <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="moduleKeyword != null and moduleKeyword != ''">
+                and (product_mode like concat('%', #{moduleKeyword}, '%')
+                     or task_name like concat('%', #{moduleKeyword}, '%')
+                     or node like concat('%', #{moduleKeyword}, '%'))
+            </if>
             <if test="keyword != null and keyword != ''">
                 and (customer_name like concat('%', #{keyword}, '%')
                      or task_name like concat('%', #{keyword}, '%')
                      or product_mode like concat('%', #{keyword}, '%')
                      or responsible like concat('%', #{keyword}, '%'))
             </if>
+            <choose>
+                <when test="businessStatus == 'ACTIVE'"> and status = '待处理'</when>
+                <when test="businessStatus == '已完成'"> and status = '已处理'</when>
+                <when test="businessStatus == '未触发'"> and status = '待下发'</when>
+                <when test="businessStatus == '已超期'">
+                    and status = '待处理' and window_end is not null and window_end &lt; curdate()
+                </when>
+                <when test="businessStatus == '即将到期'">
+                    and status = '待处理' and window_end is not null
+                    and window_end &gt;= curdate() and window_end &lt;= date_add(curdate(), interval 7 day)
+                </when>
+                <when test="businessStatus == '待处理'">
+                    and status = '待处理'
+                    and (window_end is null or window_end &gt; date_add(curdate(), interval 7 day))
+                </when>
+            </choose>
         </where>
         order by window_end, customer_name
     </select>
@@ -105,10 +135,23 @@
         select <include refid="cols"/> from crm_dispatch_task where id = #{id}
     </select>
 
+    <select id="selectByIdForUpdate" resultMap="CrmDispatchTaskResult">
+        select <include refid="cols"/> from crm_dispatch_task where id = #{id} for update
+    </select>
+
     <select id="selectByUk" resultMap="CrmDispatchTaskResult">
         select <include refid="cols"/> from crm_dispatch_task
         where source = #{source} and ref_key = #{refKey} and node = #{node}
         limit 1
+    </select>
+
+    <select id="selectServiceTasksForReconcile" resultMap="CrmDispatchTaskResult">
+        select <include refid="cols"/> from crm_dispatch_task
+        where source = '客户服务'
+          and customer_name = #{customerName}
+          and task_name = #{taskName}
+          and task_year = #{taskYear}
+        order by dispatch_time, id
     </select>
 
     <insert id="insert" parameterType="com.ruoyi.system.domain.CrmDispatchTask" useGeneratedKeys="true" keyProperty="id">

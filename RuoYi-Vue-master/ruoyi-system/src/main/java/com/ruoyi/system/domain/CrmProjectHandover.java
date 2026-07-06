@@ -14,10 +14,10 @@ public class CrmProjectHandover extends BaseEntity
 
     private Long id;
 
-    @Excel(name = "客服经理", sort = 1)
+    @Excel(name = "客户经理", sort = 1)
     private String serviceManager;
 
-    /** 客服经理用户ID */
+    /** 客户经理用户ID */
     private Long responsibleUserId;
 
     @Excel(name = "客户名称", sort = 2)
@@ -49,8 +49,8 @@ public class CrmProjectHandover extends BaseEntity
     @Excel(name = "遗留问题处理方案", sort = 10, width = 40)
     private String legacyIssueSolution;
 
-    /** 调整类型：本周修改/历史完成（新增/导入默认本周修改，每周二0点刷历史完成） */
-    @Excel(name = "调整类型", sort = 11)
+    /** 关注标识：本周新增/历史完成（手工新增默认本周新增，导入原样保存） */
+    @Excel(name = "关注标识", sort = 11)
     private String adjustType;
 
     // ===================== getters / setters =====================

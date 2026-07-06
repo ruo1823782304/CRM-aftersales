@@ -286,10 +286,8 @@ export default function IssueList() {
     });
   };
 
-  const calcRetainDays = (submitTime: string) => {
-    if (!submitTime) return '-';
-    const days = dayjs().diff(dayjs(submitTime), 'day');
-    return `${days}天`;
+  const formatRetainDays = (retainDays: number | null | undefined) => {
+    return retainDays == null ? '-' : `${retainDays}天`;
   };
 
   const col = (key: string, title: string, extra: object = {}) => ({
@@ -307,8 +305,7 @@ export default function IssueList() {
     col('issueCategory', '问题类型'),
     col('followResponsibility', '跟进责任'),
     col('retainDays', '问题留存时间', {
-      dataIndex: 'submitTime',
-      render: (_: any, record: any) => calcRetainDays(record.submitTime),
+      render: (value: number | null) => formatRetainDays(value),
     }),
     col('retainNature', '问题留存性质'),
     col('issueStatus', '问题状态', {
@@ -484,7 +481,7 @@ export default function IssueList() {
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item label="问题留存时间" style={{ marginBottom: 0, width: 320 }}>
-                <Input readOnly value={currentRecord ? calcRetainDays(currentRecord.submitTime) : '-'} />
+                <Input readOnly value={formatRetainDays(currentRecord?.retainDays)} />
               </Form.Item>
               <Form.Item label="问题留存性质" style={{ marginBottom: 0, width: 320 }}>
                 <Input readOnly value={currentRecord?.retainNature || '-'} />

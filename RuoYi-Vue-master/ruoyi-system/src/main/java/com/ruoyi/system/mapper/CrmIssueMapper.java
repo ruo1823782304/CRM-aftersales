@@ -23,6 +23,12 @@ public interface CrmIssueMapper
 
     public int updateIssue(CrmIssue issue);
 
+    /** 导入覆盖时原样保存留存字段及其计算基准“提出时间”（包括空值）。 */
+    public int updateImportRetentionById(CrmIssue issue);
+
+    /** 每周五按当天与提出时间重算全部问题的留存字段。 */
+    public int refreshRetentionFields();
+
     public int deleteByIds(Long[] ids);
 
     /** 按数据权限范围清空全部问题（不区分是否异常，导入刷新用）；

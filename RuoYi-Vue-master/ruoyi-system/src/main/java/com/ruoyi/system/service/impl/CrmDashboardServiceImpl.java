@@ -14,6 +14,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.ruoyi.common.core.domain.model.LoginUser;
+import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.system.domain.CrmCompletedData;
 import com.ruoyi.system.domain.CrmCompletedUpload;
 import com.ruoyi.system.domain.CrmContract;
@@ -24,6 +26,7 @@ import com.ruoyi.system.mapper.CrmCompletedUploadMapper;
 import com.ruoyi.system.mapper.CrmDashboardMapper;
 import com.ruoyi.system.mapper.CrmInvoiceChangeMapper;
 import com.ruoyi.system.mapper.CrmPaymentChangeMapper;
+import com.ruoyi.system.service.ICrmCompletedService;
 import com.ruoyi.system.service.ICrmDashboardService;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
 
@@ -50,6 +53,9 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     @Autowired
     private CrmPaymentChangeMapper paymentChangeMapper;
 
+    @Autowired
+    private ICrmCompletedService completedService;
+
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private static final DateTimeFormatter DF = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final String HISTORY_STATUS_PREFIX = "历史导入-";
@@ -61,24 +67,16 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
     {
         Map<String, Object> result = new LinkedHashMap<>();
 
-        // 1. 获取最新上传记录（全局，不按上传人过滤）
-        CrmCompletedUpload query = new CrmCompletedUpload();
-        List<CrmCompletedUpload> uploads = uploadMapper.selectList(query);
-        CrmCompletedUpload currentUpload = firstCurrentUpload(uploads);
+        // 首页顶部“已完成”三表复用「已完成分析」口径：当前快照、历史快照和历史权限过滤都走 ICrmCompletedService。
+        CrmCompletedUpload currentUpload = currentCompletedUpload();
         if (currentUpload == null)
         {
             result.put("hasData", false);
             return result;
         }
 
-        // 2. 可见人员姓名集合：统一走 CrmDataScopeUtils（基于 responsible_user_id，按当前登录人），
-        //    与 ②③ 及各 SQL 看板块同源；入参 dataScope/nickName/deptId 已不再使用。
-        Set<String> visibleNames = visibleNamesByUserScope();
-
-        // 3. 获取当前数据并按人员归属过滤
         int currentYear = LocalDate.now().getYear();
-        List<CrmCompletedData> allData = filterByVisibleNames(
-            dataMapper.selectByUploadId(currentUpload.getId()), visibleNames);
+        List<CrmCompletedData> allData = completedRows(currentUpload);
 
         result.put("hasData", !allData.isEmpty());
         if (allData.isEmpty())
@@ -86,22 +84,12 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
             return result;
         }
 
-        // 4. 去年同期数据
         List<CrmCompletedData> lastYearData = Collections.emptyList();
-        int lastYear = currentYear - 1;
-        for (CrmCompletedUpload u : uploads)
-        {
-            if (isUploadForYear(u, lastYear))
-            {
-                lastYearData = filterByVisibleNames(
-                    dataMapper.selectByUploadId(u.getId()), visibleNames);
-                break;
-            }
-        }
+        CrmCompletedUpload lastYearUpload = historyUploadForYear(currentYear - 1);
+        if (lastYearUpload != null) lastYearData = completedRows(lastYearUpload);
 
         LocalDate now = LocalDate.now();
 
-        // 已完成新签：统一从快照数据按签署时间计算本周/本月/本年（与开票、回款同口径）
         Map<String, Object> xinqian = buildCompletedSection(allData, lastYearData, now,
             new String[]{"xinqian_standard", "xinqian_work_order", "xinqian_product", "xinqian_commerce"});
         result.put("xinqian", xinqian);
@@ -117,6 +105,34 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         result.put("huikuan", huikuan);
 
         return result;
+    }
+
+    private CrmCompletedUpload currentCompletedUpload()
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        Long userId = loginUser.getUser().isAdmin() ? null : loginUser.getUserId();
+        return completedService.getLatestUpload(userId);
+    }
+
+    private CrmCompletedUpload historyUploadForYear(int year)
+    {
+        String status = HISTORY_STATUS_PREFIX + year;
+        for (CrmCompletedUpload upload : completedService.getUploadList(null, null))
+        {
+            if (status.equals(upload.getStatus())) return upload;
+        }
+        return null;
+    }
+
+    private List<CrmCompletedData> completedRows(CrmCompletedUpload upload)
+    {
+        if (upload == null) return Collections.emptyList();
+        List<CrmCompletedData> rows = new ArrayList<>();
+        for (String sheetType : new String[]{"xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce", "kaipiao", "huikuan"})
+        {
+            rows.addAll(completedService.getSheetData(upload.getId(), sheetType));
+        }
+        return rows;
     }
 
     /**
@@ -195,9 +211,9 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
             groups.computeIfAbsent(category, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
             BigDecimal[] vals = groups.get(category);
 
+            if (isThisWeekByNature(row.getSheetType(), json)) vals[0] = vals[0].add(amount);
             if (date != null)
             {
-                if (isThisWeek(date, now)) vals[0] = vals[0].add(amount);
                 if (isInBiWeek(date, now)) vals[1] = vals[1].add(amount);
                 if (isThisMonth(date, now)) vals[2] = vals[2].add(amount);
                 if (isThisYear(date, now)) vals[3] = vals[3].add(amount);
@@ -227,9 +243,7 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
 
             if (date != null)
             {
-                // 同期口径：去年年初至「去年的上周五同月日」（如今天 2026-06-29(周一) → 2025-01-01 ~ 2025-06-26），
-                // 随当前日期动态推移，明年自动变为上一年同期
-                if (isLastYearSamePeriod(date, now))
+                if (isCompletedAnalysisLastYearSamePeriod(date, now))
                 {
                     vals[4] = vals[4].add(amount);
                 }
@@ -261,6 +275,16 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         section.put("totalLastYear", totals[4]);
 
         return section;
+    }
+
+    private boolean isThisWeekByNature(String sheetType, Map<String, String> json)
+    {
+        String field;
+        if ("kaipiao".equals(sheetType)) field = "开票性质";
+        else if ("huikuan".equals(sheetType)) field = "回款性质";
+        else field = "新签性质";
+        String nature = json.getOrDefault(field, "");
+        return nature.contains("本周") && !nature.contains("非本周");
     }
 
     /**
@@ -789,12 +813,12 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
             && date.get(wf.weekOfYear()) == now.get(wf.weekOfYear());
     }
 
-    /** 双周（最近两周）：本周一向前推一周（上周一）至本周日，自然周口径（周一为周首） */
+    /** 双周：当前周之前两个完整自然周，如 2026-07-06 取 2026-06-22 至 2026-07-05。 */
     private boolean isInBiWeek(LocalDate date, LocalDate now)
     {
         LocalDate monday = now.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        LocalDate start = monday.minusWeeks(1);
-        LocalDate end = monday.plusDays(6);
+        LocalDate start = monday.minusWeeks(2);
+        LocalDate end = monday.minusDays(1);
         return !date.isBefore(start) && !date.isAfter(end);
     }
 
@@ -808,16 +832,14 @@ public class CrmDashboardServiceImpl implements ICrmDashboardService
         return date.getYear() == now.getYear();
     }
 
-    /**
-     * 去年同期：date 落在去年年初 ~ 去年的「上周五同月日」之间（含当天）。
-     * 上周五 = 本周一往前推 3 天（相对今天 now）；如今天 2026-06-29(周一) → 截止 2025-06-26。
-     */
-    private boolean isLastYearSamePeriod(LocalDate date, LocalDate now)
+    /** 已完成分析同期：去年年初至去年“上周五同月日”。 */
+    private boolean isCompletedAnalysisLastYearSamePeriod(LocalDate date, LocalDate now)
     {
         LocalDate monday = now.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         LocalDate lastFriday = monday.minusDays(3);
         int y = now.getYear() - 1;
-        LocalDate end = LocalDate.of(y, lastFriday.getMonthValue(), lastFriday.getDayOfMonth());
+        int day = Math.min(lastFriday.getDayOfMonth(), YearMonth.of(y, lastFriday.getMonth()).lengthOfMonth());
+        LocalDate end = LocalDate.of(y, lastFriday.getMonth(), day);
         return date.getYear() == y && !date.isAfter(end);
     }
 

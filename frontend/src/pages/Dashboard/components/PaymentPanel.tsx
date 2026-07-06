@@ -55,6 +55,7 @@ const PaymentPanel: React.FC = () => {
         section={completed?.huikuan}
         title="已完成回款"
         order={['标准维护', '制度升级', '非专职商务', '项目尾款']}
+        thisWeekLabel="本周回款"
       />
 
       {/* ② 预测回款 */}

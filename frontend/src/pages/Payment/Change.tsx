@@ -276,7 +276,7 @@ export default function PaymentChange() {
   };
 
   const baseCols: ColumnsType<any> = [
-    { title: '责任人', dataIndex: 'responsible', width: colWidths.responsible, fixed: 'left' },
+    { title: '客户经理', dataIndex: 'responsible', width: colWidths.responsible, fixed: 'left' },
     { title: '客户名称', dataIndex: 'customerName', width: colWidths.customerName, ellipsis: true },
     { title: '合同名称', dataIndex: 'contractName', width: colWidths.contractName, ellipsis: true },
     { title: '变更笔次', dataIndex: 'changeRound', width: colWidths.changeRound },
@@ -376,9 +376,9 @@ export default function PaymentChange() {
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="责任人">
+          <SemiFilterItem label="客户经理">
             <Input
-              placeholder="请输入责任人"
+              placeholder="请输入客户经理"
               showClear
               value={filters.responsible}
               onChange={(value) => setFilters((prev) => ({ ...prev, responsible: value }))}

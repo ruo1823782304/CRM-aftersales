@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import com.ruoyi.system.mapper.CrmInvoiceMapper;
+import com.ruoyi.system.mapper.CrmInvoiceChangeMapper;
 import com.ruoyi.system.domain.CrmInvoice;
 import com.ruoyi.system.service.ICrmInvoiceService;
 import com.ruoyi.system.service.ICrmInvoiceChangeService;
@@ -20,6 +21,7 @@ import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
+import com.ruoyi.system.utils.CrmChangeCountValidator;
 
 /**
  * 发票管理Service业务层处理
@@ -31,6 +33,9 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
 
     @Autowired
     private CrmInvoiceMapper crmInvoiceMapper;
+
+    @Autowired
+    private CrmInvoiceChangeMapper invoiceChangeMapper;
 
     @Autowired
     private ICrmWeeklyReportService weeklyReportService;
@@ -95,6 +100,7 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     public int insertCrmInvoice(CrmInvoice crmInvoice)
     {
         fillResponsibleUserId(crmInvoice);
+        validateChangeCount(crmInvoice);
         // 写入时原样保留来源 focus（导入/新增），不在此刻计算；由每周五定时任务统一修正
         crmInvoice.setCreateTime(DateUtils.getNowDate());
         int rows = crmInvoiceMapper.insertCrmInvoice(crmInvoice);
@@ -107,6 +113,7 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     public int updateCrmInvoice(CrmInvoice crmInvoice)
     {
         fillResponsibleUserId(crmInvoice);
+        validateChangeCount(crmInvoice);
         // 写入时原样保留 focus（关注标识仅 admin 可改，校验在 Controller.edit）；由每周五定时任务统一修正
         crmInvoice.setUpdateTime(DateUtils.getNowDate());
         int rows = crmInvoiceMapper.updateCrmInvoice(crmInvoice);
@@ -191,5 +198,15 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
         {
             crmInvoice.setResponsibleUserId(userId);
         }
+    }
+
+    private void validateChangeCount(CrmInvoice crmInvoice)
+    {
+        if (crmInvoice == null || crmInvoice.getChangeCount() == null)
+        {
+            return;
+        }
+        Integer maxCompleted = invoiceChangeMapper.selectMaxCompletedChangeCountByRound(crmInvoice.getPaymentRound());
+        CrmChangeCountValidator.validate(crmInvoice.getChangeCount(), maxCompleted);
     }
 }

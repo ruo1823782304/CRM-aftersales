@@ -51,7 +51,7 @@ public class CrmCompletedAnalysisController extends BaseController
     private static final TypeReference<Map<String, Object>> ROW_TYPE =
         new TypeReference<Map<String, Object>>() {};
 
-    /** 老板视图：结构对齐周报分析，已完成金额来自已完成快照 */
+    /** 已完成数据视图：结构对齐周报分析，已完成金额来自已完成快照 */
     @PreAuthorize("@ss.hasPermi('system:completed:list')")
     @GetMapping("/overview")
     public AjaxResult overview(@RequestParam(defaultValue = "contract") String moduleType,
@@ -262,9 +262,7 @@ public class CrmCompletedAnalysisController extends BaseController
 
     private CrmCompletedUpload historyUploadForYear(int year)
     {
-        LoginUser loginUser = SecurityUtils.getLoginUser();
-        Long userId = loginUser.getUser().isAdmin() ? null : loginUser.getUserId();
-        List<CrmCompletedUpload> uploads = completedService.getUploadList(userId, null);
+        List<CrmCompletedUpload> uploads = completedService.getUploadList(null, null);
         String status = "历史导入-" + year;
         for (CrmCompletedUpload upload : uploads)
         {
@@ -502,8 +500,8 @@ public class CrmCompletedAnalysisController extends BaseController
 
     private String personOf(String sheetType, Map<String, Object> row)
     {
-        if ("kaipiao".equals(sheetType)) return first(row, "开票责任人", "客户经理", "售前经理");
-        if ("huikuan".equals(sheetType)) return first(row, "回款责任人", "客户经理", "售前经理");
+        if ("kaipiao".equals(sheetType)) return first(row, "客户经理", "开票责任人", "售前经理");
+        if ("huikuan".equals(sheetType)) return first(row, "客户经理", "回款责任人", "售前经理");
         return first(row, "客服专员");
     }
 

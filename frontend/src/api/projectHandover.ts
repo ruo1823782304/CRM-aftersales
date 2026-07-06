@@ -24,6 +24,9 @@ export const addProjectHandover = (data: any) =>
 export const updateProjectHandover = (data: any) =>
   request.put('/crm/projectHandover', data);
 
+export const updateProjectHandoverFocus = (id: number, adjustType: string) =>
+  request.put('/crm/projectHandover/focus', { id, adjustType });
+
 export const deleteProjectHandovers = (ids: number[]) =>
   request.delete(`/crm/projectHandover/${ids.join(',')}`);
 

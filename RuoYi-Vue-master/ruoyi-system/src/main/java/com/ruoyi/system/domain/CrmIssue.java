@@ -2,7 +2,6 @@ package com.ruoyi.system.domain;
 
 import java.math.BigDecimal;
 import java.util.Date;
-import java.util.concurrent.TimeUnit;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.ruoyi.common.annotation.Excel;
 import com.ruoyi.common.core.domain.BaseEntity;
@@ -141,16 +140,6 @@ public class CrmIssue extends BaseEntity
     /** 提交状态 */
     private String submitStatus;
 
-    // ========== 计算字段（不持久化） ==========
-
-    /** 问题留存时间（天），= 当天 - 提出时间 */
-    public Long getRetainDays() {
-        if (retainDays != null) return retainDays;
-        if (submitTime == null) return null;
-        long diff = System.currentTimeMillis() - submitTime.getTime();
-        return TimeUnit.MILLISECONDS.toDays(diff);
-    }
-
     // ===================== getters / setters =====================
 
     public Long getId() { return id; }
@@ -171,6 +160,7 @@ public class CrmIssue extends BaseEntity
     public String getFollowResponsibility() { return followResponsibility; }
     public void setFollowResponsibility(String followResponsibility) { this.followResponsibility = followResponsibility; }
 
+    public Long getRetainDays() { return retainDays; }
     public void setRetainDays(Long retainDays) { this.retainDays = retainDays; }
     public String getRetainNature() { return retainNature; }
     public void setRetainNature(String retainNature) { this.retainNature = retainNature; }

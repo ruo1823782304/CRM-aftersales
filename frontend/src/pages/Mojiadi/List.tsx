@@ -6,7 +6,7 @@ import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import {
   listMojiadis, updateMojiadi, addMojiadi,
-  exportMojiadis, downloadMojiadiTemplate, importMojiadis, deleteMojiadis,
+  updateMojiadiFocus, exportMojiadis, downloadMojiadiTemplate, importMojiadis, deleteMojiadis,
 } from '../../api/mojiadi';
 import { submitWeek } from '../../api/weeklyReport';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
@@ -26,7 +26,7 @@ import {
 
 type MojiadiRecord = any;
 
-export const FOCUS_OPTIONS = ['本周调整', '历史调整'];
+export const FOCUS_OPTIONS = ['本周新增', '历史完成'];
 export const MAINTAIN_TYPE_OPTIONS = ['新增数据', '历史数据修正', '删除数据'];
 export const ADJUST_CONTENT_OPTIONS = ['整条删除', '客户名称调整', '产品名称调整', '在用状态调整', '客户方确认人调整', '备注说明调整', '版本调整', '维护期调整'];
 export const MAJOR_VERSION_OPTIONS = ['UPRR', 'UPS', 'NUPS', 'OA', '其他'];
@@ -37,7 +37,7 @@ export const REMARK_OPTIONS = [
   '在用-既无在建项目也无维保，与用户确认产品在用',
 ];
 
-const focusColor: Record<string, string> = { '本周调整': 'orange', '历史调整': 'default' };
+const focusColor: Record<string, string> = { '本周新增': 'orange', '历史完成': 'default' };
 
 const DATE_KEYS = ['beforeConfirmDate', 'afterConfirmDate', 'maintainStartTime', 'maintainEndTime'];
 
@@ -63,7 +63,7 @@ type MojiadiFilterState = {
 };
 
 const initialFilters: MojiadiFilterState = {
-  focusType: '本周调整',
+  focusType: '本周新增',
   maintainType: undefined,
   serviceManager: '',
   customerName: '',
@@ -83,7 +83,9 @@ export default function MojiadiList() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('edit');
   const [currentRecord, setCurrentRecord] = useState<MojiadiRecord | null>(null);
-  const [searchParams, setSearchParams] = useState<Record<string, any>>({ focusType: '本周调整' });
+  const [focusEditRecord, setFocusEditRecord] = useState<MojiadiRecord | null>(null);
+  const [focusEditValue, setFocusEditValue] = useState<string>();
+  const [searchParams, setSearchParams] = useState<Record<string, any>>({ focusType: '本周新增' });
   const [filters, setFilters] = useState<MojiadiFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [downloading, setDownloading] = useState<'export' | 'template' | null>(null);
@@ -204,7 +206,7 @@ export default function MojiadiList() {
     setModalMode('add');
     setCurrentRecord(null);
     modalForm.resetFields();
-    modalForm.setFieldValue('focusType', '本周调整');
+    modalForm.setFieldValue('focusType', '本周新增');
     setModalOpen(true);
   };
 
@@ -218,6 +220,15 @@ export default function MojiadiList() {
   };
 
   const closeModal = () => { setModalOpen(false); setCurrentRecord(null); modalForm.resetFields(); };
+
+  const handleFocusSave = async () => {
+    if (!focusEditRecord || !focusEditValue) { message.warning('请选择关注标识'); return; }
+    await updateMojiadiFocus(focusEditRecord.id, focusEditValue);
+    message.success('关注标识修改成功');
+    setFocusEditRecord(null);
+    setFocusEditValue(undefined);
+    fetchData();
+  };
 
   const handleSave = async () => {
     const values = modalForm.getFieldsValue();
@@ -274,12 +285,12 @@ export default function MojiadiList() {
   const dateCol = (key: string, title: string) => col(key, title, { render: showDate });
 
   const columns: ColumnsType<MojiadiRecord> = [
-    col('focusType', '关注类型', {
+    col('focusType', '关注标识', {
       render: (v: string) => (v ? <Tag color={focusColor[v] || 'default'}>{v}</Tag> : '-'),
     }),
     textCol('maintainType', '摸家底维护类型'),
     textCol('adjustContent', '调整内容'),
-    textCol('serviceManager', '客服经理'),
+    textCol('serviceManager', '客户经理'),
     {
       title: '调整前',
       children: [
@@ -313,13 +324,15 @@ export default function MojiadiList() {
     {
       title: '操作', width: 80, fixed: 'right',
       render: (_: any, record: MojiadiRecord) => {
-        // 历史调整数据除 admin 外不可修改
-        const locked = record.focusType === '历史调整' && roleLevel !== 'admin' && roleLevel !== 'sysadmin';
+        // 历史完成数据仅开放关注标识，其他字段仍保持原权限
+        const locked = record.focusType === '历史完成' && roleLevel !== 'admin' && roleLevel !== 'sysadmin';
         return (
           <div className="semi-contract-row-actions">
-            {canWriteRow((record as any).responsibleUserId) && (
-              <SemiButton theme="borderless" size="small" type="primary" disabled={locked} onClick={() => openEditModal(record)}>修改</SemiButton>
-            )}
+            {canWriteRow((record as any).responsibleUserId) && (locked ? (
+              <SemiButton theme="borderless" size="small" type="primary" onClick={() => { setFocusEditRecord(record); setFocusEditValue(record.focusType); }}>修改标识</SemiButton>
+            ) : (
+              <SemiButton theme="borderless" size="small" type="primary" onClick={() => openEditModal(record)}>修改</SemiButton>
+            ))}
           </div>
         );
       },
@@ -362,7 +375,7 @@ export default function MojiadiList() {
 
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="关注类型">
+          <SemiFilterItem label="关注标识">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -380,9 +393,9 @@ export default function MojiadiList() {
               optionList={MAINTAIN_TYPE_OPTIONS.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客服经理">
+          <SemiFilterItem label="客户经理">
             <SemiInput
-              placeholder="请输入客服经理"
+              placeholder="请输入客户经理"
               showClear
               value={filters.serviceManager}
               onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))}
@@ -480,10 +493,10 @@ export default function MojiadiList() {
         <Form form={modalForm} layout="vertical" style={{ marginTop: 8 }}>
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              {renderSelectItem('focusType', '关注类型', FOCUS_OPTIONS, 160)}
+              {renderSelectItem('focusType', '关注标识', FOCUS_OPTIONS, 160)}
               {renderSelectItem('maintainType', '摸家底维护类型', MAINTAIN_TYPE_OPTIONS, 200)}
               {renderSelectItem('adjustContent', '调整内容', ADJUST_CONTENT_OPTIONS, 200)}
-              {renderTextItem('serviceManager', '客服经理', 160)}
+              {renderTextItem('serviceManager', '客户经理', 160)}
             </Space>
 
             {sectionLabel('调整前')}
@@ -515,6 +528,17 @@ export default function MojiadiList() {
             </Space>
           </Space>
         </Form>
+      </Modal>
+      <Modal
+        title="修改关注标识"
+        open={!!focusEditRecord}
+        onCancel={() => { setFocusEditRecord(null); setFocusEditValue(undefined); }}
+        destroyOnHidden
+        footer={<Space><Button type="primary" onClick={handleFocusSave}>保存</Button><Button onClick={() => { setFocusEditRecord(null); setFocusEditValue(undefined); }}>取消</Button></Space>}
+      >
+        <Select style={{ width: '100%', marginTop: 12 }} value={focusEditValue} onChange={setFocusEditValue} placeholder="请选择关注标识">
+          {FOCUS_OPTIONS.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
+        </Select>
       </Modal>
       <ImportResultModal open={!!importResult} result={importResult} onClose={() => setImportResult(null)} />
     </SemiDataPage>

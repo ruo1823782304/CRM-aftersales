@@ -46,7 +46,7 @@ public class CrmMojiadiController extends BaseController
     };
 
     /** 第一行：列 0-3 独立字段标题（其余列由分组合并覆盖） */
-    private static final String[] TOP_STANDALONE = { "关注类型", "摸家底维护类型", "调整内容", "客服经理" };
+    private static final String[] TOP_STANDALONE = { "关注标识", "摸家底维护类型", "调整内容", "客户经理" };
 
     private static final int BEFORE_START = 4;   // 调整前 起始列
     private static final int BEFORE_END   = 12;  // 调整前 结束列
@@ -76,6 +76,8 @@ public class CrmMojiadiController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmMojiadi mojiadi)
     {
+        String focusError = validateFocus(mojiadi.getFocusType());
+        if (focusError != null) { return AjaxResult.error(focusError); }
         // 写入范围校验：员工仅本人，管理层同部互写、不含员工
         Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         if (writableUserIds != null) {
@@ -93,11 +95,13 @@ public class CrmMojiadiController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmMojiadi mojiadi)
     {
-        // 历史调整数据除 admin 外不可修改 + 写入范围校验（员工仅本人，管理层互相可写、不含员工）
+        String focusError = validateFocus(mojiadi.getFocusType());
+        if (focusError != null) { return AjaxResult.error(focusError); }
+        // 历史完成数据除 admin 外不可修改 + 写入范围校验（员工仅本人，管理层互相可写、不含员工）
         if (mojiadi.getId() != null && !isAdmin()) {
             CrmMojiadi old = mojiadiService.selectById(mojiadi.getId());
-            if (old != null && "历史调整".equals(old.getFocusType())) {
-                return AjaxResult.error("历史调整数据不可修改");
+            if (old != null && "历史完成".equals(old.getFocusType())) {
+                return AjaxResult.error("历史完成数据不可修改");
             }
             java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
             if (writableUserIds != null && old != null
@@ -106,6 +110,27 @@ public class CrmMojiadiController extends BaseController
             }
         }
         return toAjax(mojiadiService.update(mojiadi));
+    }
+
+    /** 仅修改关注标识；历史完成记录也允许有写权限的用户操作。 */
+    @PreAuthorize("@ss.hasPermi('system:mojiadi:edit')")
+    @Log(title = "摸家底关注标识", businessType = BusinessType.UPDATE)
+    @PutMapping("/focus")
+    public AjaxResult editFocus(@RequestBody CrmMojiadi mojiadi)
+    {
+        if (mojiadi.getId() == null) { return AjaxResult.error("数据不存在"); }
+        String focusError = validateFocus(mojiadi.getFocusType());
+        if (focusError != null) { return AjaxResult.error(focusError); }
+        CrmMojiadi old = mojiadiService.selectById(mojiadi.getId());
+        if (old == null) { return AjaxResult.error("数据不存在"); }
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null && !CrmDataScopeUtils.isOperable(writableUserIds, old.getResponsibleUserId())) {
+            return AjaxResult.error("无权修改该数据");
+        }
+        CrmMojiadi update = new CrmMojiadi();
+        update.setId(mojiadi.getId());
+        update.setFocusType(mojiadi.getFocusType() == null ? "" : mojiadi.getFocusType().trim());
+        return toAjax(mojiadiService.update(update));
     }
 
     /** 当前登录用户是否为管理员（admin/sysadmin） */
@@ -127,9 +152,9 @@ public class CrmMojiadiController extends BaseController
             if (operableUserIds != null && !CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) {
                 return AjaxResult.error("无权删除他人数据");
             }
-            // 历史调整数据除 admin 外不可删除
-            if (!admin && "历史调整".equals(t.getFocusType())) {
-                return AjaxResult.error("历史调整数据不可删除");
+            // 历史完成数据除 admin 外不可删除
+            if (!admin && "历史完成".equals(t.getFocusType())) {
+                return AjaxResult.error("历史完成数据不可删除");
             }
         }
         return toAjax(mojiadiService.deleteByIds(ids));
@@ -193,7 +218,7 @@ public class CrmMojiadiController extends BaseController
 
         XSSFDataValidationHelper dvHelper = new XSSFDataValidationHelper(sheet);
         // 下拉校验（数据行 2..1000）
-        addDropdown(sheet, dvHelper, new String[]{"本周调整", "历史调整"}, 2, 1000, 0, 0);
+        addDropdown(sheet, dvHelper, new String[]{"本周新增", "历史完成"}, 2, 1000, 0, 0);
         addDropdown(sheet, dvHelper, new String[]{"新增数据", "历史数据修正", "删除数据"}, 2, 1000, 1, 1);
         addDropdown(sheet, dvHelper, new String[]{"整条删除", "客户名称调整", "产品名称调整", "在用状态调整", "客户方确认人调整", "备注说明调整", "版本调整", "维护期调整"}, 2, 1000, 2, 2);
         String[] majorVer = {"UPRR", "UPS", "NUPS", "OA", "其他"};
@@ -237,7 +262,7 @@ public class CrmMojiadiController extends BaseController
             return AjaxResult.error("模板有误，请重新下载导入模板后重试");
         }
 
-        // 数据权限门禁：仅允许导入客服经理在当前用户可写范围内的行
+        // 数据权限门禁：仅允许导入客户经理在当前用户可写范围内的行
         // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限）
         Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         int skipNoPermission = 0;
@@ -264,6 +289,8 @@ public class CrmMojiadiController extends BaseController
 
                 CrmMojiadi m = new CrmMojiadi();
                 m.setFocusType(getCellStr(row, 0));
+                String importFocusError = validateFocus(m.getFocusType());
+                if (importFocusError != null) { throw new IllegalArgumentException(importFocusError); }
                 m.setMaintainType(getCellStr(row, 1));
                 m.setAdjustContent(getCellStr(row, 2));
                 m.setServiceManager(serviceManager);
@@ -305,7 +332,7 @@ public class CrmMojiadiController extends BaseController
         resultData.put("failDetails", failDetails);
         resultData.put("skipCount", skipNoPermission);
         if (skipNoPermission > 0) {
-            resultData.put("skipSummary", "客服经理非本人/超出可写范围 " + skipNoPermission + " 条");
+            resultData.put("skipSummary", "客户经理非本人/超出可写范围 " + skipNoPermission + " 条");
         }
         return AjaxResult.success("导入完成", resultData);
     }
@@ -376,7 +403,10 @@ public class CrmMojiadiController extends BaseController
     {
         // 独立字段（第0行 列0-3）
         for (int c = 0; c < TOP_STANDALONE.length; c++) {
-            if (!TOP_STANDALONE[c].equals(getCellStr(top, c))) return false;
+            String actual = getCellStr(top, c);
+            if (c == 0 && "关注类型".equals(actual)) continue;
+            if (c == 3 && "客服经理".equals(actual)) continue;
+            if (!TOP_STANDALONE[c].equals(actual)) return false;
         }
         // 分组（第0行）
         if (!"调整前".equals(getCellStr(top, BEFORE_START))) return false;
@@ -386,6 +416,13 @@ public class CrmMojiadiController extends BaseController
             if (!SUB_HEADERS[c].equals(getCellStr(sub, c))) return false;
         }
         return true;
+    }
+
+    private String validateFocus(String focus)
+    {
+        String value = focus == null ? "" : focus.trim();
+        if (value.isEmpty() || "本周新增".equals(value) || "历史完成".equals(value)) return null;
+        return "「关注标识」只能填写“本周新增”或“历史完成”";
     }
 
     private void addDropdown(XSSFSheet sheet, XSSFDataValidationHelper dvHelper,

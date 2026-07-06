@@ -3,6 +3,7 @@ package com.ruoyi.system.mapper;
 import java.util.List;
 import java.util.Map;
 import com.ruoyi.system.domain.CrmInvoiceChange;
+import org.apache.ibatis.annotations.Param;
 
 public interface CrmInvoiceChangeMapper
 {
@@ -14,6 +15,9 @@ public interface CrmInvoiceChangeMapper
 
     /** 该笔开票已有变更记录的最大 change_count；无则 null。生成新变更时 +1。 */
     public Integer selectMaxChangeCount(Long invoiceId);
+
+    /** 同一回款笔次已完结变更记录的最大次数；源开票信息填写次数时校验使用。 */
+    public Integer selectMaxCompletedChangeCountByRound(@Param("changeRound") String changeRound);
 
     /** 该笔开票最近一条变更（change_count desc, id desc）；用于继承上一次变更原因。 */
     public CrmInvoiceChange selectLatestByInvoiceId(Long invoiceId);

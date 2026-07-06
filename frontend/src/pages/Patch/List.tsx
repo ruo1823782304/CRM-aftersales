@@ -284,8 +284,8 @@ export default function PatchList() {
     const data = {
       ...currentRecord,
       ...values,
-      patchNotifyTime: values.patchNotifyTime ? dayjs(values.patchNotifyTime).format('YYYY-MM-DD HH:mm:ss') : null,
-      patchPushTime: values.patchPushTime ? dayjs(values.patchPushTime).format('YYYY-MM-DD HH:mm:ss') : null,
+      patchNotifyTime: values.patchNotifyTime ? dayjs(values.patchNotifyTime).format('YYYY-MM-DD') : null,
+      patchPushTime: values.patchPushTime ? dayjs(values.patchPushTime).format('YYYY-MM-DD') : null,
       suggestUpdateTime: values.suggestUpdateTime ? dayjs(values.suggestUpdateTime).format('YYYY-MM-DD') : null,
       customerUpdateTime: values.customerUpdateTime ? dayjs(values.customerUpdateTime).format('YYYY-MM-DD') : null,
     };
@@ -298,12 +298,6 @@ export default function PatchList() {
     const d = dayjs(v);
     return `${d.year()}年${d.month() + 1}月${d.date()}日`;
   };
-  const fmtDateTime = (v: string) => {
-    if (!v) return '-';
-    const d = dayjs(v);
-    return `${d.year()}年${d.month() + 1}月${d.date()}日 ${d.format('HH:mm')}`;
-  };
-
   const columns: ColumnsType<PatchRecord> = [
     { title: '客服经理', dataIndex: 'serviceManager', width: 100 },
     { title: '客户名称', dataIndex: 'customerName', width: 130, ellipsis: true },
@@ -311,8 +305,8 @@ export default function PatchList() {
     { title: '版本', dataIndex: 'version', width: 90 },
     { title: '补丁版本编号', dataIndex: 'patchVersion', width: 130 },
     { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 140 },
-    { title: '补丁通知时间', dataIndex: 'patchNotifyTime', width: 170, render: (v: string) => fmtDateTime(v) },
-    { title: '补丁推送时间', dataIndex: 'patchPushTime', width: 170, render: (v: string) => fmtDateTime(v) },
+    { title: '补丁通知时间', dataIndex: 'patchNotifyTime', width: 170, render: (v: string) => fmtDate(v) },
+    { title: '补丁推送时间', dataIndex: 'patchPushTime', width: 170, render: (v: string) => fmtDate(v) },
     { title: '接收人', dataIndex: 'receiver', width: 80 },
     {
       title: '接收人是否确认', dataIndex: 'receiverConfirmed', width: 130,
@@ -501,10 +495,10 @@ export default function PatchList() {
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="patchNotifyTime" label="补丁通知时间" style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker showTime disabled style={{ width: '100%' }} />
+                <DatePicker disabled style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="patchPushTime" label="补丁推送时间" style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker showTime style={{ width: '100%' }} />
+                <DatePicker style={{ width: '100%' }} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>

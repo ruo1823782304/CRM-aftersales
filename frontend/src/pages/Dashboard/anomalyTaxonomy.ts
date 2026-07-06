@@ -1,4 +1,4 @@
-import { ISSUE_ANOMALY_OPTIONS_WITH_NONE } from '../Issue/anomalyOptions';
+import { ISSUE_ANOMALY_OPTIONS } from '../Issue/anomalyOptions';
 
 /** 异常统计卡片各模块路由（跳转目标异常页） */
 export const ANOMALY_ROUTE: Record<string, string> = {
@@ -49,7 +49,12 @@ export const PATCH_TAXONOMY: LevelGroup[] = [
 ];
 
 /** 售后问题：仅按 具体分类(异常情况) 分组，无等级 */
-export const ISSUE_SITUATIONS: string[] = [...ISSUE_ANOMALY_OPTIONS_WITH_NONE];
+export const ISSUE_SITUATIONS: string[] = [...ISSUE_ANOMALY_OPTIONS, '无问题'];
+
+/** 动态补充未知分类后，仍保证“无问题”位于分类末尾、汇总之前。 */
+export function moveNoProblemLast(values: string[]): string[] {
+  return [...values.filter((value) => value !== '无问题'), ...values.filter((value) => value === '无问题')];
+}
 
 /** 客户服务：服务类型 × 等级（生成时自动分类为 一级/二级） */
 export const SERVICE_TYPES = ['回访', '巡检', '问题追踪记录表', '服务报告'];

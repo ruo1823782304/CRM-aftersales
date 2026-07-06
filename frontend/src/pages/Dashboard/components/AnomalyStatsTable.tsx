@@ -16,6 +16,7 @@ import {
   SERVICE_LEVELS,
   SERVICE_TYPES,
   UNCLASSIFIED,
+  moveNoProblemLast,
 } from '../anomalyTaxonomy';
 
 type Group = { group: string; subs: string[] };
@@ -173,6 +174,7 @@ const AnomalyStatsTable: React.FC<AnomalyStatsTableProps> = ({ module }) => {
       }
       if (!subsByGroup[group].includes(sub)) subsByGroup[group].push(sub);
     });
+    if (module === 'issue') subsByGroup[''] = moveNoProblemLast(subsByGroup[''] || []);
 
     const out: DisplayRow[] = [];
     let totalCount = 0;

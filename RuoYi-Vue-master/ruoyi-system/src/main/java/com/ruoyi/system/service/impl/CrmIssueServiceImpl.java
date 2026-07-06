@@ -1,6 +1,10 @@
 package com.ruoyi.system.service.impl;
 
 import java.text.SimpleDateFormat;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -9,6 +13,7 @@ import java.util.Map;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.system.domain.CrmIssue;
@@ -24,6 +29,8 @@ import com.ruoyi.common.core.domain.entity.SysUser;
 @Service
 public class CrmIssueServiceImpl implements ICrmIssueService
 {
+    private static final ZoneId CRM_ZONE = ZoneId.of("Asia/Shanghai");
+
     @Autowired
     private CrmIssueMapper issueMapper;
 
@@ -33,25 +40,19 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     @Override
     public CrmIssue selectIssueById(Long id)
     {
-        CrmIssue issue = issueMapper.selectIssueById(id);
-        fillRetainNature(issue);
-        return issue;
+        return issueMapper.selectIssueById(id);
     }
 
     @Override
     public List<CrmIssue> selectIssueList(CrmIssue query)
     {
-        List<CrmIssue> list = issueMapper.selectIssueList(query);
-        if (list != null) { for (CrmIssue i : list) fillRetainNature(i); }
-        return list;
+        return issueMapper.selectIssueList(query);
     }
 
     @Override
     public List<CrmIssue> selectIssueByIds(Long[] ids)
     {
-        List<CrmIssue> list = issueMapper.selectIssueByIds(ids);
-        if (list != null) { for (CrmIssue i : list) fillRetainNature(i); }
-        return list;
+        return issueMapper.selectIssueByIds(ids);
     }
 
     @Override
@@ -88,6 +89,12 @@ public class CrmIssueServiceImpl implements ICrmIssueService
         boolean admin = currentUser != null && currentUser.isAdmin();
         int processed = 0;
 
+        LocalDate today = LocalDate.now(CRM_ZONE);
+        if (today.getDayOfWeek() == DayOfWeek.FRIDAY && list != null)
+        {
+            for (CrmIssue issue : list) refreshRetention(issue, today);
+        }
+
         if (admin)
         {
             // admin：不设范围，清空全部问题后批量插入
@@ -121,6 +128,7 @@ public class CrmIssueServiceImpl implements ICrmIssueService
                     issue.setId(existing.getId());
                     issue.setUpdateTime(DateUtils.getNowDate());
                     issueMapper.updateIssue(issue);
+                    issueMapper.updateImportRetentionById(issue);
                 }
                 else
                 {
@@ -151,18 +159,29 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     @Override
     public List<CrmIssue> selectAnomalyList(CrmIssue query)
     {
-        List<CrmIssue> list = issueMapper.selectAnomalyList(query);
-        if (list != null) { for (CrmIssue i : list) fillRetainNature(i); }
-        return list;
+        return issueMapper.selectAnomalyList(query);
     }
 
-    /** 根据留存时间自动计算问题留存性质：>7天=历史问题，<=7天=新增问题 */
-    private void fillRetainNature(CrmIssue issue)
+    /** 每周五 01:30（上海时区）刷新库内全部问题留存字段。 */
+    @Scheduled(cron = "0 30 1 * * FRI", zone = "Asia/Shanghai")
+    public void refreshRetentionWeekly()
+    {
+        issueMapper.refreshRetentionFields();
+    }
+
+    /** 周五导入行使用与定时任务相同口径；其他日期不会调用，Excel 值原样保留。 */
+    private void refreshRetention(CrmIssue issue, LocalDate today)
     {
         if (issue == null) return;
-        Long days = issue.getRetainDays();
+        if (issue.getSubmitTime() == null)
+        {
+            issue.setRetainDays(null);
+            issue.setRetainNature(null);
+            return;
+        }
+        LocalDate submitDate = issue.getSubmitTime().toInstant().atZone(CRM_ZONE).toLocalDate();
+        long days = ChronoUnit.DAYS.between(submitDate, today);
         issue.setRetainDays(days);
-        if (days == null) { issue.setRetainNature(null); return; }
         issue.setRetainNature(days > 7 ? "历史问题" : "新增问题");
     }
 

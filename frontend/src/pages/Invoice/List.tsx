@@ -260,6 +260,7 @@ export default function InvoiceList() {
       expectedChangeTime: record.expectedChangeTime ? dayjs(record.expectedChangeTime) : null,
       invoiceDueDate: record.invoiceDueDate ? dayjs(record.invoiceDueDate) : null,
       firstInvoiceTime: record.firstInvoiceTime ? dayjs(record.firstInvoiceTime) : null,
+      changeCount: record.changeCount == null || Number(record.changeCount) === 0 ? null : record.changeCount,
     });
     setModalOpen(true);
   };
@@ -278,6 +279,7 @@ export default function InvoiceList() {
       expectedChangeTime: values.expectedChangeTime ? dayjs(values.expectedChangeTime).format('YYYY-MM-DD') : null,
       invoiceDueDate: values.invoiceDueDate ? dayjs(values.invoiceDueDate).format('YYYY-MM-DD') : null,
       firstInvoiceTime: values.firstInvoiceTime ? dayjs(values.firstInvoiceTime).format('YYYY-MM-DD') : null,
+      changeCount: values.changeCount === '' || values.changeCount == null ? null : Number(values.changeCount),
     };
     updateInvoice(data).then(() => { message.success('保存成功'); closeModal(); fetchData(); });
   };
@@ -293,7 +295,7 @@ export default function InvoiceList() {
       title: '变更原因', dataIndex: 'changeReason', width: colWidths.changeReason, ellipsis: true,
       render: (v: string) => <Tooltip title={v}><span>{v || '-'}</span></Tooltip>,
     },
-    { title: '本次变更次数', dataIndex: 'changeCount', width: colWidths.changeCount, align: 'center' },
+    { title: '本次变更次数', dataIndex: 'changeCount', width: colWidths.changeCount, align: 'center', render: (v: number | null) => v == null || Number(v) === 0 ? '' : v },
     { title: '累积变更时间', dataIndex: 'cumulativeChangeTime', width: colWidths.cumulativeChangeTime },
     {
       title: '关注标识', dataIndex: 'focus', width: colWidths.focus,
@@ -318,7 +320,7 @@ export default function InvoiceList() {
       title: '应付金额', dataIndex: 'amount', width: colWidths.amount, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
     },
-    { title: '开票责任人', dataIndex: 'responsible', width: colWidths.responsible },
+    { title: '客户经理', dataIndex: 'responsible', width: colWidths.responsible },
     {
       title: '操作', width: 80, fixed: 'right',
       render: (_: any, record: InvoiceRecord) => (
@@ -520,7 +522,7 @@ export default function InvoiceList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="responsible" label="开票责任人（不可修改）" style={{ marginBottom: 0, width: 310 }}>
+              <Form.Item name="responsible" label="客户经理（不可修改）" style={{ marginBottom: 0, width: 310 }}>
                 <Input disabled />
               </Form.Item>
               <Form.Item name="invoiceDueDate" label="应开票时间（不可修改）" style={{ marginBottom: 0, width: 310 }}>
@@ -549,7 +551,7 @@ export default function InvoiceList() {
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="changeCount" label="本次变更次数" style={{ marginBottom: 0, width: 310 }}>
-                <Input type="number" />
+                <Input type="number" min={1} step={1} />
               </Form.Item>
               <Form.Item name="cumulativeChangeTime" label="累积变更时间" style={{ marginBottom: 0, width: 310 }}>
                 <Input />

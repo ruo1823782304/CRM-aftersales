@@ -29,6 +29,7 @@ import com.ruoyi.system.service.ICrmCompletedService;
 import com.ruoyi.system.service.ISysDeptService;
 import com.ruoyi.system.service.ISysUserService;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
  * 已完成数据Service实现
@@ -86,8 +87,8 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
         RESPONSIBLE_FIELD.put("xinqian_product", "客服专员");
         RESPONSIBLE_FIELD.put("xinqian_work_order", "客服专员");
         RESPONSIBLE_FIELD.put("xinqian_commerce", "客服专员");
-        RESPONSIBLE_FIELD.put("kaipiao", "开票责任人");
-        RESPONSIBLE_FIELD.put("huikuan", "回款责任人");
+        RESPONSIBLE_FIELD.put("kaipiao", "客户经理");
+        RESPONSIBLE_FIELD.put("huikuan", "客户经理");
     }
 
     private static final String UPLOAD_STATUS_UPLOADED = "已上传";
@@ -286,7 +287,48 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
     @Override
     public List<CrmCompletedData> getSheetData(Long uploadId, String sheetType)
     {
-        return dataMapper.selectByUploadIdAndSheet(uploadId, sheetType);
+        List<CrmCompletedData> rows = dataMapper.selectByUploadIdAndSheet(uploadId, sheetType);
+        CrmCompletedUpload upload = uploadMapper.selectById(uploadId);
+        if (!isHistoryUpload(upload))
+        {
+            return rows;
+        }
+        if (CrmRoleLevelUtils.isLeader())
+        {
+            return rows;
+        }
+        Set<String> visibleNames = visibleNamesByUserScope();
+        if (visibleNames == null)
+        {
+            return rows;
+        }
+        List<CrmCompletedData> filtered = new ArrayList<>();
+        for (CrmCompletedData row : rows)
+        {
+            String responsible = row.getResponsible();
+            if (responsible != null && visibleNames.contains(responsible.trim()))
+            {
+                filtered.add(row);
+            }
+        }
+        return filtered;
+    }
+
+    private Set<String> visibleNamesByUserScope()
+    {
+        CrmContract tmp = new CrmContract();
+        CrmDataScopeUtils.setResponsibleScope(tmp);
+        if (tmp.getParams().get("responsibleUserIdScope") == null) return null;
+        Set<String> names = new HashSet<>();
+        Object scope = tmp.getParams().get("responsibleScope");
+        if (scope instanceof Collection)
+        {
+            for (Object name : (Collection<?>) scope)
+            {
+                if (name != null) names.add(String.valueOf(name).trim());
+            }
+        }
+        return names.isEmpty() ? Collections.singleton("__IMPOSSIBLE__") : names;
     }
 
     @Override

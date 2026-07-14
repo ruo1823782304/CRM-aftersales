@@ -58,11 +58,21 @@ function New-TarGzipFromDirectory
     {
         throw "Cannot archive an empty directory: $Source"
     }
-    & tar -czf $Destination -C $Source @entries
-    if ($LASTEXITCODE -ne 0)
+    for ($attempt = 1; $attempt -le 2; $attempt++)
     {
-        throw "Archive creation failed: $Destination"
+        Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
+        & tar -czf $Destination -C $Source @entries
+        if ($LASTEXITCODE -eq 0)
+        {
+            return
+        }
+        if ($attempt -lt 2)
+        {
+            Write-Host 'Archive input changed during packaging; retrying once...' -ForegroundColor Yellow
+            Start-Sleep -Seconds 1
+        }
     }
+    throw "Archive creation failed after retry: $Destination"
 }
 
 try

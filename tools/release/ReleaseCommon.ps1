@@ -63,6 +63,6 @@ function Assert-Command
     param([Parameter(Mandatory = $true)][string]$Name)
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue))
     {
-        throw "缺少命令：$Name"
+        throw "Required command is missing: $Name"
     }
 }

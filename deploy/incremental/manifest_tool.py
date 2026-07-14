@@ -8,6 +8,17 @@ import os
 import posixpath
 import tarfile
 
+try:
+    text_type = unicode
+except NameError:
+    text_type = str
+
+
+def ensure_text(value):
+    if isinstance(value, text_type):
+        return value
+    return value.decode("utf-8")
+
 
 def write_json(path, value):
     parent = os.path.dirname(os.path.abspath(path))
@@ -15,7 +26,8 @@ def write_json(path, value):
         os.makedirs(parent)
     temp = path + ".tmp"
     with io.open(temp, "w", encoding="utf-8", newline="\n") as stream:
-        json.dump(value, stream, ensure_ascii=False, indent=2, sort_keys=True)
+        serialized = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)
+        stream.write(ensure_text(serialized))
         stream.write(u"\n")
     replace = getattr(os, "replace", None)
     if replace is not None:

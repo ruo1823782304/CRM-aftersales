@@ -37,6 +37,9 @@ class ManifestToolTest(unittest.TestCase):
         self.assertEqual("20260715-01", manifest_tool.get_field(path, "patchVersion"))
         self.assertEqual("a" * 64, manifest_tool.get_field(path, "database.schemaSha256"))
 
+    def test_python2_byte_json_is_converted_before_unicode_write(self):
+        self.assertEqual(u'{"ok": true}', manifest_tool.ensure_text(b'{"ok": true}'))
+
     def test_safe_archive_is_accepted(self):
         archive = os.path.join(self.tmp, "safe.tar.gz")
         payload = os.path.join(self.tmp, "manifest.json")

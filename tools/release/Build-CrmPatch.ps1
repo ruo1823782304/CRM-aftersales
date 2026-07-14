@@ -78,9 +78,20 @@ try
     $gitDirty = $dirtyRows.Count -gt 0
     if ($gitDirty -and -not $ForceDirty)
     {
-        Write-Host 'The worktree contains uncommitted changes:' -ForegroundColor Yellow
-        $dirtyRows | ForEach-Object { Write-Host "  $_" }
-        $answer = Read-Host 'These changes will be included. Continue? (y/N)'
+        $buildInputRows = @($dirtyRows | Where-Object {
+            $path = $_.Substring(3).Trim('"')
+            $path -match '^(02_crm_schema\.sql|03_crm_init_data\.sql|RuoYi-Vue-master/|frontend/)'
+        })
+        Write-Host 'The build inputs contain uncommitted changes:' -ForegroundColor Yellow
+        $buildInputRows | ForEach-Object { Write-Host "  $_" }
+        $notPackagedCount = $dirtyRows.Count - $buildInputRows.Count
+        if ($notPackagedCount -gt 0)
+        {
+            Write-Host "$notPackagedCount other documentation, tool, or output paths are not shown and are not copied." -ForegroundColor DarkGray
+        }
+        Write-Host 'Package scope: compiled backend, frontend dist, 02/03 SQL, manifest, and release notes.' -ForegroundColor Cyan
+        Write-Host 'PRD, Word/PDF files, output/doc, and other project documents are NOT copied into the patch.' -ForegroundColor Cyan
+        $answer = Read-Host 'Build the patch from the current source code? (y/N)'
         if ($answer -notin @('y', 'Y'))
         {
             throw 'Patch build cancelled by user'

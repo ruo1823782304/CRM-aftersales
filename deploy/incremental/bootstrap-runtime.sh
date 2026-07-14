@@ -122,7 +122,7 @@ grep -Fq -- "$FAT_JAR" "$SERVICE_FILE" || die "Service unit does not reference t
 [[ ! -e "$RUNTIME" && ! -e "$RUNTIME_NEW" ]] || die 'Extracted runtime already exists; bootstrap can only run once.'
 
 mkdir -p "$UPDATE_HOME/inbox" "$UPDATE_HOME/staging" "$UPDATE_HOME/logs" "$UPDATE_HOME/state" "$BACKUP_HOME"
-exec 9>"$UPDATE_HOME/bootstrap.lock"
+exec 9>"$UPDATE_HOME/update.lock"
 flock -n 9 || die 'Another bootstrap or update process is running.'
 
 required_kb=$(( ($(stat -c '%s' "$FAT_JAR") * 3 + 1023) / 1024 + 10240 ))

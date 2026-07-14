@@ -55,7 +55,8 @@ function Write-ChecksumsFile
             "$(Get-Sha256 -Path $_.FullName)  $relative"
         }
 
-    [IO.File]::WriteAllLines($outputFull, $rows, [Text.UTF8Encoding]::new($false))
+    $content = if ($rows.Count -gt 0) { ($rows -join "`n") + "`n" } else { '' }
+    [IO.File]::WriteAllText($outputFull, $content, [Text.UTF8Encoding]::new($false))
 }
 
 function Assert-Command

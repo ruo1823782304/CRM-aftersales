@@ -170,6 +170,17 @@ scenario_bad_checksum() {
   rm -rf "$CASE_DIR"
 }
 
+scenario_crlf_checksums() {
+  make_fixture; build_patch
+  local unpack="$CASE_DIR/unpack"
+  mkdir "$unpack"; tar -xzf "$PATCH_ARCHIVE" -C "$unpack"
+  sed -i 's/$/\r/' "$unpack/checksums.sha256"
+  (cd "$unpack" && tar -czf "$PATCH_ARCHIVE" *)
+  run_installer
+  grep -q 'new-backend' "$CRM_HOME/backend/runtime/ruoyi-admin.jar" || fail 'CRLF checksum patch was not installed'
+  rm -rf "$CASE_DIR"
+}
+
 scenario_downgrade() {
   make_fixture; build_patch 20260713-99
   assert_pre_stop_failure
@@ -248,6 +259,7 @@ run_scenario() {
   case "$1" in
     no-sql) scenario_no_sql ;;
     bad-checksum) scenario_bad_checksum ;;
+    crlf-checksums) scenario_crlf_checksums ;;
     downgrade) scenario_downgrade ;;
     dependency-mismatch) scenario_dependency_mismatch ;;
     health-failure) scenario_health_failure ;;
@@ -261,7 +273,7 @@ run_scenario() {
 }
 
 if [[ "$SCENARIO" == 'all' ]]; then
-  for item in no-sql bad-checksum downgrade dependency-mismatch health-failure schema-only init-only both-sql sql-failure dependency-update dependency-health-failure; do
+  for item in no-sql bad-checksum crlf-checksums downgrade dependency-mismatch health-failure schema-only init-only both-sql sql-failure dependency-update dependency-health-failure; do
     run_scenario "$item"
   done
 else

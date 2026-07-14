@@ -182,12 +182,14 @@ for required_file in manifest.json checksums.sha256 backend/ruoyi-admin.jar fron
 done
 
 while IFS= read -r checksum_row || [[ -n "$checksum_row" ]]; do
+  checksum_row="${checksum_row%$'\r'}"
   [[ "$checksum_row" =~ ^([0-9a-f]{64})\ \ (.+)$ ]] || die "Invalid checksum row: $checksum_row"
   relative="${BASH_REMATCH[2]}"
   [[ "$relative" != /* && "$relative" != *\\* && "$relative" != *:* ]] || die "Unsafe checksum path: $relative"
   [[ ! "/$relative/" =~ /\.\./ ]] || die "Unsafe checksum path: $relative"
   [[ -f "$STAGE/$relative" ]] || die "Checksummed file is missing: $relative"
 done < "$STAGE/checksums.sha256"
+sed -i 's/\r$//' "$STAGE/checksums.sha256"
 (cd "$STAGE" && sha256sum -c checksums.sha256)
 "$PYTHON" "$TOOL" validate-archive "$STAGE/frontend/dist.tar.gz"
 

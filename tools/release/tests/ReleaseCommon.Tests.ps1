@@ -61,6 +61,10 @@ try
     {
         throw 'Checksum manifest must contain two normalized payload paths and exclude itself'
     }
+    if ([IO.File]::ReadAllBytes($checksums) -contains 13)
+    {
+        throw 'Checksum manifest must use LF line endings for CentOS'
+    }
 
     Write-Host 'ReleaseCommon.Tests.ps1: PASS'
 }

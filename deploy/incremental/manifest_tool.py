@@ -6,6 +6,7 @@ import io
 import json
 import os
 import posixpath
+import sys
 import tarfile
 
 try:
@@ -18,6 +19,16 @@ def ensure_text(value):
     if isinstance(value, text_type):
         return value
     return value.decode("utf-8")
+
+
+def command_output(value, python2=None):
+    if python2 is None:
+        python2 = sys.version_info[0] == 2
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, text_type):
+        return value.encode("utf-8") if python2 else value
+    return str(value)
 
 
 def write_json(path, value):
@@ -43,9 +54,7 @@ def get_field(path, dotted):
         value = json.load(stream)
     for part in dotted.split("."):
         value = value[part]
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
+    return command_output(value)
 
 
 def validate_archive(path):

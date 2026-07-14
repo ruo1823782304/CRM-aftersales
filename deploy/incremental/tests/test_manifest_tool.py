@@ -40,6 +40,11 @@ class ManifestToolTest(unittest.TestCase):
     def test_python2_byte_json_is_converted_before_unicode_write(self):
         self.assertEqual(u'{"ok": true}', manifest_tool.ensure_text(b'{"ok": true}'))
 
+    def test_python2_unicode_command_output_is_utf8_bytes(self):
+        value = u"\u5ba2\u6237\u670d\u52a1"
+        self.assertEqual(value.encode("utf-8"), manifest_tool.command_output(value, python2=True))
+        self.assertEqual(value, manifest_tool.command_output(value, python2=False))
+
     def test_safe_archive_is_accepted(self):
         archive = os.path.join(self.tmp, "safe.tar.gz")
         payload = os.path.join(self.tmp, "manifest.json")

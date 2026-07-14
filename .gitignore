@@ -28,6 +28,12 @@ backup2/
 # Runtime uploads
 RuoYi-Vue-master/upload/
 
+# Incremental patch build output
+release/patches/
+release/work/
+*.tar.gz
+*.sha256
+
 # Unused prototype project in this workspace
 Improve page aesthetics/
 /src/

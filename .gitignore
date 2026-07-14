@@ -32,7 +32,6 @@ RuoYi-Vue-master/upload/
 release/patches/
 release/work/
 *.tar.gz
-*.sha256
 
 # Unused prototype project in this workspace
 Improve page aesthetics/

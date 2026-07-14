@@ -597,6 +597,7 @@ mysql -uroot -p'<MySQL密码>' --default-character-set=utf8mb4 crm_db < 04_user_
 > - `02` 创建 CRM 业务表（crm_contract、crm_invoice 等）+ 对若依表的补丁列
 > - `03` 插入菜单、角色、权限、字典等系统配置数据
 > - `04` 插入真实用户、部门、岗位数据（会覆盖 01 中的默认 admin 用户）
+> - **01→02→03→04 仅用于全新服务器初始化。** 已运行系统的日常更新使用增量补丁，只根据内容哈希执行有变化的 02/03，绝不执行 01/04
 
 ### 10.2 关闭登录验证码
 
@@ -688,6 +689,7 @@ EOF
 > 2. **`CRM_DB_PASSWORD`**：替换为你在第五步设置的 MySQL 密码
 > 3. **CentOS 7 的 systemd (v219) 不支持 `StandardOutput=append:`**，所以不要在 Service 段加这个。日志通过 logback.xml 写到 `/home/ruoyi/logs/` 目录，或 `journalctl -u crm-backend` 查看
 > 4. **`-Dcrm.holiday-file`**：指向节假日文件路径，如果没准备该文件，去掉此行即可
+> 5. 首次部署先按本节使用 `/home/crm/backend/ruoyi-admin.jar` 启动并验证。完成 §14.5 的一次性增量运行目录转换后，脚本会自动把该路径改为 `/home/crm/backend/runtime/ruoyi-admin.jar`
 
 ```bash
 # 重载 systemd
@@ -713,10 +715,7 @@ ls /home/crm/frontend/dist/
 
 ### 12.2 后续更新前端
 
-日后更新前端只需：
-1. 在 Windows 开发机上 `npm run build`
-2. 将新的 `dist/` 目录内容覆盖到服务器 `/home/crm/frontend/dist/`
-3. 无需重启任何服务（Nginx 会立即提供新文件）
+日常前端、后端和 SQL 统一使用增量补丁更新，不再手工覆盖 `dist`，避免浏览器在复制过程中读取到不完整文件。详见《CRM系统增量补丁操作手册》。安装脚本先解压到临时目录，再通过目录重命名一次性切换，Nginx 无需重启。
 
 ---
 
@@ -872,6 +871,24 @@ http://<服务器IP>:8083/login
 | 登录成功 | 输入账号密码登录 | 进入系统主页 |
 | 验证码关闭 | 登录时不需要输入验证码 | 无验证码输入框 |
 
+### 14.5 一次性启用增量更新
+
+全新服务器完成上述启动和验证后，只执行一次运行目录转换。用 WinSCP 将 `deploy/incremental/` 中的 `bootstrap-runtime.sh`、`apply-patch.sh`、`manifest_tool.py` 上传到 `/home/crm/update/`，然后执行：
+
+```bash
+chmod 755 /home/crm/update/bootstrap-runtime.sh /home/crm/update/apply-patch.sh
+chmod 644 /home/crm/update/manifest_tool.py
+sudo bash /home/crm/update/bootstrap-runtime.sh 20260714-00
+```
+
+转换完成后，systemd 启动路径自动变为：
+
+```text
+/home/crm/backend/runtime/ruoyi-admin.jar
+```
+
+该操作不重启服务器，只短暂停止并启动 `crm-backend`；MySQL、Redis、Nginx 保持运行。之后的日常更新一律按《CRM系统增量补丁操作手册》操作，不再上传并覆盖约 86 MB 的完整 JAR。
+
 ---
 
 ## 十五、日常运维命令速查
@@ -915,21 +932,20 @@ tail -f /var/log/nginx/error.log
 ### 15.3 更新部署
 
 ```bash
-# === 更新前端 ===
-# 1. 在 Windows 上 npm run build
-# 2. 将 dist/ 内容 scp 到 /home/crm/frontend/dist/（覆盖）
-# 3. 无需重启任何服务
+# Windows：双击“制作增量补丁.bat”生成补丁
+# WinSCP：上传到 /home/crm/update/inbox/
+# CentOS：执行一条安装命令
+sudo /home/crm/update/apply-patch.sh /home/crm/update/inbox/patch-YYYYMMDD-NN.tar.gz
 
-# === 更新后端 ===
-# 1. 在 Windows 上 mvn clean package -DskipTests
-# 2. scp ruoyi-admin.jar root@<IP>:/home/crm/backend/
-# 3. systemctl restart crm-backend
+# 查看安装状态和日志
+systemctl status crm-backend --no-pager
+ls -lt /home/crm/update/logs/
 
-# === 数据库加列（增量 DDL） ===
-# 如果 02_crm_schema.sql 有更新（新增了列），用 --force 执行：
-mysql -uroot -p'<MySQL密码>' --default-character-set=utf8mb4 --force crm_db < /home/crm/sql/02_crm_schema.sql
-# --force 使已存在的列报 Duplicate column 但跳过继续，等价幂等
+# 唯一保留的上一版本备份
+ls -la /home/crm/backups/previous/
 ```
+
+> 日常补丁只按哈希执行有变化的 02/03，不执行 01/04。普通业务补丁通常只有数 MB；仅第三方依赖变化时使用 `dependency-update` 包，此类包可能仍接近 85 MB。详细步骤和失败回滚规则见《CRM系统增量补丁操作手册》。
 
 ### 15.4 全量状态检查（一行命令）
 

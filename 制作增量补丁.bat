@@ -1,18 +1,37 @@
 @echo off
-chcp 65001 >nul
-title CRM 增量补丁制作
-
-set /p PATCH_VERSION=请输入版本号（例如 20260715-01）：
-set /p PATCH_SUMMARY=请输入一行更新说明：
-
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\release\Build-CrmPatch.ps1" -Version "%PATCH_VERSION%" -Summary "%PATCH_SUMMARY%"
-if errorlevel 1 (
-  echo.
-  echo 补丁制作失败，请查看上方错误。
-  pause
-  exit /b 1
-)
+setlocal EnableExtensions
+cd /d "%~dp0"
+title CRM Incremental Patch Builder
 
 echo.
-echo 补丁位于 release\patches\ 目录。
+echo ========================================
+echo       CRM Incremental Patch Builder
+echo ========================================
+echo.
+set /p "PATCH_VERSION=Patch version (example 20260715-01): "
+if not defined PATCH_VERSION goto INPUT_ERROR
+set /p "PATCH_SUMMARY=Release summary: "
+if not defined PATCH_SUMMARY goto INPUT_ERROR
+
+echo.
+echo Building patch. Please wait...
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\release\Build-CrmPatch.ps1" -Version "%PATCH_VERSION%" -Summary "%PATCH_SUMMARY%"
+set "RESULT=%ERRORLEVEL%"
+
+echo.
+if not "%RESULT%"=="0" (
+  echo PATCH BUILD FAILED. See the error above.
+) else (
+  echo PATCH BUILD SUCCEEDED.
+  echo Output folder: %~dp0release\patches
+)
+echo.
 pause
+exit /b %RESULT%
+
+:INPUT_ERROR
+echo.
+echo Version and summary are required.
+echo.
+pause
+exit /b 2

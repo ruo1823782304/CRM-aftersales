@@ -16,6 +16,8 @@ try
 {
     Set-Content -LiteralPath (Join-Path $temp 'z.jar') -Value 'z' -NoNewline -Encoding Ascii
     Set-Content -LiteralPath (Join-Path $temp 'a.jar') -Value 'a' -NoNewline -Encoding Ascii
+    Set-Content -LiteralPath (Join-Path $temp 'HikariCP.jar') -Value 'hikari' -NoNewline -Encoding Ascii
+    Set-Content -LiteralPath (Join-Path $temp 'SparseBitSet.jar') -Value 'sparse' -NoNewline -Encoding Ascii
     Set-Content -LiteralPath (Join-Path $temp 'ruoyi-system-3.9.2.jar') -Value 'business' -NoNewline -Encoding Ascii
 
     $first = Get-DependencyFingerprint -LibDirectory $temp
@@ -24,6 +26,20 @@ try
     {
         throw 'Fingerprint must be a lowercase SHA-256 value'
     }
+    $ordinalLines = @('HikariCP.jar', 'SparseBitSet.jar', 'a.jar', 'z.jar') | ForEach-Object {
+        "$(Get-Sha256 -Path (Join-Path $temp $_))  $_`n"
+    }
+    $ordinalBytes = [Text.Encoding]::UTF8.GetBytes(($ordinalLines -join ''))
+    $ordinalSha = [Security.Cryptography.SHA256]::Create()
+    try
+    {
+        $expectedOrdinal = (($ordinalSha.ComputeHash($ordinalBytes) | ForEach-Object { $_.ToString('x2') }) -join '')
+    }
+    finally
+    {
+        $ordinalSha.Dispose()
+    }
+    Assert-Equal $expectedOrdinal $first 'Fingerprint ordering must match Python ordinal filename sorting'
 
     Set-Content -LiteralPath (Join-Path $temp 'ruoyi-system-3.9.2.jar') -Value 'changed-business' -NoNewline -Encoding Ascii
     Assert-Equal $first (Get-DependencyFingerprint -LibDirectory $temp) 'Internal ruoyi JARs must not affect the dependency fingerprint'

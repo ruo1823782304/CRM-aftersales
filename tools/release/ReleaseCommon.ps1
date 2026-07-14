@@ -21,10 +21,13 @@ function Get-DependencyFingerprint
         throw "Dependency directory does not exist: $LibDirectory"
     }
 
-    $lines = Get-ChildItem -LiteralPath $LibDirectory -File -Filter '*.jar' |
+    [string[]]$names = @(Get-ChildItem -LiteralPath $LibDirectory -File -Filter '*.jar' |
         Where-Object { $_.Name -notlike 'ruoyi-*.jar' } |
-        Sort-Object -Property Name |
-        ForEach-Object { "$(Get-Sha256 -Path $_.FullName)  $($_.Name)`n" }
+        Select-Object -ExpandProperty Name)
+    [Array]::Sort($names, [StringComparer]::Ordinal)
+    $lines = $names | ForEach-Object {
+        "$(Get-Sha256 -Path (Join-Path $LibDirectory $_))  $_`n"
+    }
 
     $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join ''))
     $sha = [Security.Cryptography.SHA256]::Create()

@@ -64,7 +64,9 @@ public class CrmCustomerServiceServiceImpl implements ICrmCustomerServiceService
     @Override
     public int deleteByIds(Long[] ids)
     {
-        return serviceMapper.deleteByIds(ids);
+        int rows = serviceMapper.deleteByIds(ids);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "customer_service", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     /**
@@ -76,12 +78,15 @@ public class CrmCustomerServiceServiceImpl implements ICrmCustomerServiceService
         fillResponsibleUserId(service);
         CrmCustomerService existing = serviceMapper.selectByCustomerAndYear(
                 service.getCustomerName(), service.getServiceYear());
+        int rows;
         if (existing != null) {
             service.setId(existing.getId());
-            return serviceMapper.updateService(service);
+            rows = serviceMapper.updateService(service);
         } else {
-            return serviceMapper.insertService(service);
+            rows = serviceMapper.insertService(service);
         }
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "customer_service", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     private void fillResponsibleUserId(CrmCustomerService service)

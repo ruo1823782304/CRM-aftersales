@@ -202,7 +202,7 @@ export default function PaymentChange() {
     const ids = [...selectedRowKeys] as number[];
     modal.confirm({
       title: '确认删除',
-      content: `确认删除选中的 ${ids.length} 条记录？仅"待提交"状态的记录会被删除，此操作不可恢复。`,
+      content: `确认删除选中的 ${ids.length} 条记录？此操作不可恢复。`,
       okText: '删除', okButtonProps: { danger: true }, cancelText: '取消',
       onOk() {
         return deletePaymentChanges(ids).then(() => {
@@ -431,7 +431,6 @@ export default function PaymentChange() {
           {...(isAdmin ? { rowSelection: {
             selectedRowKeys,
             onChange: setSelectedRowKeys,
-            getCheckboxProps: (record: any) => ({ disabled: record.status !== '待提交' }),
           } } : {})}
           scrollX={totalWidth}
           topOffset={searchBarH}

@@ -173,6 +173,7 @@ public class CrmDispatchController extends BaseController
         Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
         int year = currentYear();
         int skipNoPermission = 0, success = 0;
+        Set<Long> importedServiceIds = new LinkedHashSet<>();
 
         for (int i = 1; i <= sheet.getLastRowNum(); i++)
         {
@@ -196,13 +197,18 @@ public class CrmDispatchController extends BaseController
             svc.setServiceReportFreq(getInt(row, hMap, "服务报告(年)"));
             svc.setServiceYear(year);
             customerServiceService.upsert(svc);
+            if (svc.getId() != null) importedServiceIds.add(svc.getId());
             success++;
         }
         wbk.close();
 
+        // 与新签任务导入保持一致：导入后立即按最新源数据重算。
+        // 仅刷新本次导入的客户，已处理任务保留，未处理任务删除后重新进入待下发。
+        int generated = dispatchService.regenerateServiceNodes(year, importedServiceIds);
         Map<String, Object> data = new HashMap<>();
         data.put("successCount", success);
         data.put("skipCount", skipNoPermission);
+        data.put("generatedCount", generated);
         data.put("analysis", dispatchService.analysis(year));
         return AjaxResult.success("导入完成", data);
     }

@@ -6,6 +6,13 @@ interface PivotGridProps {
   result: PivotResult;
 }
 
+const columnWidth = (column: any): number => {
+  if (Array.isArray(column.children) && column.children.length > 0) {
+    return column.children.reduce((sum: number, child: any) => sum + columnWidth(child), 0);
+  }
+  return Number(column.width) || 120;
+};
+
 export default function PivotGrid({ result }: PivotGridProps) {
   const [expandedRowKeys, setExpandedRowKeys] = useState<string[]>([]);
 
@@ -24,6 +31,7 @@ export default function PivotGrid({ result }: PivotGridProps) {
   }
 
   const hasAnyChildren = result.dataSource.some(r => Array.isArray((r as any).children) && (r as any).children.length > 0);
+  const scrollX = Math.max(760, result.columns.reduce((sum, column) => sum + columnWidth(column), 0));
 
   return (
     <div>
@@ -44,7 +52,7 @@ export default function PivotGrid({ result }: PivotGridProps) {
         pagination={false}
         size="small"
         bordered
-        scroll={{ x: 'max-content' }}
+        scroll={{ x: scrollX }}
         expandedRowKeys={expandedRowKeys}
         onExpandedRowsChange={(rows) => setExpandedRowKeys((rows || []).map((r: any) => r.key))}
         onRow={(record: any) => {

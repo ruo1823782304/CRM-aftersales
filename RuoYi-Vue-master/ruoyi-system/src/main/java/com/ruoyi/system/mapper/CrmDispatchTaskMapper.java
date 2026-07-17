@@ -38,6 +38,9 @@ public interface CrmDispatchTaskMapper
 
     int deleteByIds(@Param("ids") Long[] ids);
 
+    /** 客户服务重导时原子删除指定来源行的未处理任务，避免并发处理完成的任务被误删。 */
+    int deleteUnprocessedServiceTasksByRefIds(@Param("refIds") Long[] refIds);
+
     /** 到达下发时间、仍处于待下发的任务 -> 待处理 */
     int markDispatched(@Param("today") Date today);
 

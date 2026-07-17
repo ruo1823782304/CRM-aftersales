@@ -21,6 +21,10 @@ public interface CrmForecastUploadMapper
 
     public int insertCrmForecastUpload(CrmForecastUpload upload);
 
+    public int updateCrmForecastUpload(CrmForecastUpload upload);
+
+    public int deleteByMonth(@Param("forecastMonth") String forecastMonth);
+
     public int deleteByUploaderAndMonth(@Param("uploaderId") Long uploaderId,
                                         @Param("forecastMonth") String forecastMonth);
 }

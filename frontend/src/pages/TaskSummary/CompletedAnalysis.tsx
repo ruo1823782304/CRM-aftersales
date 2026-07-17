@@ -15,7 +15,7 @@ import {
   savePivotConfig,
 } from '../../api/completedAnalysis';
 import { consolidateCompleted, exportCompleted, getLatestUpload, getSheetData, getUploadList } from '../../api/completed';
-import { getBiWeekRange, getMonthRange, isInBiWeek, isInLastYearSamePeriod, getLastYearSamePeriodLabel } from '../../utils/timeLabels';
+import { getMonthRange, isInLastYearSamePeriod, getLastYearSamePeriodLabel } from '../../utils/timeLabels';
 import '../Dashboard/styles/dashboard.css';
 import './weekly-analysis.css';
 
@@ -98,6 +98,28 @@ function formatMonthDay(createTime: any): string {
   return m && d ? `${Number(m)}.${Number(d)}` : '';
 }
 
+function completedBiWeekRangeDates(now: Date = new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = d.getDay();
+  const diffToFriday = day >= 5 ? day - 5 : day + 2;
+  const end = new Date(d);
+  end.setDate(d.getDate() - diffToFriday);
+  const start = new Date(end);
+  start.setDate(end.getDate() - 14);
+  return { start, end };
+}
+
+function getCompletedBiWeekRange(now: Date = new Date()) {
+  const { start, end } = completedBiWeekRangeDates(now);
+  return `${start.getFullYear()}.${start.getMonth() + 1}.${start.getDate()}-${end.getFullYear()}.${end.getMonth() + 1}.${end.getDate()}`;
+}
+
+function isInCompletedBiWeek(date: Date, now: Date = new Date()) {
+  const { start, end } = completedBiWeekRangeDates(now);
+  end.setHours(23, 59, 59, 999);
+  return date >= start && date <= end;
+}
+
 // 已完成快照数据来源说明：汇总（组长及以上）与个人上传文案不同
 function completedDataSource(uploadInfo: any): string {
   const md = formatMonthDay(uploadInfo?.createTime);
@@ -166,7 +188,7 @@ export default function CompletedAnalysis() {
       if (period === 'thisWeek') return isThisWeekByNature(sheet, row);
       const date = dateOf(sheet, row);
       if (!date) return period === 'thisYear';
-      if (period === 'biWeek') return isInBiWeek(date, now);
+      if (period === 'biWeek') return isInCompletedBiWeek(date, now);
       if (period === 'thisMonth') return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
       return date.getFullYear() === now.getFullYear();
     });
@@ -328,7 +350,7 @@ function buildBossRows(section: BossSection, currentRows: any[], lastYearRows: a
     const date = dateOf(sheet, row);
     if (isThisWeekByNature(sheet, row)) target.thisWeek += amount; // 本周：性质含"本周"
     if (date) {
-      if (isInBiWeek(date, now)) target.biWeek += amount;
+      if (isInCompletedBiWeek(date, now)) target.biWeek += amount;
       if (date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth()) target.thisMonth += amount;
       if (date.getFullYear() === now.getFullYear()) target.thisYear += amount;
     } else {
@@ -465,7 +487,7 @@ function CompletedBossTable({ title, unitTitle, rows, thisWeekLabel, onDrill, on
         columns={[
           { title, dataIndex: 'category', key: 'category', width: 160 },
           { title: thisWeekLabel, dataIndex: 'thisWeek', key: 'thisWeek', align: 'right' as const, render: drillCell('thisWeek') },
-          { title: `双周（${getBiWeekRange()}）`, dataIndex: 'biWeek', key: 'biWeek', align: 'right' as const, render: drillCell('biWeek') },
+          { title: `双周（${getCompletedBiWeekRange()}）`, dataIndex: 'biWeek', key: 'biWeek', align: 'right' as const, render: drillCell('biWeek') },
           { title: `本月（${getMonthRange()}）`, dataIndex: 'thisMonth', key: 'thisMonth', align: 'right' as const, render: drillCell('thisMonth') },
           { title: `本年（${new Date().getFullYear()}年）`, dataIndex: 'thisYear', key: 'thisYear', align: 'right' as const, render: drillCell('thisYear') },
           { title: getLastYearSamePeriodLabel(), dataIndex: 'lastYearSamePeriod', key: 'lastYearSamePeriod', align: 'right' as const, render: money },
@@ -486,7 +508,7 @@ function exportBossSection(section: BossSection, rows: BossRow[]) {
   exportTableToCsv(section.title, [
     { title: section.title, get: (r: BossRow) => r.category },
     { title: thisWeekLabelOf(section.sheet), get: (r: BossRow) => r.thisWeek },
-    { title: `双周（${getBiWeekRange()}）`, get: (r: BossRow) => r.biWeek },
+    { title: `双周（${getCompletedBiWeekRange()}）`, get: (r: BossRow) => r.biWeek },
     { title: `本月（${getMonthRange()}）`, get: (r: BossRow) => r.thisMonth },
     { title: `本年（${new Date().getFullYear()}年）`, get: (r: BossRow) => r.thisYear },
     { title: getLastYearSamePeriodLabel(), get: (r: BossRow) => r.lastYearSamePeriod },

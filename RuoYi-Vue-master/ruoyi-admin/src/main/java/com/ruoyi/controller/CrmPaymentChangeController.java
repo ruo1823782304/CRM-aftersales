@@ -104,7 +104,7 @@ public class CrmPaymentChangeController extends BaseController
         return success("回款变更记录生成完成");
     }
 
-    /** 删除回款变更记录（B-15：仅 admin 可删除，且仅删除待提交状态记录） */
+    /** 删除回款变更记录（仅 admin/sysadmin 可删除，可删任意状态） */
     @DeleteMapping("/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
     {

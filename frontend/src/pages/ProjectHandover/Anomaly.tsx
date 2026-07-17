@@ -25,8 +25,8 @@ import {
 
 const { TextArea } = AntInput;
 
-export const HANDOVER_SITUATIONS = ['已打回', '超期未处理'];
-const situationColor: Record<string, string> = { '已打回': 'red', '超期未处理': 'orange' };
+export const HANDOVER_SITUATIONS = ['超期未处理'];
+const situationColor: Record<string, string> = { '超期未处理': 'orange' };
 const flowStatusColor: Record<string, string> = { '已办结': 'green', '已打回': 'red', '待处理': 'orange' };
 const statusTagMap: Record<string, { color: string; text: string }> = {
   '待提交': { color: 'default', text: '待提交' },

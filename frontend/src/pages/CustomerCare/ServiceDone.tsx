@@ -5,11 +5,12 @@ import { Button as SemiButton, DatePicker as SemiDatePicker, Input as SemiInput,
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
 import {
-  listServiceDone, addServiceDone, deleteServiceDone,
+  listServiceDone, addServiceDone, updateServiceDone, deleteServiceDone,
   exportServiceDone, downloadDoneTemplate, importServiceDone,
 } from '../../api/customerServiceDone';
 import { submitWeek } from '../../api/weeklyReport';
-import { usePermission } from '../../contexts/PermissionContext';
+import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
+import { useCanWriteRow, usePermission } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -33,7 +34,7 @@ const FOCUS_OPTIONS = ['本周完成', '历史完成', '未完成'];
 const defaultWidths: Record<string, number> = {
   focus: 100, responsible: 100, customerName: 180, serviceType: 130,
   completionMethod: 100, completionTime: 120, contact: 140,
-  visitEmailFeedbackTime: 160, remainingIssues: 240,
+  visitEmailFeedbackTime: 160, remainingIssues: 240, operation: 80,
 };
 
 type DoneFilterState = {
@@ -54,7 +55,9 @@ const initialFilters: DoneFilterState = {
 
 export default function ServiceDone() {
   const { modal, message } = App.useApp();
+  const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('customer_service');
   const { canDelete } = usePermission();
+  const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<DoneRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -62,6 +65,7 @@ export default function ServiceDone() {
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [modalOpen, setModalOpen] = useState(false);
+  const [currentRecord, setCurrentRecord] = useState<DoneRecord | null>(null);
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
   const [filters, setFilters] = useState<DoneFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
@@ -99,8 +103,8 @@ export default function ServiceDone() {
     setLoading(true);
     listServiceDone({ pageNum, pageSize, ...params })
       .then(res => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+      .finally(() => { setLoading(false); refreshSubmitStatus(); });
+  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -155,20 +159,38 @@ export default function ServiceDone() {
   };
 
   const openAddModal = () => {
+    setCurrentRecord(null);
     modalForm.resetFields();
     setModalOpen(true);
   };
 
-  const closeModal = () => { setModalOpen(false); modalForm.resetFields(); };
+  const openEditModal = (record: DoneRecord) => {
+    setCurrentRecord(record);
+    modalForm.setFieldsValue({
+      ...record,
+      completionTime: record.completionTime ? dayjs(record.completionTime) : null,
+      visitEmailFeedbackTime: record.visitEmailFeedbackTime ? dayjs(record.visitEmailFeedbackTime) : null,
+    });
+    setModalOpen(true);
+  };
+
+  const closeModal = () => { setModalOpen(false); setCurrentRecord(null); modalForm.resetFields(); };
 
   const handleSave = async () => {
     const values = modalForm.getFieldsValue();
-    await addServiceDone({
+    const payload = {
+      ...currentRecord,
       ...values,
       completionTime: values.completionTime ? dayjs(values.completionTime).format('YYYY-MM-DD') : null,
       visitEmailFeedbackTime: values.visitEmailFeedbackTime ? dayjs(values.visitEmailFeedbackTime).format('YYYY-MM-DD') : null,
-    });
-    message.success('新增成功');
+    };
+    if (currentRecord?.id) {
+      await updateServiceDone(payload);
+      message.success('保存成功');
+    } else {
+      await addServiceDone(payload);
+      message.success('新增成功');
+    }
     closeModal();
     fetchData();
   };
@@ -180,6 +202,7 @@ export default function ServiceDone() {
       okText: '是', cancelText: '否',
       onOk() {
         return submitWeek('customer_service').then(() => {
+          markSubmitted();
           message.success('本周数据已提交');
         });
       },
@@ -219,6 +242,18 @@ export default function ServiceDone() {
     col('contact', '客户对接人'),
     col('visitEmailFeedbackTime', '回访邮件反馈时间'),
     col('remainingIssues', '遗留事项'),
+    {
+      title: '操作',
+      dataIndex: 'operation',
+      key: 'operation',
+      width: colWidths.operation,
+      fixed: 'right',
+      render: (_: any, record: DoneRecord) => (
+        canWriteRow(record.responsibleUserId) ? (
+          <SemiButton theme="borderless" size="small" type="primary" onClick={() => openEditModal(record)}>修改</SemiButton>
+        ) : null
+      ),
+    },
   ];
 
   const totalWidth = Object.values(colWidths).reduce((a, b) => a + b, 0);
@@ -282,7 +317,7 @@ export default function ServiceDone() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
-              <SemiButton theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</SemiButton>
+              <SemiButton theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openAddModal}>新增</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</SemiButton>
@@ -325,7 +360,7 @@ export default function ServiceDone() {
       </SemiTableCard>
 
       <Modal
-        title="新增客户服务已完成"
+        title={currentRecord ? '修改客户服务已完成' : '新增客户服务已完成'}
         open={modalOpen}
         onCancel={closeModal}
         width={600}
@@ -339,7 +374,7 @@ export default function ServiceDone() {
                 <Input />
               </Form.Item>
               <Form.Item name="responsible" label="客户经理" style={{ marginBottom: 0, width: 200 }}>
-                <Input />
+                <Input disabled={!!currentRecord} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>

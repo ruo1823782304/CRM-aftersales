@@ -49,6 +49,21 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             (#{uploaderId}, #{uploaderName}, #{deptId}, #{batchNo}, #{fileName}, #{forecastMonth}, #{status}, now(), now())
     </insert>
 
+    <update id="updateCrmForecastUpload" parameterType="CrmForecastUpload">
+        update crm_forecast_upload
+        set uploader_name = #{uploaderName},
+            dept_id = #{deptId},
+            batch_no = #{batchNo},
+            file_name = #{fileName},
+            status = #{status},
+            update_time = now()
+        where id = #{id}
+    </update>
+
+    <delete id="deleteByMonth">
+        delete from crm_forecast_upload where forecast_month = #{forecastMonth}
+    </delete>
+
     <delete id="deleteByUploaderAndMonth">
         delete from crm_forecast_upload
         where uploader_id = #{uploaderId} and forecast_month = #{forecastMonth}

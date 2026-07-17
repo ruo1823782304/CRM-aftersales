@@ -10,6 +10,7 @@ import {
   updateProjectHandoverFocus, exportProjectHandovers, downloadHandoverTemplate, importProjectHandovers, deleteProjectHandovers,
 } from '../../api/projectHandover';
 import { submitWeek } from '../../api/weeklyReport';
+import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
@@ -65,11 +66,13 @@ const initialFilters: HandoverFilterState = {
 
 export default function ProjectHandoverList() {
   const { modal, message } = App.useApp();
+  const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('handover');
   const { canDelete, roleLevel } = usePermission();
   const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
   const [urlParams] = useSearchParams();
   const initialFlowStatus = urlParams.get('flowStatus') || undefined;
+  const initialAdjustType = urlParams.get('adjustType') || undefined;
   const [dataSource, setDataSource] = useState<HandoverRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -82,10 +85,10 @@ export default function ProjectHandoverList() {
   const [focusEditValue, setFocusEditValue] = useState<string>();
   const [hasLegacy, setHasLegacy] = useState<string | undefined>(undefined);
   const [searchParams, setSearchParams] = useState<Record<string, any>>(
-    initialFlowStatus ? { flowStatus: initialFlowStatus, adjustType: '本周新增' } : { adjustType: '本周新增' }
+    { ...(initialFlowStatus ? { flowStatus: initialFlowStatus } : {}), adjustType: initialAdjustType || '本周新增' }
   );
   const [filters, setFilters] = useState<HandoverFilterState>(
-    initialFlowStatus ? { ...initialFilters, flowStatus: initialFlowStatus } : initialFilters
+    { ...initialFilters, flowStatus: initialFlowStatus, adjustType: initialAdjustType || '本周新增' }
   );
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
@@ -143,8 +146,8 @@ export default function ProjectHandoverList() {
     setLoading(true);
     listProjectHandovers({ pageNum, pageSize, ...params })
       .then(res => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+      .finally(() => { setLoading(false); refreshSubmitStatus(); });
+  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -264,6 +267,7 @@ export default function ProjectHandoverList() {
       okText: '是', cancelText: '否',
       onOk() {
         return submitWeek('handover').then(() => {
+          markSubmitted();
           message.success('本周数据已提交');
         });
       },
@@ -389,7 +393,7 @@ export default function ProjectHandoverList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
-              <SemiButton theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</SemiButton>
+              <SemiButton theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openAddModal}>新增</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</SemiButton>

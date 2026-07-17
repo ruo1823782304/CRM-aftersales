@@ -314,6 +314,28 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
         return count;
     }
 
+    @Override
+    @Transactional
+    public int regenerateServiceNodes(Integer year, Set<Long> serviceIds)
+    {
+        if (year == null || serviceIds == null || serviceIds.isEmpty()) return 0;
+
+        Set<Long> importedIds = new java.util.HashSet<>();
+        for (Long serviceId : serviceIds)
+        {
+            if (serviceId != null) importedIds.add(serviceId);
+        }
+        if (importedIds.isEmpty()) return 0;
+
+        // 本次重导只刷新导入行对应的任务，避免越权影响未包含在文件中的其他客户。
+        // 已处理任务是完成台账的一部分，必须冻结保留；待下发和待处理任务均删除后重建。
+        Long[] importedIdArray = importedIds.toArray(new Long[0]);
+        taskMapper.deleteUnprocessedServiceTasksByRefIds(importedIdArray);
+
+        List<CrmCustomerService> services = customerServiceMapper.selectByIds(importedIdArray);
+        return generateServiceNodes(year, services);
+    }
+
     private int generateContractNodes(Integer year)
     {
         int count = 0;
@@ -490,10 +512,16 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
 
     private int generateServiceNodes(Integer year)
     {
-        int count = 0;
         CrmCustomerService sq = new CrmCustomerService();
         sq.setServiceYear(year);
         List<CrmCustomerService> services = customerServiceMapper.selectList(sq);
+        return generateServiceNodes(year, services);
+    }
+
+    private int generateServiceNodes(Integer year, List<CrmCustomerService> services)
+    {
+        int count = 0;
+        if (services == null || services.isEmpty()) return count;
         int skipped = 0;
         for (CrmCustomerService s : services)
         {
@@ -792,32 +820,70 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
         return svcType;
     }
 
+    private static String taskTypeOf(String doneType)
+    {
+        String normalized = StringUtils.trim(doneType);
+        for (int i = 0; i < SVC_DONE_TYPES.length; i++)
+        {
+            if (SVC_DONE_TYPES[i].equals(normalized) || SVC_TYPES[i].equals(normalized)) return SVC_TYPES[i];
+        }
+        return null;
+    }
+
     /**
-     * 已完成记录先抵扣同客户、同服务类型、同年度的已处理任务；剩余次数再按计划时间抵扣未处理任务。
+     * 已完成记录先匹配同客户、同服务类型、同年度的已处理任务；剩余记录再按计划时间
+     * 将未处理任务置为已处理，使原任务内容完整进入任务台账。
      * 不按责任人匹配，避免客户转交后重复下发。
      */
-    private void reconcileServiceCompletions(String customerName, String taskName, Integer year)
+    private int reconcileServiceCompletions(String customerName, String taskName, Integer year)
     {
-        if (StringUtils.isEmpty(customerName) || StringUtils.isEmpty(taskName) || year == null) return;
-        int doneCount = doneMapper.countByCustomerAndTypeAndYear(customerName, doneTypeOf(taskName), year);
-        if (doneCount <= 0) return;
+        if (StringUtils.isEmpty(customerName) || StringUtils.isEmpty(taskName) || year == null) return 0;
+        List<Date> unmatchedCompletionTimes = new ArrayList<>(
+                doneMapper.selectCompletionTimesByCustomerAndTypeAndYear(
+                        customerName, doneTypeOf(taskName), year));
+        if (unmatchedCompletionTimes.isEmpty()) return 0;
+
         List<CrmDispatchTask> tasks = taskMapper.selectServiceTasksForReconcile(customerName, taskName, year);
-        int processedCount = 0;
         for (CrmDispatchTask task : tasks)
         {
-            if ("已处理".equals(task.getStatus())) processedCount++;
+            if (!"已处理".equals(task.getStatus()) || unmatchedCompletionTimes.isEmpty()) continue;
+            int matchedIndex = findCompletionTime(unmatchedCompletionTimes, task.getProcessTime());
+            unmatchedCompletionTimes.remove(matchedIndex >= 0 ? matchedIndex : 0);
         }
-        int remaining = Math.max(doneCount - processedCount, 0);
-        if (remaining == 0) return;
-        List<Long> deleteIds = new ArrayList<>();
+
+        int updated = 0;
         for (CrmDispatchTask task : tasks)
         {
-            if (!"已处理".equals(task.getStatus()) && deleteIds.size() < remaining)
+            if (!"已处理".equals(task.getStatus()) && !unmatchedCompletionTimes.isEmpty())
             {
-                deleteIds.add(task.getId());
+                task.setStatus("已处理");
+                task.setProcessTime(unmatchedCompletionTimes.remove(0));
+                updated += taskMapper.update(task);
             }
         }
-        if (!deleteIds.isEmpty()) taskMapper.deleteByIds(deleteIds.toArray(new Long[0]));
+        return updated;
+    }
+
+    private static int findCompletionTime(List<Date> completionTimes, Date processTime)
+    {
+        LocalDate processDate = toLocal(processTime);
+        if (processDate == null) return -1;
+        for (int i = 0; i < completionTimes.size(); i++)
+        {
+            if (processDate.equals(toLocal(completionTimes.get(i)))) return i;
+        }
+        return -1;
+    }
+
+    @Override
+    @Transactional
+    public int syncCompletedServiceTask(CrmCustomerServiceDone done)
+    {
+        if (done == null || StringUtils.isEmpty(done.getCustomerName()) || done.getCompletionTime() == null) return 0;
+        String taskName = taskTypeOf(done.getServiceType());
+        if (taskName == null) return 0;
+        return reconcileServiceCompletions(
+                done.getCustomerName(), taskName, toLocal(done.getCompletionTime()).getYear());
     }
 
     private void reconcileDueServiceCompletions(Date today)

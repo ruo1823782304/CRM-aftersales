@@ -61,7 +61,7 @@ export const SERVICE_TYPES = ['回访', '巡检', '问题追踪记录表', '服�
 export const SERVICE_LEVELS = ['一级', '二级'];
 
 /** 结项转售后：仅按 异常情况 分组，无等级 */
-export const HANDOVER_SITUATIONS: string[] = ['已打回', '超期未处理'];
+export const HANDOVER_SITUATIONS: string[] = ['超期未处理'];
 
 /** 未分类兜底行标识 */
 export const UNCLASSIFIED = '未分类';

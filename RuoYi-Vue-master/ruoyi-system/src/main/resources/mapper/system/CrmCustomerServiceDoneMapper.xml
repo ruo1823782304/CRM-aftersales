@@ -107,6 +107,23 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </trim>
     </insert>
 
+    <update id="updateDone" parameterType="com.ruoyi.system.domain.CrmCustomerServiceDone">
+        update crm_customer_service_done
+        <set>
+            responsible = #{responsible},
+            responsible_user_id = #{responsibleUserId},
+            customer_name = #{customerName},
+            service_type = #{serviceType},
+            completion_method = #{completionMethod},
+            completion_time = #{completionTime},
+            contact = #{contact},
+            visit_email_feedback_time = #{visitEmailFeedbackTime},
+            remaining_issues = #{remainingIssues},
+            update_time = #{updateTime}
+        </set>
+        where id = #{id}
+    </update>
+
     <delete id="deleteByIds" parameterType="Long">
         delete from crm_customer_service_done where id in
         <foreach collection="array" item="id" open="(" separator="," close=")">
@@ -118,6 +135,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select count(*) from crm_customer_service_done
         where customer_name = #{customerName} and service_type = #{serviceType}
           and YEAR(completion_time) = #{year}
+    </select>
+
+    <select id="selectCompletionTimesByCustomerAndTypeAndYear" resultType="java.util.Date">
+        select completion_time from crm_customer_service_done
+        where customer_name = #{customerName} and service_type = #{serviceType}
+          and YEAR(completion_time) = #{year}
+        order by completion_time, id
     </select>
 
 </mapper>

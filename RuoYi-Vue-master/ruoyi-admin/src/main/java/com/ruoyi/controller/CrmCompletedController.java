@@ -197,6 +197,8 @@ public class CrmCompletedController extends BaseController
                 // 金额列统一两位小数显示（仅展示，不改底层数值）
                 org.apache.poi.ss.usermodel.CellStyle amountStyle = wb.createCellStyle();
                 amountStyle.setDataFormat(wb.createDataFormat().getFormat("0.00"));
+                org.apache.poi.ss.usermodel.CellStyle dateStyle = wb.createCellStyle();
+                dateStyle.setDataFormat(wb.createDataFormat().getFormat("yyyy/m/d"));
 
                 for (int s = 0; s < sheetTypes.length; s++)
                 {
@@ -239,7 +241,16 @@ public class CrmCompletedController extends BaseController
                                 }
                                 else if (title != null && (title.contains("时间") || title.contains("日期")))
                                 {
-                                    cell.setCellValue(toDateOnly(sval));
+                                    Date date = parseExportDate(sval);
+                                    if (date != null)
+                                    {
+                                        cell.setCellValue(date);
+                                        cell.setCellStyle(dateStyle);
+                                    }
+                                    else
+                                    {
+                                        cell.setCellValue(sval);
+                                    }
                                 }
                                 else
                                 {
@@ -270,12 +281,12 @@ public class CrmCompletedController extends BaseController
         catch (Exception e) { return null; }
     }
 
-    /** 把各种日期字符串规整为 yyyy/MM/dd；无法解析则原样返回 */
-    private String toDateOnly(String s)
+    /** 把各种日期字符串转为 Excel 日期值；无法解析返回 null */
+    private Date parseExportDate(String s)
     {
-        if (s == null) return "";
+        if (s == null) return null;
         String t = s.trim();
-        if (t.isEmpty()) return "";
+        if (t.isEmpty()) return null;
         String[] patterns = { "yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss",
                 "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm", "yyyy-MM-dd", "yyyy/MM/dd" };
         for (String p : patterns)
@@ -284,12 +295,11 @@ public class CrmCompletedController extends BaseController
             {
                 java.text.SimpleDateFormat in = new java.text.SimpleDateFormat(p);
                 in.setLenient(false);
-                java.util.Date d = in.parse(t);
-                return new java.text.SimpleDateFormat("yyyy/MM/dd").format(d);
+                return in.parse(t);
             }
             catch (Exception ignored) {}
         }
-        return t;
+        return null;
     }
 
     private boolean isHistoryUpload(CrmCompletedUpload upload)

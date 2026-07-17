@@ -102,7 +102,7 @@ public interface CrmDashboardMapper
     /** 按月（流程到达时间）计数 */
     List<Map<String, Object>> selectHandoverMonthlyStats(Map<String, Object> params);
 
-    /** 异常情况计数（已打回/超期未处理），供异常统计卡片 */
+    /** 异常情况计数（仅超期未处理），供异常统计卡片 */
     List<Map<String, Object>> selectHandoverAnomalyStats(Map<String, Object> params);
 
     /** 结项异常按人明细：责任人/客户/项目/异常原因 */

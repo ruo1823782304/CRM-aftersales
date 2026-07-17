@@ -64,13 +64,17 @@ public class CrmPatchServiceImpl implements ICrmPatchService
     @Override
     public int deleteCrmPatchByIds(Long[] ids)
     {
-        return crmPatchMapper.deleteCrmPatchByIds(ids);
+        int rows = crmPatchMapper.deleteCrmPatchByIds(ids);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "patch", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     @Override
     public int deleteCrmPatchById(Long id)
     {
-        return crmPatchMapper.deleteCrmPatchById(id);
+        int rows = crmPatchMapper.deleteCrmPatchById(id);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "patch", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     @Override
@@ -79,14 +83,17 @@ public class CrmPatchServiceImpl implements ICrmPatchService
         fillResponsibleUserId(crmPatch);
         CrmPatch existing = crmPatchMapper.selectByCustomerAndProduct(
                 crmPatch.getCustomerName(), crmPatch.getProductModule(), crmPatch.getPatchVersion());
+        int rows;
         if (existing != null) {
             crmPatch.setId(existing.getId());
             crmPatch.setUpdateTime(DateUtils.getNowDate());
-            return crmPatchMapper.updateCrmPatch(crmPatch);
+            rows = crmPatchMapper.updateCrmPatch(crmPatch);
         } else {
             crmPatch.setCreateTime(DateUtils.getNowDate());
-            return crmPatchMapper.insertCrmPatch(crmPatch);
+            rows = crmPatchMapper.insertCrmPatch(crmPatch);
         }
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "patch", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     private void fillResponsibleUserId(CrmPatch crmPatch)

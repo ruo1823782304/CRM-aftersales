@@ -25,7 +25,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="selectAnomalyVo">
-        select a.id, a.handover_id, a.anomaly_situation, a.progress, a.leader_note,
+        select a.id, a.handover_id, '超期未处理' as anomaly_situation, a.progress, a.leader_note,
                a.status, a.create_time, a.update_time,
                h.service_manager, h.customer_name, h.project_no, h.project_name,
                h.project_manager, h.flow_arrive_time, h.flow_handle_time, h.flow_status
@@ -44,7 +44,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="customerName != null and customerName != ''"> and h.customer_name like concat('%', #{customerName}, '%')</if>
             <if test="projectNo != null and projectNo != ''"> and h.project_no like concat('%', #{projectNo}, '%')</if>
             <if test="serviceManager != null and serviceManager != ''"> and h.service_manager like concat('%', #{serviceManager}, '%')</if>
-            <if test="anomalySituation != null and anomalySituation != ''"> and a.anomaly_situation = #{anomalySituation}</if>
+            <if test="anomalySituation != null and anomalySituation != ''"> and #{anomalySituation} = '超期未处理'</if>
             <if test="status != null and status != ''"> and a.status = #{status}</if>
             <if test="params != null and params.responsibleUserIdScope != null">
                 and (

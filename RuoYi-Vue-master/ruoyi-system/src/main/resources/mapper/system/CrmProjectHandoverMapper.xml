@@ -29,12 +29,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         from crm_project_handover
     </sql>
 
-    <!-- 异常触发条件：已打回 或 待处理且流程到达≥7日未处理（供异常模块复用） -->
+    <!-- 异常触发条件：仅待处理且流程到达≥7日未处理（供异常模块复用） -->
     <sql id="handoverAnomalyTriggerConditions">
         (
-            flow_status = '已打回'
-            or (flow_status = '待处理' and flow_arrive_time is not null
-                and flow_arrive_time &lt;= DATE_SUB(NOW(), INTERVAL 7 DAY))
+            flow_status = '待处理' and flow_arrive_time is not null
+            and flow_arrive_time &lt;= DATE_SUB(NOW(), INTERVAL 7 DAY)
         )
     </sql>
 

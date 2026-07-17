@@ -209,10 +209,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="weeklyStatus != null">weekly_status = #{weeklyStatus},</if>
             <if test="needChange != null">need_change = #{needChange},</if>
             <if test="generateChange != null">generate_change = #{generateChange},</if>
-            <if test="expectedChangeTime != null">expected_change_time = #{expectedChangeTime},</if>
+            expected_change_time = #{expectedChangeTime},
             <if test="changeReason != null">change_reason = #{changeReason},</if>
             change_count = #{changeCount},
-            <if test="cumulativeChangeTime != null">cumulative_change_time = #{cumulativeChangeTime},</if>
+            cumulative_change_time = #{cumulativeChangeTime},
             <if test="focus != null">focus = #{focus},</if>
             <if test="invoiceDueDate != null">invoice_due_date = #{invoiceDueDate},</if>
             <if test="actualInvoiceTime != null">actual_invoice_time = #{actualInvoiceTime},</if>

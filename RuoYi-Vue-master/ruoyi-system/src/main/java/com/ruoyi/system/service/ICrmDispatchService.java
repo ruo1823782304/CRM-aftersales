@@ -2,6 +2,8 @@ package com.ruoyi.system.service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import com.ruoyi.system.domain.CrmCustomerServiceDone;
 import com.ruoyi.system.domain.CrmDispatchContract;
 import com.ruoyi.system.domain.CrmDispatchTask;
 
@@ -22,6 +24,15 @@ public interface ICrmDispatchService
     // ===== 节点生成 / 下发计划 =====
     /** 生成/重生成任务节点（幂等：已处理冻结，未完成可重算）。返回新生成或更新的节点数。 */
     int generateNodes(Integer year);
+
+    /**
+     * 客户服务任务重导：保留已处理任务，删除本次导入记录对应的未处理任务，
+     * 再按最新频率重新生成待下发节点。
+     */
+    int regenerateServiceNodes(Integer year, Set<Long> serviceIds);
+
+    /** 将新增的客户服务已完成数据匹配到原客户服务任务，并同步为已处理台账。 */
+    int syncCompletedServiceTask(CrmCustomerServiceDone done);
 
     /** 下发计划聚合（按来源+节点分批） */
     List<Map<String, Object>> selectPlan(Integer year, String source, String status);

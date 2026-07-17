@@ -72,7 +72,7 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
     /** 各sheet表头定义 */
     private static final Map<String, String[]> SHEET_HEADERS = new LinkedHashMap<>();
     static {
-        SHEET_HEADERS.put("xinqian_standard", new String[]{"新签性质","客户省份","客户名称","客服专员","产品名称","大类","合同编号","维护金额","签署时间","全年可开票金额","维护开始日期","维护结束日期","匹配列","24年签署金额","差异","说明"});
+        SHEET_HEADERS.put("xinqian_standard", new String[]{"新签性质","客户省份","客户名称","客服专员","产品名称","大类","合同编号","维护金额","签署时间","全年可开票金额","维护开始日期","维护结束日期"});
         SHEET_HEADERS.put("xinqian_product", new String[]{"客服专员","合同编号","合同名称","实际客户名称","产品编码","产品名称","前后期状态","售卖金额","客户性质","合同签署时间","新签性质","全年可开票金额"});
         SHEET_HEADERS.put("xinqian_work_order", new String[]{"新签性质","客户省份","客户名称","客服专员","产品名称","大类","合同编号","售卖金额","签署时间","全年可开票金额"});
         SHEET_HEADERS.put("xinqian_commerce", new String[]{"客服专员","合同编号","合同名称","实际客户名称","产品编码","产品名称","前后期状态","售卖金额","客户性质","合同签署时间","新签性质","全年可开票金额"});
@@ -123,22 +123,38 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
         List<Map<String, Object>> formulaErrors = new ArrayList<>();
         int[] formulaErrorCount = new int[] { 0 };
         ObjectMapper jsonMapper = new ObjectMapper();
+        for (String sheetType : SHEET_MAP.values())
+        {
+            result.put(sheetType, 0);
+        }
 
         try (InputStream is = file.getInputStream();
              Workbook wb = new XSSFWorkbook(is))
         {
-            // 验证sheet名
-            Set<String> actualSheetNames = new HashSet<>();
+            // 仅导入模板内的sheet；模板外sheet完全忽略并返回名称供前端提示。
+            List<String> validSheetNames = new ArrayList<>();
+            List<String> ignoredSheetNames = new ArrayList<>();
             for (int i = 0; i < wb.getNumberOfSheets(); i++)
             {
-                actualSheetNames.add(wb.getSheetName(i));
-            }
-            for (String requiredName : SHEET_MAP.keySet())
-            {
-                if (!actualSheetNames.contains(requiredName))
+                String sheetName = wb.getSheetName(i);
+                if (SHEET_MAP.containsKey(sheetName))
                 {
-                    throw new RuntimeException("表样不一致 导入失败");
+                    validSheetNames.add(sheetName);
                 }
+                else
+                {
+                    ignoredSheetNames.add(sheetName);
+                }
+            }
+            if (validSheetNames.isEmpty())
+            {
+                throw new RuntimeException("未找到可导入的模板Sheet页，导入失败");
+            }
+
+            // 在替换旧快照前完成所有合法sheet的表头校验，避免表样错误导致旧数据丢失。
+            for (String sheetName : validSheetNames)
+            {
+                validateSheetHeaders(wb.getSheet(sheetName), SHEET_MAP.get(sheetName));
             }
 
             // 删除该用户旧数据。普通导入只替换当前快照；历史导入只替换同一年历史快照。
@@ -180,33 +196,8 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
                 Sheet sheet = wb.getSheet(sheetName);
                 if (sheet == null) continue;
 
-                // 读取表头（第1行）
-                Row headerRow = sheet.getRow(0);
-                if (headerRow == null)
-                {
-                    throw new RuntimeException("表样不一致 导入失败");
-                }
-
-                List<String> headers = new ArrayList<>();
-                for (int c = 0; c < headerRow.getLastCellNum(); c++)
-                {
-                    Cell cell = headerRow.getCell(c);
-                    headers.add(getCellStringValue(cell));
-                }
-
                 String responsibleField = RESPONSIBLE_FIELD.getOrDefault(sheetType, "客服专员");
                 String[] systemHeaders = SHEET_HEADERS.get(sheetType);
-                if (systemHeaders == null || headers.size() < systemHeaders.length)
-                {
-                    throw new RuntimeException("表样不一致 导入失败");
-                }
-                for (int c = 0; c < systemHeaders.length; c++)
-                {
-                    if (!Objects.equals(systemHeaders[c], headers.get(c)))
-                    {
-                        throw new RuntimeException("表样不一致 导入失败");
-                    }
-                }
 
                 // 从第2行开始读数据（第1行为表头）
                 List<CrmCompletedData> batch = new ArrayList<>();
@@ -219,12 +210,13 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
                     // 检查是否空行
                     boolean allEmpty = true;
                     Map<String, Object> rowData = new LinkedHashMap<>();
-                    for (int c = 0; c < headers.size(); c++)
+                    for (int c = 0; c < systemHeaders.length; c++)
                     {
                         Cell cell = row.getCell(c);
-                        String value = getCellStringValue(cell, sheetName, r + 1, c, headers.get(c), formulaErrors, formulaErrorCount);
+                        String header = systemHeaders[c];
+                        String value = getCellStringValue(cell, sheetName, r + 1, c, header, formulaErrors, formulaErrorCount);
                         if (value != null && !value.isEmpty()) allEmpty = false;
-                        rowData.put(headers.get(c), value);
+                        rowData.put(header, value);
                     }
                     if (allEmpty) continue;
 
@@ -257,6 +249,7 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
             result.put("formulaErrorCount", formulaErrorCount[0]);
             result.put("formulaErrors", formulaErrors);
             result.put("formulaErrorTruncated", formulaErrorCount[0] > formulaErrors.size());
+            result.put("ignoredSheetNames", ignoredSheetNames);
         }
         catch (RuntimeException e)
         {
@@ -267,6 +260,23 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
             throw new RuntimeException("解析Excel失败: " + e.getMessage(), e);
         }
         return result;
+    }
+
+    private void validateSheetHeaders(Sheet sheet, String sheetType)
+    {
+        String[] systemHeaders = SHEET_HEADERS.get(sheetType);
+        Row headerRow = sheet == null ? null : sheet.getRow(0);
+        if (systemHeaders == null || headerRow == null || headerRow.getLastCellNum() < systemHeaders.length)
+        {
+            throw new RuntimeException("表样不一致 导入失败");
+        }
+        for (int c = 0; c < systemHeaders.length; c++)
+        {
+            if (!Objects.equals(systemHeaders[c], getCellStringValue(headerRow.getCell(c))))
+            {
+                throw new RuntimeException("表样不一致 导入失败");
+            }
+        }
     }
 
     @Override
@@ -352,15 +362,31 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
     @Override
     public CrmCompletedUpload consolidate(Long userId, String userName, Long deptId)
     {
-        // 获取下属用户ID
-        Set<Long> subordinateIds = getSubordinateUserIds(deptId);
-
-        // 查询所有下属的上传记录
         List<CrmCompletedUpload> allUploads = new ArrayList<>();
-        for (Long subId : subordinateIds)
+        if (CrmRoleLevelUtils.isAdmin())
         {
-            List<CrmCompletedUpload> uploads = uploadMapper.selectByUploaderId(subId);
-            allUploads.addAll(uploads);
+            for (CrmCompletedUpload upload : uploadMapper.selectList(new CrmCompletedUpload()))
+            {
+                if (isCurrentPersonalUpload(upload))
+                {
+                    allUploads.add(upload);
+                }
+            }
+        }
+        else
+        {
+            Set<Long> subordinateIds = getSubordinateUserIds(deptId);
+            subordinateIds.remove(userId);
+            for (Long subId : subordinateIds)
+            {
+                for (CrmCompletedUpload upload : uploadMapper.selectByUploaderId(subId))
+                {
+                    if (isCurrentPersonalUpload(upload))
+                    {
+                        allUploads.add(upload);
+                    }
+                }
+            }
         }
 
         if (allUploads.isEmpty())
@@ -608,12 +634,17 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
     {
         if (userId == null)
         {
-            // 管理员：查询所有人的最新上传记录
-            List<CrmCompletedUpload> list = uploadMapper.selectList(new CrmCompletedUpload());
-            return firstCurrentUpload(list);
+            CrmCompletedUpload consolidated = uploadMapper.selectLatestCurrentConsolidated();
+            return consolidated != null ? consolidated : uploadMapper.selectLatestCurrent();
         }
         List<CrmCompletedUpload> list = uploadMapper.selectByUploaderId(userId);
         return firstCurrentUpload(list);
+    }
+
+    @Override
+    public CrmCompletedUpload getLatestCurrentUpload()
+    {
+        return uploadMapper.selectLatestCurrent();
     }
 
     private CrmCompletedUpload firstCurrentUpload(List<CrmCompletedUpload> list)
@@ -624,6 +655,11 @@ public class CrmCompletedServiceImpl implements ICrmCompletedService
             if (!isHistoryUpload(upload)) return upload;
         }
         return null;
+    }
+
+    private boolean isCurrentPersonalUpload(CrmCompletedUpload upload)
+    {
+        return upload != null && !isHistoryUpload(upload) && !"已汇总".equals(upload.getStatus());
     }
 
     private boolean isHistoryUpload(CrmCompletedUpload upload)

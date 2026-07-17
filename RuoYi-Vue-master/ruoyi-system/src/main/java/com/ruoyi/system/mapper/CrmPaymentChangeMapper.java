@@ -30,7 +30,7 @@ public interface CrmPaymentChangeMapper
     /** 删除该笔回款"待提交且变更后时间/原因皆空"的未触动空记录（源单据改为不需要变更时清理）。 */
     public int deleteAbandoned(Long paymentId);
 
-    /** 按 id 批量删除（仅删除待提交状态记录）。 */
+    /** 按 id 批量删除（admin 可删任意状态，权限由 Controller 校验）。 */
     public int deleteByIds(Long[] ids);
 
     /** 按状态分组计数（用于首页变更统计卡片） */

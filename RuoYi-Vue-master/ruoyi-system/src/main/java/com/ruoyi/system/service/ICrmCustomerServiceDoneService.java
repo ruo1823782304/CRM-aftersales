@@ -16,5 +16,7 @@ public interface ICrmCustomerServiceDoneService
 
     int insert(CrmCustomerServiceDone done);
 
+    int update(CrmCustomerServiceDone done);
+
     int deleteByIds(Long[] ids);
 }

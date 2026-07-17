@@ -8,12 +8,8 @@ import { getHandoverStats } from '../../../api/dashboard';
 
 const num = (v: any) => Number(v) || 0;
 
-/** 模块统计「结项转售后情况」固定行：未办结=待处理 */
-const STATUS_ROWS: { label: string; flowStatus?: string }[] = [
-  { label: '已办结', flowStatus: '已办结' },
-  { label: '未办结', flowStatus: '待处理' },
-  { label: '已打回', flowStatus: '已打回' },
-];
+const ADJUST_TYPES = ['本周新增', '历史完成'];
+const FLOW_STATUSES = ['待处理', '已办结', '已打回'];
 
 const DEFAULT_HANDOVER_STATS = {
   statusStats: [],
@@ -54,21 +50,35 @@ const HandoverPanel: React.FC = () => {
   // ① 按人异常明细：谁 / 客户 / 项目 / 异常原因
   const anomalyRows = (anomalyByManager || []).map((r: any, i: number) => ({ ...r, key: i }));
 
-  // ② 结项转售后情况（按流程状态）
-  const countByStatus: Record<string, number> = {};
-  statusStats.forEach((r: any) => { countByStatus[String(r.status)] = num(r.count); });
-  const total = STATUS_ROWS.reduce((s, r) => s + (countByStatus[r.flowStatus!] || 0), 0);
-  const tableRows = [
-    ...STATUS_ROWS.map((r, i) => ({
-      key: String(i), label: r.label, flowStatus: r.flowStatus,
-      count: countByStatus[r.flowStatus!] || 0, isSummary: false,
-    })),
-    { key: 'total', label: '总计', flowStatus: undefined, count: total, isSummary: true },
-  ];
+  // ② 结项转售后情况（按关注标识 + 流程状态）
+  const countByAdjustAndStatus: Record<string, number> = {};
+  statusStats.forEach((r: any) => {
+    const adjustType = r.adjustType === '本周新增' ? '本周新增' : '历史完成';
+    countByAdjustAndStatus[`${adjustType}||${r.status}`] = num(r.count);
+  });
+  const tableRows = ADJUST_TYPES.map(adjustType => {
+    const children = FLOW_STATUSES.map(status => ({
+      key: `${adjustType}_${status}`,
+      label: status,
+      adjustType,
+      flowStatus: status,
+      count: countByAdjustAndStatus[`${adjustType}||${status}`] || 0,
+    }));
+    return {
+      key: adjustType,
+      label: adjustType,
+      adjustType,
+      count: children.reduce((sum, row) => sum + row.count, 0),
+      children,
+      isGroup: true,
+    };
+  });
 
   const handleNumClick = (row: any) => {
-    if (row.isSummary) { navigate('/handover/list'); return; }
-    navigate(`/handover/list?flowStatus=${encodeURIComponent(row.flowStatus)}`);
+    const params = new URLSearchParams();
+    if (row.adjustType) params.set('adjustType', row.adjustType);
+    if (row.flowStatus) params.set('flowStatus', row.flowStatus);
+    navigate(`/handover/list?${params.toString()}`);
   };
 
   return (
@@ -122,20 +132,21 @@ const HandoverPanel: React.FC = () => {
         <SectionHeader
           title="结项转售后情况"
           onExport={() => exportTableToCsv('结项转售后情况', [
-            { title: '流程状态', get: (r: any) => r.label },
+            { title: '分类', get: (r: any) => r.adjustType || r.label },
+            { title: '流程状态', get: (r: any) => r.flowStatus || '' },
             { title: '项目数量', get: (r: any) => r.count },
-          ], tableRows)}
+          ], tableRows.flatMap((row: any) => [row, ...(row.children || [])]))}
         />
         <Table
           rowKey="key"
           dataSource={tableRows}
           columns={[
-            { title: '流程状态', dataIndex: 'label', width: 160,
-              render: (v: string, r: any) => (r.isSummary ? <span style={{ fontWeight: 700 }}>{v}</span> : v) },
+            { title: '行标签', dataIndex: 'label', width: 220,
+              render: (v: string, r: any) => (r.isGroup ? <span style={{ fontWeight: 700 }}>{v}</span> : v) },
             { title: '项目数量', dataIndex: 'count', align: 'right' as const,
               render: (v: number, r: any) => (
                 <span
-                  style={{ cursor: 'pointer', color: '#0071e3', fontWeight: r.isSummary ? 700 : 400 }}
+                  style={{ cursor: 'pointer', color: '#0071e3', fontWeight: r.isGroup ? 700 : 400 }}
                   onClick={() => handleNumClick(r)}
                   title="点击查看对应明细数据"
                 >
@@ -147,7 +158,8 @@ const HandoverPanel: React.FC = () => {
           size="small"
           bordered
           className="anomaly-detail-table"
-          rowClassName={(r: any) => (r.isSummary ? 'subtotal-row' : '')}
+          defaultExpandAllRows
+          rowClassName={(r: any) => (r.isGroup ? 'subtotal-row' : '')}
         />
       </div>
     </div>

@@ -21,6 +21,7 @@ import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
+import com.ruoyi.system.utils.CrmChangeTimeUtils;
 import com.ruoyi.system.utils.CrmChangeCountValidator;
 
 /**
@@ -99,6 +100,7 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     public int insertCrmPayment(CrmPayment crmPayment)
     {
         fillResponsibleUserId(crmPayment);
+        fillCumulativeChangeTime(crmPayment);
         validateChangeCount(crmPayment);
         // 写入时原样保留来源 focus（导入/新增），不在此刻计算；由每周五定时任务统一修正
         crmPayment.setCreateTime(DateUtils.getNowDate());
@@ -112,6 +114,7 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     public int updateCrmPayment(CrmPayment crmPayment)
     {
         fillResponsibleUserId(crmPayment);
+        fillCumulativeChangeTime(crmPayment);
         validateChangeCount(crmPayment);
         // 写入时原样保留 focus（关注标识仅 admin 可改，校验在 Controller.edit）；由每周五定时任务统一修正
         crmPayment.setUpdateTime(DateUtils.getNowDate());
@@ -121,16 +124,27 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
         return rows;
     }
 
+    private void fillCumulativeChangeTime(CrmPayment payment)
+    {
+        if ("否".equals(payment.getNeedChange())) payment.setExpectedChangeTime(null);
+        payment.setCumulativeChangeTime(CrmChangeTimeUtils.calculate(
+                payment.getExpectedChangeTime(), payment.getFirstPaymentTime()));
+    }
+
     @Override
     public int deleteCrmPaymentByIds(Long[] ids)
     {
-        return crmPaymentMapper.deleteCrmPaymentByIds(ids);
+        int rows = crmPaymentMapper.deleteCrmPaymentByIds(ids);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "payment", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     @Override
     public int deleteCrmPaymentById(Long id)
     {
-        return crmPaymentMapper.deleteCrmPaymentById(id);
+        int rows = crmPaymentMapper.deleteCrmPaymentById(id);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "payment", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     /** 导入时 upsert：回款笔次相同则覆盖，否则新增 */

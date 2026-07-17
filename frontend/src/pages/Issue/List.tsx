@@ -11,6 +11,7 @@ import {
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
+import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
@@ -73,6 +74,7 @@ const initialFilters: IssueFilterState = {
 
 export default function IssueList() {
   const { modal, message } = App.useApp();
+  const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('issue');
   const { canDelete } = usePermission();
   const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
@@ -158,8 +160,8 @@ export default function IssueList() {
     setLoading(true);
     listIssues({ pageNum, pageSize, ...params })
       .then(res => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+      .finally(() => { setLoading(false); refreshSubmitStatus(); });
+  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -262,6 +264,7 @@ export default function IssueList() {
       okText: '是', cancelText: '否',
       onOk() {
         return submitWeek('issue').then(() => {
+          markSubmitted();
           message.success('本周数据已提交');
         });
       },
@@ -411,7 +414,7 @@ export default function IssueList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
-              <SemiButton theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</SemiButton>
+              <SemiButton theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</SemiButton>

@@ -89,7 +89,7 @@ export const VIEW_MODE_LABELS: Record<ViewMode, string> = {
   split: '数据+图表',
 };
 
-export const DEFAULT_NUMBER_FORMAT: NumberFormat = { kind: 'number', decimals: 2, thousand: true };
+export const DEFAULT_NUMBER_FORMAT: NumberFormat = { kind: 'number', decimals: 2, thousand: false };
 
 export const EMPTY_CONFIG: PivotConfig = {
   rows: [],

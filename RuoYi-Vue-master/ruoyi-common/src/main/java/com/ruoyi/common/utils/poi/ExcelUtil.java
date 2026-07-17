@@ -101,6 +101,8 @@ public class ExcelUtil<T>
 
     public static final String[] FORMULA_STR = { "=", "-", "+", "@" };
 
+    private static final String EXPORT_DATE_FORMAT = "yyyy/m/d";
+
     /**
      * 用于dictType属性数据存储，避免重复查缓存
      */
@@ -1163,8 +1165,11 @@ public class ExcelUtil<T>
                 String dictType = attr.dictType();
                 if (StringUtils.isNotEmpty(dateFormat) && StringUtils.isNotNull(value))
                 {
-                    cell.setCellStyle(createCellStyle(cell.getCellStyle(), dateFormat));
-                    cell.setCellValue(parseDateToStr(dateFormat, value));
+                    cell.setCellStyle(createCellStyle(cell.getCellStyle(), EXPORT_DATE_FORMAT));
+                    if (!setDateCellValue(cell, value))
+                    {
+                        cell.setCellValue(parseDateToStr(EXPORT_DATE_FORMAT, value));
+                    }
                 }
                 else if (StringUtils.isNotEmpty(readConverterExp) && StringUtils.isNotNull(value))
                 {
@@ -1897,6 +1902,26 @@ public class ExcelUtil<T>
             str = val.toString();
         }
         return str;
+    }
+
+    private boolean setDateCellValue(Cell cell, Object value)
+    {
+        if (value instanceof Date)
+        {
+            cell.setCellValue((Date) value);
+            return true;
+        }
+        if (value instanceof LocalDateTime)
+        {
+            cell.setCellValue(DateUtils.toDate((LocalDateTime) value));
+            return true;
+        }
+        if (value instanceof LocalDate)
+        {
+            cell.setCellValue(DateUtils.toDate((LocalDate) value));
+            return true;
+        }
+        return false;
     }
 
     /**

@@ -34,4 +34,7 @@ public interface ICrmCompletedService
 
     /** 获取当前用户最新的上传记录 */
     public CrmCompletedUpload getLatestUpload(Long userId);
+
+    /** 获取全局最新的当前已完成上传记录（排除历史导入） */
+    public CrmCompletedUpload getLatestCurrentUpload();
 }

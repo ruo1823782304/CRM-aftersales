@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  App, Button, DatePicker, Empty, Input, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload,
+  App, Button, Empty, Input, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload,
 } from 'antd';
 import {
-  UploadOutlined, ReloadOutlined, ExportOutlined, SearchOutlined, SyncOutlined,
+  UploadOutlined, ReloadOutlined, ExportOutlined, SearchOutlined, SyncOutlined, DeleteOutlined,
 } from '@ant-design/icons';
-import dayjs, { type Dayjs } from 'dayjs';
+import dayjs from 'dayjs';
 import {
   FORECAST_SHEETS, FORECAST_STATUS,
   importForecastData, getForecastMonths, getForecastSheetData, getForecastSheetColumns,
   updateForecastStatus, syncForecastCompleted, getForecastOverview, getForecastSummary,
   getForecastDiff, exportForecast,
   getForecastPivotData, getForecastPivotFields, getForecastPivotConfig, saveForecastPivotConfig,
+  deleteForecastRows, getForecastFilterOptions,
+  type ForecastFilterParams,
 } from '../../api/forecast';
 import { getImportErrorMessage } from '../../utils/importError';
 import PivotTable from '../../components/PivotTable';
@@ -22,10 +24,11 @@ import './weekly-analysis.css';
 
 const { Title, Text } = Typography;
 
-const money = (value: any) => (Number(value) || 0).toLocaleString('zh-CN', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
+const money = (value: any) => {
+  const num = Number(value) || 0;
+  const fixed = num.toFixed(2);
+  return fixed.endsWith('.00') ? fixed.slice(0, -3) : fixed.replace(/0+$/, '').replace(/\.$/, '');
+};
 
 const STATUS_COLOR: Record<string, string> = {
   '预测本月完成': 'blue',
@@ -40,43 +43,78 @@ interface SheetState {
   loaded: boolean;
 }
 
+interface FilterOptions {
+  roleLevel?: string;
+  canAggregate?: boolean;
+  canDelete?: boolean;
+  managerOptions?: any[];
+  groupOptions?: any[];
+  currentMonth?: string;
+}
+
 const emptySheetStates = (): Record<string, SheetState> => {
   const init: Record<string, SheetState> = {};
   FORECAST_SHEETS.forEach(s => { init[s.key] = { data: [], columns: [], loading: false, loaded: false }; });
   return init;
 };
 
-function filterForecastRows(rows: Record<string, any>[], manager: string, customerName: string) {
-  const managerText = manager.trim();
+function filterForecastRows(rows: Record<string, any>[], customerName: string) {
   const customerText = customerName.trim();
   return rows.filter(row => {
-    const person = String(row['客户经理'] || row['开票责任人'] || row['回款责任人'] || row['售前经理'] || '');
     const customer = String(row['客户名称'] || row['实际客户名称'] || '');
-    return (!managerText || person.includes(managerText)) && (!customerText || customer.includes(customerText));
+    return !customerText || customer.includes(customerText);
   });
 }
 
+function withoutThousandSeparator(config: PivotConfig): PivotConfig {
+  return {
+    ...config,
+    values: (config.values || []).map(value => (
+      value.format?.kind === 'number'
+        ? { ...value, format: { ...value.format, thousand: false } }
+        : value
+    )),
+  };
+}
+
 export default function ForecastAnalysis() {
-  const { message } = App.useApp();
+  const { modal, message } = App.useApp();
   const [months, setMonths] = useState<string[]>([]);
   const [selectedMonth, setSelectedMonth] = useState<string>('');
-  const [uploadMonth, setUploadMonth] = useState<Dayjs>(dayjs());
+  const [filterOptions, setFilterOptions] = useState<FilterOptions>({});
+  const [selectedManagerIds, setSelectedManagerIds] = useState<number[]>([]);
+  const [selectedDeptIds, setSelectedDeptIds] = useState<number[]>([]);
   const [uploading, setUploading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const currentMonth = filterOptions.currentMonth || dayjs().format('YYYY-MM');
+  const readOnly = !!selectedMonth && selectedMonth !== currentMonth;
+  const filterParams = useMemo<ForecastFilterParams>(() => ({
+    managerUserIds: selectedManagerIds,
+    deptIds: selectedDeptIds,
+  }), [selectedManagerIds, selectedDeptIds]);
 
   const loadMonths = useCallback(async (preferMonth?: string) => {
     try {
       const res = await getForecastMonths();
-      const list = res.data || [];
+      const list = Array.from(new Set([currentMonth, ...(res.data || [])]));
       setMonths(list);
-      setSelectedMonth(prev => preferMonth || prev || list[0] || '');
+      const fallback = preferMonth || list[0] || currentMonth;
+      setSelectedMonth(prev => preferMonth || prev || fallback);
     } catch {}
+  }, [currentMonth]);
+
+  useEffect(() => {
+    getForecastFilterOptions().then(res => {
+      setFilterOptions(res.data || {});
+      const month = res.data?.currentMonth || dayjs().format('YYYY-MM');
+      setSelectedMonth(prev => prev || month);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => { loadMonths(); }, [loadMonths]);
 
   const handleUpload = async (file: File) => {
-    const month = uploadMonth.format('YYYY-MM');
+    const month = currentMonth;
     setUploading(true);
     const formData = new FormData();
     formData.append('file', file);
@@ -84,8 +122,13 @@ export default function ForecastAnalysis() {
       await importForecastData(formData, month);
       message.success(`已导入 ${month} 预测数据`);
       await loadMonths(month);
+      setRefreshKey(k => k + 1);
     } catch (err: any) {
-      message.error(getImportErrorMessage(err));
+      const errMsg = getImportErrorMessage(err, '上传预测数据失败');
+      modal.error({
+        title: '预测数据上传失败',
+        content: errMsg,
+      });
     }
     setUploading(false);
     return false;
@@ -93,10 +136,12 @@ export default function ForecastAnalysis() {
 
   const handleSync = async () => {
     if (!selectedMonth) { message.warning('请先选择预测月份'); return; }
+    if (readOnly) { message.warning('历史月份仅支持查看，不能同步已完成'); return; }
     setSyncing(true);
     try {
       const res = await syncForecastCompleted(selectedMonth);
-      message.success(`同步完成，命中并更新 ${res.data?.matched || 0} 条为「已完成」`);
+      const source = res.data?.completedFileName ? `，来源：${res.data.completedFileName}` : '';
+      message.success(`同步完成，命中并更新 ${res.data?.matched || 0} 条为「已完成」${source}`);
       // 触发子组件刷新
       setRefreshKey(k => k + 1);
     } catch (err: any) {
@@ -108,7 +153,7 @@ export default function ForecastAnalysis() {
   const handleExport = async () => {
     if (!selectedMonth) { message.warning('请先选择预测月份'); return; }
     try {
-      const res: any = await exportForecast(selectedMonth);
+      const res: any = await exportForecast(selectedMonth, filterParams);
       const blob = new Blob([res], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -120,6 +165,16 @@ export default function ForecastAnalysis() {
   };
 
   const [refreshKey, setRefreshKey] = useState(0);
+  const managerOptions = (filterOptions.managerOptions || []).map((item: any) => ({
+    label: item.nickName || item.userName || item.label || item.name,
+    value: item.userId || item.value || item.id,
+  })).filter((item: any) => item.value);
+  const groupOptions = (filterOptions.groupOptions || []).map((item: any) => ({
+    label: item.deptName || item.label || item.name,
+    value: item.deptId || item.value || item.id,
+  })).filter((item: any) => item.value);
+  const isGroupFilter = ['manager', 'director', 'admin', 'sysadmin'].includes(filterOptions.roleLevel || '');
+  const isTeamLead = filterOptions.roleLevel === 'team_lead';
 
   return (
     <div className="weekly-analysis-page dashboard-page">
@@ -138,7 +193,31 @@ export default function ForecastAnalysis() {
             options={months.map(m => ({ label: m, value: m }))}
             notFoundContent="暂无数据"
           />
-          <Button icon={<SyncOutlined />} loading={syncing} onClick={handleSync}>同步已完成</Button>
+          {isTeamLead && (
+            <Select
+              mode="multiple"
+              allowClear
+              maxTagCount="responsive"
+              style={{ minWidth: 220 }}
+              placeholder="筛选客户经理"
+              value={selectedManagerIds}
+              onChange={setSelectedManagerIds}
+              options={managerOptions}
+            />
+          )}
+          {isGroupFilter && (
+            <Select
+              mode="multiple"
+              allowClear
+              maxTagCount="responsive"
+              style={{ minWidth: 220 }}
+              placeholder="筛选组别"
+              value={selectedDeptIds}
+              onChange={setSelectedDeptIds}
+              options={groupOptions}
+            />
+          )}
+          <Button icon={<SyncOutlined />} loading={syncing} onClick={handleSync} disabled={!selectedMonth || readOnly}>对齐已完成</Button>
           <Button icon={<ExportOutlined />} onClick={handleExport} disabled={!selectedMonth}>导出</Button>
           <Button icon={<ReloadOutlined />} onClick={() => { loadMonths(); setRefreshKey(k => k + 1); }}>刷新</Button>
         </Space>
@@ -153,23 +232,26 @@ export default function ForecastAnalysis() {
             children: (
               <FillPanel
                 month={selectedMonth}
-                uploadMonth={uploadMonth}
-                setUploadMonth={setUploadMonth}
+                currentMonth={currentMonth}
+                readOnly={readOnly}
+                filters={filterParams}
+                canDelete={!!filterOptions.canDelete}
                 uploading={uploading}
                 onUpload={handleUpload}
                 refreshKey={refreshKey}
+                onChanged={() => setRefreshKey(k => k + 1)}
               />
             ),
           },
           {
             key: 'analysis',
             label: '预测分析',
-            children: <AnalysisPanel month={selectedMonth} refreshKey={refreshKey} />,
+            children: <AnalysisPanel month={selectedMonth} filters={filterParams} refreshKey={refreshKey} />,
           },
           {
             key: 'pivot',
             label: '高级透视',
-            children: <PivotPanel month={selectedMonth} refreshKey={refreshKey} />,
+            children: <PivotPanel month={selectedMonth} filters={filterParams} refreshKey={refreshKey} />,
           },
         ]}
       />
@@ -179,26 +261,30 @@ export default function ForecastAnalysis() {
 
 /* ============================ 填报 ============================ */
 
-function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, refreshKey }: {
+function FillPanel({ month, currentMonth, readOnly, filters, canDelete, uploading, onUpload, refreshKey, onChanged }: {
   month: string;
-  uploadMonth: Dayjs;
-  setUploadMonth: (d: Dayjs) => void;
+  currentMonth: string;
+  readOnly: boolean;
+  filters: ForecastFilterParams;
+  canDelete: boolean;
   uploading: boolean;
   onUpload: (file: File) => Promise<boolean>;
   refreshKey: number;
+  onChanged: () => void;
 }) {
   const { message } = App.useApp();
   const [activeSheet, setActiveSheet] = useState<string>(FORECAST_SHEETS[0].key);
   const [sheetStates, setSheetStates] = useState<Record<string, SheetState>>(emptySheetStates);
-  const [managerFilter, setManagerFilter] = useState('');
   const [customerFilter, setCustomerFilter] = useState('');
+  const [selectedRowKeys, setSelectedRowKeys] = useState<number[]>([]);
+  const [deleting, setDeleting] = useState(false);
 
   const loadSheet = useCallback(async (sheetKey: string) => {
     if (!month) return;
     setSheetStates(prev => ({ ...prev, [sheetKey]: { ...prev[sheetKey], loading: true } }));
     try {
       const [dataRes, colRes] = await Promise.all([
-        getForecastSheetData(month, sheetKey),
+        getForecastSheetData(month, sheetKey, filters),
         getForecastSheetColumns(sheetKey),
       ]);
       const rawColumns = (colRes.data || []).map((c: any) => ({
@@ -213,21 +299,24 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
     } catch {
       setSheetStates(prev => ({ ...prev, [sheetKey]: { ...prev[sheetKey], loading: false } }));
     }
-  }, [month]);
+  }, [month, filters]);
 
   // 月份/刷新变化时，重置缓存并加载当前 sheet
   useEffect(() => {
     setSheetStates(emptySheetStates());
+    setSelectedRowKeys([]);
     if (month) loadSheet(activeSheet);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, refreshKey]);
+  }, [month, refreshKey, filters]);
 
   const handleTabChange = (key: string) => {
     setActiveSheet(key);
+    setSelectedRowKeys([]);
     if (!sheetStates[key]?.loaded) loadSheet(key);
   };
 
   const handleStatusChange = async (sheetKey: string, rowKey: number, id: number, status: string) => {
+    if (readOnly) { message.warning('历史月份仅支持查看，不能修改完成情况'); return; }
     try {
       await updateForecastStatus(id, status);
       setSheetStates(prev => ({
@@ -243,6 +332,22 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
     }
   };
 
+  const handleDelete = async () => {
+    if (!selectedRowKeys.length) { message.warning('请先选择要删除的数据'); return; }
+    if (readOnly) { message.warning('历史月份仅支持查看，不能删除'); return; }
+    setDeleting(true);
+    try {
+      await deleteForecastRows(selectedRowKeys);
+      message.success(`已删除 ${selectedRowKeys.length} 条预测数据`);
+      setSelectedRowKeys([]);
+      await loadSheet(activeSheet);
+      onChanged();
+    } catch (err: any) {
+      message.error(err?.msg || err?.message || '删除失败');
+    }
+    setDeleting(false);
+  };
+
   const buildColumns = (sheetKey: string, rawColumns: any[]) => ([
     {
       title: '完成情况',
@@ -255,6 +360,7 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
           size="small"
           style={{ width: 130 }}
           value={status}
+          disabled={readOnly}
           onChange={(val) => handleStatusChange(sheetKey, record._rowKey, record._id, val)}
           options={FORECAST_STATUS.map(s => ({
             value: s,
@@ -269,7 +375,7 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
   if (!month) {
     return (
       <div className="dashboard-glass-card">
-        <UploadBar uploadMonth={uploadMonth} setUploadMonth={setUploadMonth} uploading={uploading} onUpload={onUpload} />
+        <UploadBar currentMonth={currentMonth} disabled={readOnly} uploading={uploading} onUpload={onUpload} />
         <Empty description="暂无预测数据，请选择月份并上传预测表" style={{ padding: '48px 0' }} />
       </div>
     );
@@ -277,10 +383,20 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
 
   return (
     <div className="dashboard-glass-card">
-      <UploadBar uploadMonth={uploadMonth} setUploadMonth={setUploadMonth} uploading={uploading} onUpload={onUpload} />
+      <UploadBar currentMonth={currentMonth} disabled={readOnly} uploading={uploading} onUpload={onUpload} />
       <Space wrap style={{ marginBottom: 16 }}>
-        <Input allowClear prefix={<SearchOutlined />} placeholder="客户经理" value={managerFilter} onChange={(e) => setManagerFilter(e.target.value)} style={{ width: 180 }} />
         <Input allowClear prefix={<SearchOutlined />} placeholder="客户名称" value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} style={{ width: 220 }} />
+        {canDelete && (
+          <Button
+            danger
+            icon={<DeleteOutlined />}
+            loading={deleting}
+            disabled={readOnly || !selectedRowKeys.length}
+            onClick={handleDelete}
+          >
+            删除选中
+          </Button>
+        )}
       </Space>
       <Tabs
         activeKey={activeSheet}
@@ -288,7 +404,7 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
         type="card"
         items={FORECAST_SHEETS.map(s => {
           const st = sheetStates[s.key];
-          const filteredData = filterForecastRows(st?.data || [], managerFilter, customerFilter);
+          const filteredData = filterForecastRows(st?.data || [], customerFilter);
           return {
             key: s.key,
             label: <span>{s.label}{st?.loaded ? <span style={{ color: '#8c8c8c', marginLeft: 4 }}>({filteredData.length})</span> : null}</span>,
@@ -296,15 +412,25 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
               <Spin spinning={st?.loading || false}>
                 {st?.loaded ? (
                   filteredData.length > 0 ? (
+                    (() => {
+                      const columns = buildColumns(s.key, st.columns);
+                      const scrollX = Math.max(900, columns.reduce((sum, col) => sum + (Number(col.width) || 140), 0));
+                      return (
                     <Table
-                      columns={buildColumns(s.key, st.columns)}
+                      columns={columns}
                       dataSource={filteredData}
-                      rowKey="_rowKey"
+                      rowKey="_id"
                       size="small"
                       bordered
-                      scroll={{ x: 'max-content' }}
+                      rowSelection={canDelete && !readOnly ? {
+                        selectedRowKeys,
+                        onChange: (keys) => setSelectedRowKeys(keys as number[]),
+                      } : undefined}
+                      scroll={{ x: scrollX }}
                       pagination={filteredData.length > 50 ? { pageSize: 50, showSizeChanger: true, showTotal: t => `共 ${t} 条` } : false}
                     />
+                      );
+                    })()
                   ) : <Empty description="该表暂无数据" />
                 ) : <div style={{ textAlign: 'center', padding: 40, color: '#8c8c8c' }}>加载中...</div>}
               </Spin>
@@ -316,27 +442,27 @@ function FillPanel({ month, uploadMonth, setUploadMonth, uploading, onUpload, re
   );
 }
 
-function UploadBar({ uploadMonth, setUploadMonth, uploading, onUpload }: {
-  uploadMonth: Dayjs;
-  setUploadMonth: (d: Dayjs) => void;
+function UploadBar({ currentMonth, disabled, uploading, onUpload }: {
+  currentMonth: string;
+  disabled: boolean;
   uploading: boolean;
   onUpload: (file: File) => Promise<boolean>;
 }) {
   return (
     <Space wrap style={{ marginBottom: 16 }}>
       <span style={{ color: '#6b7280' }}>上传月份</span>
-      <DatePicker picker="month" value={uploadMonth} onChange={(d) => d && setUploadMonth(d)} allowClear={false} style={{ width: 130 }} />
-      <Upload showUploadList={false} accept=".xlsx,.xls" beforeUpload={(file) => { onUpload(file); return false; }}>
-        <Button icon={<UploadOutlined />} type="primary" loading={uploading}>上传预测数据</Button>
+      <Tag color={disabled ? 'default' : 'blue'}>{currentMonth}</Tag>
+      <Upload showUploadList={false} accept=".xlsx,.xls" beforeUpload={(file) => { onUpload(file); return false; }} disabled={disabled}>
+        <Button icon={<UploadOutlined />} type="primary" loading={uploading} disabled={disabled}>上传预测数据</Button>
       </Upload>
-      <Tag color="blue">导入新签/存量开票/存量回款 3 张表；同人同月覆盖</Tag>
+      <Tag color={disabled ? 'orange' : 'blue'}>{disabled ? '历史月份只读' : '按业务主键导入，已有数据更新，无数据新增'}</Tag>
     </Space>
   );
 }
 
 /* ============================ 分析 ============================ */
 
-function AnalysisPanel({ month, refreshKey }: { month: string; refreshKey: number }) {
+function AnalysisPanel({ month, filters, refreshKey }: { month: string; filters: ForecastFilterParams; refreshKey: number }) {
   const [loading, setLoading] = useState(false);
   const [overview, setOverview] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
@@ -347,16 +473,16 @@ function AnalysisPanel({ month, refreshKey }: { month: string; refreshKey: numbe
     setLoading(true);
     try {
       const [o, s, d] = await Promise.all([
-        getForecastOverview(month),
-        getForecastSummary(month),
-        getForecastDiff(month),
+        getForecastOverview(month, filters),
+        getForecastSummary(month, filters),
+        getForecastDiff(month, filters),
       ]);
       setOverview(o.data); setSummary(s.data); setDiff(d.data);
     } catch {
       setOverview(null); setSummary(null); setDiff(null);
     }
     setLoading(false);
-  }, [month]);
+  }, [month, filters]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
@@ -382,11 +508,11 @@ function AnalysisPanel({ month, refreshKey }: { month: string; refreshKey: numbe
             columns={overviewCols}
             size="small" pagination={false} bordered
             className="anomaly-detail-table"
-            scroll={{ x: 'max-content' }}
+            scroll={{ x: 860 }}
           />
         </div>
 
-        <SummaryTable title="新签及新签开票收入汇总" table={summary?.xinqian} />
+        <SummaryTable title="全年可计入收入汇总" table={summary?.xinqian} />
         <SummaryTable title="存量开票收入汇总" table={summary?.kaipiao} />
         <SummaryTable title="存量回款汇总" table={summary?.huikuan} />
 
@@ -397,15 +523,13 @@ function AnalysisPanel({ month, refreshKey }: { month: string; refreshKey: numbe
             dataSource={diff?.rows || []}
             columns={[
               { title: '类别', dataIndex: 'category', key: 'category', width: 120 },
-              { title: '已完成累计', dataIndex: 'doneAccum', key: 'doneAccum', align: 'right' as const, render: money },
-              { title: '本月预测', dataIndex: 'monthForecast', key: 'monthForecast', align: 'right' as const, render: money },
-              { title: `${diff?.year || ''}年预计完成`, dataIndex: 'predicted', key: 'predicted', align: 'right' as const, render: money },
-              { title: `${(diff?.year || 1) - 1}年同期`, dataIndex: 'lastYearSame', key: 'lastYearSame', align: 'right' as const, render: money },
-              { title: '差异', dataIndex: 'diff', key: 'diff', align: 'right' as const, render: money },
+              { title: `${diff?.monthLabel || ''}月预测`, dataIndex: 'monthForecast', key: 'monthForecast', align: 'right' as const, render: money },
+              { title: `${diff?.lastYearMonthLabel || ''}月完成`, dataIndex: 'lastYearCompleted', key: 'lastYearCompleted', align: 'right' as const, render: money },
+              { title: '差异（本月-同期）', dataIndex: 'diff', key: 'diff', align: 'right' as const, render: money },
             ]}
             size="small" pagination={false} bordered
             className="anomaly-detail-table"
-            scroll={{ x: 'max-content' }}
+            scroll={{ x: 720 }}
             summary={() => diff?.total ? (
               <Table.Summary.Row className="subtotal-row">
                 <Table.Summary.Cell index={0}>合计</Table.Summary.Cell>
@@ -427,6 +551,7 @@ function SummaryTable({ title, table }: { title: string; table: any }) {
   const cols = columns.map((c: string, i: number) => i === 0
     ? { title: c, dataIndex: 'category', key: 'category', width: 140 }
     : { title: c, dataIndex: `col${i}`, key: `col${i}`, align: 'right' as const, render: money });
+  const scrollX = Math.max(720, cols.length * 140);
   return (
     <div className="chart-container weekly-section">
       <div className="chart-title">{title}【单位：元】</div>
@@ -436,7 +561,7 @@ function SummaryTable({ title, table }: { title: string; table: any }) {
         columns={cols}
         size="small" pagination={false} bordered
         className="anomaly-detail-table"
-        scroll={{ x: 'max-content' }}
+        scroll={{ x: scrollX }}
         summary={() => (table.total && table.total.length) ? (
           <Table.Summary.Row className="subtotal-row">
             <Table.Summary.Cell index={0}>总计</Table.Summary.Cell>
@@ -460,7 +585,7 @@ interface PivotSheetState {
   loaded: boolean;
 }
 
-function PivotPanel({ month, refreshKey }: { month: string; refreshKey: number }) {
+function PivotPanel({ month, filters, refreshKey }: { month: string; filters: ForecastFilterParams; refreshKey: number }) {
   const [states, setStates] = useState<Record<string, PivotSheetState>>(() => {
     const init: Record<string, PivotSheetState> = {};
     FORECAST_SHEETS.forEach(s => { init[s.key] = { data: [], fields: [], config: EMPTY_CONFIG, loading: false, loaded: false }; });
@@ -472,12 +597,13 @@ function PivotPanel({ month, refreshKey }: { month: string; refreshKey: number }
     setStates(prev => ({ ...prev, [sheetKey]: { ...prev[sheetKey], loading: true } }));
     try {
       const [dataRes, fieldsRes, configRes] = await Promise.all([
-        getForecastPivotData(month, sheetKey),
+        getForecastPivotData(month, sheetKey, filters),
         getForecastPivotFields(sheetKey),
         getForecastPivotConfig(sheetKey).catch(() => ({ data: null })),
       ]);
       let config = EMPTY_CONFIG;
       if (configRes.data?.configJson) { try { config = JSON.parse(configRes.data.configJson); } catch {} }
+      config = withoutThousandSeparator(config);
       setStates(prev => ({
         ...prev,
         [sheetKey]: {
@@ -489,7 +615,7 @@ function PivotPanel({ month, refreshKey }: { month: string; refreshKey: number }
     } catch {
       setStates(prev => ({ ...prev, [sheetKey]: { ...prev[sheetKey], loading: false } }));
     }
-  }, [month]);
+  }, [month, filters]);
 
   // 月份/刷新变化：重置加载状态
   useEffect(() => {
@@ -499,7 +625,7 @@ function PivotPanel({ month, refreshKey }: { month: string; refreshKey: number }
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, refreshKey]);
+  }, [month, refreshKey, filters]);
 
   const handleConfigChange = useCallback((sheetKey: string, config: PivotConfig) => {
     setStates(prev => ({ ...prev, [sheetKey]: { ...prev[sheetKey], config } }));
@@ -510,7 +636,7 @@ function PivotPanel({ month, refreshKey }: { month: string; refreshKey: number }
   useEffect(() => {
     if (month && !states[active]?.loaded) loadSheet(active);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, active, refreshKey]);
+  }, [month, active, refreshKey, filters]);
 
   if (!month) return <div className="dashboard-glass-card"><Empty description="请选择预测月份" style={{ padding: '48px 0' }} /></div>;
 

@@ -68,7 +68,9 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
     @Override
     public int deleteByIds(Long[] ids)
     {
-        return mojiadiMapper.deleteByIds(ids);
+        int rows = mojiadiMapper.deleteByIds(ids);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "mojiadi", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     @Override

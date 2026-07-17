@@ -13,7 +13,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="rowIndex"       column="row_index"       />
         <result property="dataJson"       column="data_json"       />
         <result property="completeStatus" column="complete_status" />
+        <result property="businessKey"    column="business_key"    />
         <result property="responsible"    column="responsible"     />
+        <result property="responsibleUserId" column="responsible_user_id" />
+        <result property="responsibleDeptId" column="responsible_dept_id" />
         <result property="customerName"   column="customer_name"   />
         <result property="productModule"  column="product_module"  />
         <result property="contractNo"     column="contract_no"     />
@@ -26,34 +29,103 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectByMonthAndSheet" resultMap="CrmForecastDataResult">
         select d.* from crm_forecast_data d
-        join crm_forecast_upload u on d.upload_id = u.id
+        left join crm_forecast_upload u on u.id = d.upload_id
         where d.forecast_month = #{forecastMonth} and d.sheet_type = #{sheetType}
-        <if test="uploaderId != null"> and u.uploader_id = #{uploaderId}</if>
+        and (u.status is null or u.status != '已汇总')
+        <if test="visibleUserIds != null and visibleUserIds.size() > 0">
+            and d.responsible_user_id in
+            <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        </if>
+        <if test="managerUserIds != null and managerUserIds.size() > 0">
+            and d.responsible_user_id in
+            <foreach collection="managerUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        </if>
+        <if test="deptIds != null and deptIds.size() > 0">
+            and d.responsible_dept_id in
+            <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">#{deptId}</foreach>
+        </if>
         order by d.upload_id, d.row_index
     </select>
 
     <select id="selectByMonth" resultMap="CrmForecastDataResult">
         select d.* from crm_forecast_data d
-        join crm_forecast_upload u on d.upload_id = u.id
+        left join crm_forecast_upload u on u.id = d.upload_id
         where d.forecast_month = #{forecastMonth}
-        <if test="uploaderId != null"> and u.uploader_id = #{uploaderId}</if>
+        and (u.status is null or u.status != '已汇总')
+        <if test="visibleUserIds != null and visibleUserIds.size() > 0">
+            and d.responsible_user_id in
+            <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        </if>
+        <if test="managerUserIds != null and managerUserIds.size() > 0">
+            and d.responsible_user_id in
+            <foreach collection="managerUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        </if>
+        <if test="deptIds != null and deptIds.size() > 0">
+            and d.responsible_dept_id in
+            <foreach collection="deptIds" item="deptId" open="(" separator="," close=")">#{deptId}</foreach>
+        </if>
         order by d.sheet_type, d.upload_id, d.row_index
+    </select>
+
+    <select id="selectMonthsByResponsibleUserIds" resultType="String">
+        select distinct d.forecast_month from crm_forecast_data d
+        left join crm_forecast_upload u on u.id = d.upload_id
+        where (u.status is null or u.status != '已汇总')
+        <if test="visibleUserIds != null and visibleUserIds.size() > 0">
+            and d.responsible_user_id in
+            <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        </if>
+        order by d.forecast_month desc
     </select>
 
     <select id="selectById" resultMap="CrmForecastDataResult">
         select * from crm_forecast_data where id = #{id}
     </select>
 
+    <select id="selectByBusinessKey" resultMap="CrmForecastDataResult">
+        select * from crm_forecast_data
+        where forecast_month = #{forecastMonth}
+          and sheet_type = #{sheetType}
+          and responsible_user_id = #{responsibleUserId}
+          and business_key = #{businessKey}
+        order by id asc
+        limit 1
+    </select>
+
     <insert id="batchInsert">
         insert into crm_forecast_data
             (upload_id, batch_no, forecast_month, sheet_type, row_index, data_json, complete_status,
-             responsible, customer_name, product_module, contract_no, payment_round, category, amount, income, create_time, update_time)
+             business_key, responsible, responsible_user_id, responsible_dept_id, customer_name, product_module,
+             contract_no, payment_round, category, amount, income, create_time, update_time)
         values
         <foreach collection="list" item="item" separator=",">
             (#{item.uploadId}, #{item.batchNo}, #{item.forecastMonth}, #{item.sheetType}, #{item.rowIndex}, #{item.dataJson}, #{item.completeStatus},
-             #{item.responsible}, #{item.customerName}, #{item.productModule}, #{item.contractNo}, #{item.paymentRound}, #{item.category}, #{item.amount}, #{item.income}, now(), now())
+             #{item.businessKey}, #{item.responsible}, #{item.responsibleUserId}, #{item.responsibleDeptId}, #{item.customerName},
+             #{item.productModule}, #{item.contractNo}, #{item.paymentRound}, #{item.category}, #{item.amount}, #{item.income}, now(), now())
         </foreach>
     </insert>
+
+    <update id="updateByBusinessKey" parameterType="CrmForecastData">
+        update crm_forecast_data
+        set upload_id = #{uploadId},
+            batch_no = #{batchNo},
+            row_index = #{rowIndex},
+            data_json = #{dataJson},
+            complete_status = #{completeStatus},
+            business_key = #{businessKey},
+            responsible = #{responsible},
+            responsible_user_id = #{responsibleUserId},
+            responsible_dept_id = #{responsibleDeptId},
+            customer_name = #{customerName},
+            product_module = #{productModule},
+            contract_no = #{contractNo},
+            payment_round = #{paymentRound},
+            category = #{category},
+            amount = #{amount},
+            income = #{income},
+            update_time = now()
+        where id = #{id}
+    </update>
 
     <update id="updateStatus">
         update crm_forecast_data set complete_status = #{status}, update_time = now() where id = #{id}
@@ -61,5 +133,30 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <delete id="deleteByUploadId">
         delete from crm_forecast_data where upload_id = #{uploadId}
+    </delete>
+
+    <delete id="deleteByMonth">
+        delete from crm_forecast_data where forecast_month = #{forecastMonth}
+    </delete>
+
+    <delete id="deleteByMonthAndResponsibleUserIds">
+        delete from crm_forecast_data
+        where forecast_month = #{forecastMonth}
+          and responsible_user_id in
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+    </delete>
+
+    <delete id="deleteDuplicatesByBusinessKey">
+        delete from crm_forecast_data
+        where forecast_month = #{forecastMonth}
+          and sheet_type = #{sheetType}
+          and responsible_user_id = #{responsibleUserId}
+          and business_key = #{businessKey}
+          and id != #{keepId}
+    </delete>
+
+    <delete id="deleteByIds">
+        delete from crm_forecast_data where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
     </delete>
 </mapper>

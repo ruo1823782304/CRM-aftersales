@@ -54,6 +54,7 @@ public class CrmCustomerServiceController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmCustomerService service)
     {
+        if (!CrmRoleLevelUtils.isAdmin()) { return AjaxResult.error("无操作权限"); }
         // 写入范围校验：员工仅本人，管理层同部互写、不含员工
         Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         if (writableUserIds != null) {
@@ -87,7 +88,7 @@ public class CrmCustomerServiceController extends BaseController
     @DeleteMapping("/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
     {
-        if (!CrmRoleLevelUtils.canDelete()) { return AjaxResult.error("无操作权限"); }
+        if (!CrmRoleLevelUtils.isAdmin()) { return AjaxResult.error("无操作权限"); }
         // 数据权限：非超管只能删除自身可操作范围内（本人/本部门及以下）的记录
         Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
         if (operableUserIds != null) {
@@ -106,6 +107,10 @@ public class CrmCustomerServiceController extends BaseController
     public void export(HttpServletResponse response, CrmCustomerService query,
                        @RequestParam(required = false) String ids)
     {
+        if (!CrmRoleLevelUtils.isAdmin()) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
         CrmDataScopeUtils.setResponsibleScope(query, true);
         List<CrmCustomerService> list;
         if (ids != null && !ids.isEmpty()) {
@@ -131,6 +136,10 @@ public class CrmCustomerServiceController extends BaseController
     @GetMapping("/importTemplate")
     public void importTemplate(HttpServletResponse response) throws Exception
     {
+        if (!CrmRoleLevelUtils.isAdmin()) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
         XSSFWorkbook wb = new XSSFWorkbook();
         XSSFSheet sheet = wb.createSheet("客户服务导入");
 
@@ -174,6 +183,7 @@ public class CrmCustomerServiceController extends BaseController
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file) throws Exception
     {
+        if (!CrmRoleLevelUtils.isAdmin()) { return AjaxResult.error("无操作权限"); }
         Workbook wbk = WorkbookFactory.create(file.getInputStream());
         Sheet sheet = wbk.getSheetAt(0);
 

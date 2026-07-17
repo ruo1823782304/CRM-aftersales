@@ -52,7 +52,8 @@ const initialFilters: ServiceFilterState = {
 
 export default function ServiceList() {
   const { modal, message } = App.useApp();
-  const { canDelete } = usePermission();
+  const { roleLevel } = usePermission();
+  const isAdmin = roleLevel === 'admin' || roleLevel === 'sysadmin';
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<ServiceRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -290,11 +291,15 @@ export default function ServiceList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
-              <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openAddModal}>新增</SemiButton>
-              <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
-              <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</SemiButton>
-              <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>数据导入</SemiButton>
-              {canDelete && <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>}
+              {isAdmin && (
+                <>
+                  <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openAddModal}>新增</SemiButton>
+                  <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
+                  <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</SemiButton>
+                  <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>数据导入</SemiButton>
+                  <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>
+                </>
+              )}
             </>
           }
           freeze={
@@ -312,7 +317,7 @@ export default function ServiceList() {
       <SemiTableCard>
         <FreezableTable<ServiceRecord>
           sticky={{ offsetHeader: searchBarH + 6 }}
-          rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
+          rowSelection={isAdmin ? { selectedRowKeys, onChange: setSelectedRowKeys } : undefined}
           columns={columns}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}

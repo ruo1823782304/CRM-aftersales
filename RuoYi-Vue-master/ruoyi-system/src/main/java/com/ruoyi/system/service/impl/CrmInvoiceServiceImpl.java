@@ -21,6 +21,7 @@ import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
+import com.ruoyi.system.utils.CrmChangeTimeUtils;
 import com.ruoyi.system.utils.CrmChangeCountValidator;
 
 /**
@@ -100,6 +101,7 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     public int insertCrmInvoice(CrmInvoice crmInvoice)
     {
         fillResponsibleUserId(crmInvoice);
+        fillCumulativeChangeTime(crmInvoice);
         validateChangeCount(crmInvoice);
         // 写入时原样保留来源 focus（导入/新增），不在此刻计算；由每周五定时任务统一修正
         crmInvoice.setCreateTime(DateUtils.getNowDate());
@@ -113,6 +115,7 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
     public int updateCrmInvoice(CrmInvoice crmInvoice)
     {
         fillResponsibleUserId(crmInvoice);
+        fillCumulativeChangeTime(crmInvoice);
         validateChangeCount(crmInvoice);
         // 写入时原样保留 focus（关注标识仅 admin 可改，校验在 Controller.edit）；由每周五定时任务统一修正
         crmInvoice.setUpdateTime(DateUtils.getNowDate());
@@ -122,16 +125,27 @@ public class CrmInvoiceServiceImpl implements ICrmInvoiceService
         return rows;
     }
 
+    private void fillCumulativeChangeTime(CrmInvoice invoice)
+    {
+        if ("否".equals(invoice.getNeedChange())) invoice.setExpectedChangeTime(null);
+        invoice.setCumulativeChangeTime(CrmChangeTimeUtils.calculate(
+                invoice.getExpectedChangeTime(), invoice.getFirstInvoiceTime()));
+    }
+
     @Override
     public int deleteCrmInvoiceByIds(Long[] ids)
     {
-        return crmInvoiceMapper.deleteCrmInvoiceByIds(ids);
+        int rows = crmInvoiceMapper.deleteCrmInvoiceByIds(ids);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "invoice", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     @Override
     public int deleteCrmInvoiceById(Long id)
     {
-        return crmInvoiceMapper.deleteCrmInvoiceById(id);
+        int rows = crmInvoiceMapper.deleteCrmInvoiceById(id);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "invoice", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     /** 导入时 upsert：回款笔次相同则覆盖，否则新增 */

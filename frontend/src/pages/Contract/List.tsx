@@ -7,6 +7,7 @@ import { listContracts, updateContract, exportContracts, downloadContractTemplat
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
+import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { getColumnKey, useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -50,9 +51,11 @@ const focusColor: Record<string, 'amber' | 'blue' | 'cyan' | 'green' | 'grey' | 
   '大于90天': 'green',
   '已完成': 'green',
 };
-const numFmt = (v: any) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-// 与 numFmt 配套：去掉千分位逗号，保留数字/小数点/负号，否则 InputNumber 解析到逗号即截断（777,000→777）并在重渲染时清空
-const numParser = (v: any) => `${v}`.replace(/[^\d.-]/g, '');
+const plainAmount = (value: any) => {
+  if (value == null || value === '') return '-';
+  const fixed = Number(value).toFixed(2);
+  return fixed.endsWith('.00') ? fixed.slice(0, -3) : fixed.replace(/0+$/, '').replace(/\.$/, '');
+};
 
 const defaultWidths: Record<string, number> = {
   focus: 90, responsible: 100, customerName: 150, productMode: 130,
@@ -85,6 +88,7 @@ const normalizeStringValue = (value: unknown) => {
 
 export default function ContractList() {
   const { modal, message } = App.useApp();
+  const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('contract');
   const { canDelete } = usePermission();
   const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
@@ -155,8 +159,8 @@ export default function ContractList() {
     setLoading(true);
     listContracts({ pageNum, pageSize, ...params })
       .then((res) => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+      .finally(() => { setLoading(false); refreshSubmitStatus(); });
+  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -277,9 +281,9 @@ export default function ContractList() {
   };
 
   const recalcDiff = () => {
-    const actual = modalForm.getFieldValue('actualAmount') || 0;
-    const estimated = modalForm.getFieldValue('estimatedAmount') || 0;
-    modalForm.setFieldsValue({ diffAmount: (actual as number) - (estimated as number) });
+    const actual = Number(modalForm.getFieldValue('actualAmount') || 0);
+    const estimated = Number(modalForm.getFieldValue('estimatedAmount') || 0);
+    modalForm.setFieldsValue({ diffAmount: actual - estimated });
   };
 
   const handleDelete = () => {
@@ -308,6 +312,7 @@ export default function ContractList() {
       okText: '是', cancelText: '否',
       onOk() {
         return submitWeek('contract').then(() => {
+          markSubmitted();
           message.success('本周数据已提交');
         });
       },
@@ -328,11 +333,11 @@ export default function ContractList() {
     col('productMode', '产品模块'),
     col('canSign', '是否能正常签署', { render: yesNoRender }),
     col('signDate', '预计签署时间'),
-    col('estimatedAmount', '预计维护金额', { align: 'right', render: (v: number) => v?.toLocaleString() }),
-    col('actualAmount', '实际签署金额', { align: 'right', render: (v: number) => v?.toLocaleString() }),
+    col('estimatedAmount', '预计维护金额', { align: 'right', render: plainAmount }),
+    col('actualAmount', '实际签署金额', { align: 'right', render: plainAmount }),
     col('diffAmount', '差异金额', {
       align: 'right',
-      render: (v: number) => <span style={{ color: v < 0 ? '#D92D20' : '#039855' }}>{v?.toLocaleString()}</span>,
+      render: (v: number) => <span style={{ color: v < 0 ? '#D92D20' : '#039855' }}>{plainAmount(v)}</span>,
     }),
     col('maintainStart', '维护开始时间'),
     col('maintainEnd', '维护结束时间'),
@@ -495,7 +500,7 @@ export default function ContractList() {
             <div className="semi-contract-action-group">
               <Button theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</Button>
               <Button theme="light" type="tertiary" onClick={handleReset}>重置</Button>
-              <Button theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</Button>
+              <Button theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</Button>
               <Button theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</Button>
               <Button theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</Button>
               <Button theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>数据导入</Button>
@@ -623,13 +628,13 @@ export default function ContractList() {
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="estimatedAmount" label="预计维护金额" style={{ marginBottom: 0, width: 200 }}>
-                <InputNumber style={{ width: '100%' }} formatter={numFmt} parser={numParser} onChange={recalcDiff} />
+                <InputNumber style={{ width: '100%' }} onChange={recalcDiff} />
               </Form.Item>
               <Form.Item name="actualAmount" label="实际签署金额" style={{ marginBottom: 0, width: 200 }}>
-                <InputNumber style={{ width: '100%' }} formatter={numFmt} parser={numParser} onChange={recalcDiff} />
+                <InputNumber style={{ width: '100%' }} onChange={recalcDiff} />
               </Form.Item>
               <Form.Item name="diffAmount" label="差异金额" style={{ marginBottom: 0, width: 200 }}>
-                <InputNumber readOnly style={{ width: '100%' }} formatter={numFmt} parser={numParser} />
+                <InputNumber readOnly style={{ width: '100%' }} />
               </Form.Item>
             </AntSpace>
 

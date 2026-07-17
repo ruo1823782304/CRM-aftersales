@@ -71,6 +71,20 @@ public class CrmCustomerServiceDoneController extends BaseController
         return toAjax(doneService.insert(done));
     }
 
+    @PreAuthorize("@ss.hasPermi('system:customerServiceDone:edit')")
+    @Log(title = "客户服务已完成", businessType = BusinessType.UPDATE)
+    @PutMapping
+    public AjaxResult edit(@RequestBody CrmCustomerServiceDone done)
+    {
+        CrmCustomerServiceDone cur = done.getId() != null ? doneService.selectById(done.getId()) : null;
+        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        if (writableUserIds != null && cur != null
+                && !CrmDataScopeUtils.isOperable(writableUserIds, cur.getResponsibleUserId())) {
+            return AjaxResult.error("无权修改该数据");
+        }
+        return toAjax(doneService.update(done));
+    }
+
     @PreAuthorize("@ss.hasPermi('system:customerServiceDone:remove')")
     @Log(title = "客户服务已完成", businessType = BusinessType.DELETE)
     @DeleteMapping("/{ids}")

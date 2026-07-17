@@ -3,7 +3,6 @@ package com.ruoyi.system.service.impl;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
-import java.text.SimpleDateFormat;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -172,6 +171,13 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             log.setSubmitTime(new Date());
             updateLogMapper.insertCrmWeeklyUpdateLog(log);
         }
+    }
+
+    @Override
+    public boolean isWeekSubmitted(Long userId, String moduleType)
+    {
+        CrmWeeklyUpdateLog log = updateLogMapper.selectByUserModuleWeek(userId, moduleType, getCurrentWeekKey());
+        return log != null && Integer.valueOf(1).equals(log.getSubmitted());
     }
 
     @Override
@@ -684,10 +690,11 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
     {
         Sheet sheet = wb.createSheet(sheetName);
 
-        // 金额列统一两位小数显示（仅展示，不改底层数值）；日期统一按天 yyyy/MM/dd
+        // 金额列统一两位小数显示（仅展示，不改底层数值）；日期写入真实日期类型
         org.apache.poi.ss.usermodel.CellStyle amountStyle = wb.createCellStyle();
         amountStyle.setDataFormat(wb.createDataFormat().getFormat("0.00"));
-        SimpleDateFormat dateOnlyFmt = new SimpleDateFormat("yyyy/MM/dd");
+        org.apache.poi.ss.usermodel.CellStyle dateStyle = wb.createCellStyle();
+        dateStyle.setDataFormat(wb.createDataFormat().getFormat("yyyy/m/d"));
 
         // 收集带 @Excel 的字段并按 sort 升序排列
         List<Field> fields = new ArrayList<>();
@@ -724,8 +731,8 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
                 }
                 else if (v instanceof Date)
                 {
-                    // 汇总下载统一按天展示 yyyy/MM/dd
-                    cell.setCellValue(dateOnlyFmt.format((Date) v));
+                    cell.setCellValue((Date) v);
+                    cell.setCellStyle(dateStyle);
                 }
                 else if (v instanceof Number)
                 {

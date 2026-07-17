@@ -33,8 +33,17 @@ public class CrmForecastData extends BaseEntity
     /** 完成情况(预测本月完成/已完成/本月不可完成) */
     private String completeStatus;
 
+    /** 业务主键(导入去重/覆盖用) */
+    private String businessKey;
+
     /** 责任人(冗余) */
     private String responsible;
+
+    /** 责任人用户ID(冗余) */
+    private Long responsibleUserId;
+
+    /** 责任人部门ID(冗余) */
+    private Long responsibleDeptId;
 
     /** 客户名称(冗余) */
     private String customerName;
@@ -81,8 +90,17 @@ public class CrmForecastData extends BaseEntity
     public String getCompleteStatus() { return completeStatus; }
     public void setCompleteStatus(String completeStatus) { this.completeStatus = completeStatus; }
 
+    public String getBusinessKey() { return businessKey; }
+    public void setBusinessKey(String businessKey) { this.businessKey = businessKey; }
+
     public String getResponsible() { return responsible; }
     public void setResponsible(String responsible) { this.responsible = responsible; }
+
+    public Long getResponsibleUserId() { return responsibleUserId; }
+    public void setResponsibleUserId(Long responsibleUserId) { this.responsibleUserId = responsibleUserId; }
+
+    public Long getResponsibleDeptId() { return responsibleDeptId; }
+    public void setResponsibleDeptId(Long responsibleDeptId) { this.responsibleDeptId = responsibleDeptId; }
 
     public String getCustomerName() { return customerName; }
     public void setCustomerName(String customerName) { this.customerName = customerName; }

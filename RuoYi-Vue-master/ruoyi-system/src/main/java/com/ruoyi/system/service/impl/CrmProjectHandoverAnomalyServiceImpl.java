@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.time.LocalDate;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +15,7 @@ import com.ruoyi.system.domain.CrmProjectHandoverAnomaly;
 import com.ruoyi.system.mapper.CrmProjectHandoverAnomalyMapper;
 import com.ruoyi.system.mapper.CrmProjectHandoverMapper;
 import com.ruoyi.system.service.ICrmProjectHandoverAnomalyService;
+import com.ruoyi.system.utils.CrmHandoverAnomalyUtils;
 
 /**
  * 结项转售后异常Service业务层处理
@@ -125,9 +127,11 @@ public class CrmProjectHandoverAnomalyServiceImpl implements ICrmProjectHandover
         for (CrmProjectHandover h : handovers) {
             CrmProjectHandoverAnomaly existing = anomalyMapper.selectActiveByHandoverId(h.getId());
             if (existing == null) {
+                String situation = calcSituation(h);
+                if (situation.isEmpty()) continue;
                 CrmProjectHandoverAnomaly a = new CrmProjectHandoverAnomaly();
                 a.setHandoverId(h.getId());
-                a.setAnomalySituation(calcSituation(h));
+                a.setAnomalySituation(situation);
                 toInsert.add(a);
             }
         }
@@ -137,10 +141,10 @@ public class CrmProjectHandoverAnomalyServiceImpl implements ICrmProjectHandover
     }
 
     /**
-     * 异常说明计算：流程状态=已打回 → 已打回；否则（待处理且超期）→ 超期未处理
+     * 异常说明计算：仅待处理且超期返回“超期未处理”。
      */
     private String calcSituation(CrmProjectHandover h)
     {
-        return "已打回".equals(h.getFlowStatus()) ? "已打回" : "超期未处理";
+        return CrmHandoverAnomalyUtils.situation(h.getFlowStatus(), h.getFlowArriveTime(), LocalDate.now());
     }
 }

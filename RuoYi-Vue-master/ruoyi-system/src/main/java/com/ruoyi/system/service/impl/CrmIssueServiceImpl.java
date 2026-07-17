@@ -72,7 +72,9 @@ public class CrmIssueServiceImpl implements ICrmIssueService
     @Override
     public int deleteByIds(Long[] ids)
     {
-        return issueMapper.deleteByIds(ids);
+        int rows = issueMapper.deleteByIds(ids);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "issue", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     /**
@@ -139,6 +141,7 @@ public class CrmIssueServiceImpl implements ICrmIssueService
         }
 
         Map<String, Object> result = new HashMap<>();
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), currentUser.getNickName(), "issue", processed); } catch (Exception ignored) {}
         result.put("inserted", processed);
         result.put("skipped", new ArrayList<String>());
         return result;

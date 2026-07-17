@@ -3,7 +3,7 @@ import type { NumberFormat, ShowAs } from './types';
 /** 按格式输出字符串 */
 export function formatValue(val: number | null | undefined, fmt?: NumberFormat): string {
   if (val == null || isNaN(val)) return '';
-  const f = fmt || { kind: 'number', decimals: 2, thousand: true };
+  const f = fmt || { kind: 'number', decimals: 2, thousand: false };
   switch (f.kind) {
     case 'raw':
       return String(val);

@@ -283,6 +283,8 @@ INSERT INTO sys_menu (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`, 
 VALUES (3764,'导出',3706,4,'',NULL,NULL,'',1,0,'F','0','0','system:customerServiceDone:export','#','admin','2026-04-14 12:03:29','',NULL,'') ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), parent_id=VALUES(parent_id), order_num=VALUES(order_num), path=VALUES(path), component=VALUES(component), query=VALUES(query), route_name=VALUES(route_name), is_frame=VALUES(is_frame), is_cache=VALUES(is_cache), menu_type=VALUES(menu_type), visible=VALUES(visible), status=VALUES(status), perms=VALUES(perms), icon=VALUES(icon), update_by="system", update_time=NOW();
 INSERT INTO sys_menu (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`, `component`, `query`, `route_name`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `create_by`, `create_time`, `update_by`, `update_time`, `remark`)
 VALUES (3765,'导入',3706,5,'',NULL,NULL,'',1,0,'F','0','0','system:customerServiceDone:import','','system','2026-04-15 20:04:52','',NULL,'CRM customer service done import') ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), parent_id=VALUES(parent_id), order_num=VALUES(order_num), path=VALUES(path), component=VALUES(component), query=VALUES(query), route_name=VALUES(route_name), is_frame=VALUES(is_frame), is_cache=VALUES(is_cache), menu_type=VALUES(menu_type), visible=VALUES(visible), status=VALUES(status), perms=VALUES(perms), icon=VALUES(icon), update_by="system", update_time=NOW();
+INSERT INTO sys_menu (`menu_id`, `menu_name`, `parent_id`, `order_num`, `path`, `component`, `query`, `route_name`, `is_frame`, `is_cache`, `menu_type`, `visible`, `status`, `perms`, `icon`, `create_by`, `create_time`, `update_by`, `update_time`, `remark`)
+VALUES (3766,'修改',3706,6,'',NULL,NULL,'',1,0,'F','0','0','system:customerServiceDone:edit','#','admin','2026-07-10 17:00:00','',NULL,'') ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), parent_id=VALUES(parent_id), order_num=VALUES(order_num), path=VALUES(path), component=VALUES(component), query=VALUES(query), route_name=VALUES(route_name), is_frame=VALUES(is_frame), is_cache=VALUES(is_cache), menu_type=VALUES(menu_type), visible=VALUES(visible), status=VALUES(status), perms=VALUES(perms), icon=VALUES(icon), update_by="system", update_time=NOW();
 -- ===== 结项转售后（顶级模块，与客户关怀同级）=====
 -- 清理旧的（曾误挂在客户关怀 3700 组下的）结项转售后菜单
 DELETE FROM sys_role_menu WHERE menu_id IN (3707,3708,3771,3772,3773,3774,3775,3776,3781,3782,3783,3784,3785,3786);
@@ -439,7 +441,7 @@ CROSS JOIN (SELECT 3124 AS menu_id UNION ALL SELECT 3125 UNION ALL SELECT 3126) 
 -- ============================================================
 -- Non-admin role permissions (full snapshot, idempotent)
 -- director(10) / manager(11) / team_lead(12) / staff(13)
--- 553 grants total - source of truth from dev DB
+-- 557 grants total - source of truth from dev DB
 -- ============================================================
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3000);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3001);
@@ -562,6 +564,7 @@ INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3762);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3763);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3764);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3765);
+INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3766);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3900);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3901);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (10,3902);
@@ -728,6 +731,7 @@ INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (11,3762);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (11,3763);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (11,3764);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (11,3765);
+INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (11,3766);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (11,3900);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (11,3901);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (11,3902);
@@ -895,6 +899,7 @@ INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (12,3762);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (12,3763);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (12,3764);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (12,3765);
+INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (12,3766);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (12,3900);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (12,3901);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (12,3902);
@@ -1027,6 +1032,7 @@ INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (13,3761);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (13,3762);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (13,3764);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (13,3765);
+INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (13,3766);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (13,3900);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (13,3901);
 INSERT IGNORE INTO sys_role_menu (`role_id`, `menu_id`) VALUES (13,3902);

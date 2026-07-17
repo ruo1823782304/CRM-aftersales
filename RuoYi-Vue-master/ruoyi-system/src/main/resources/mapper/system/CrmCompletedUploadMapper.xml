@@ -35,6 +35,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         limit 1
     </select>
 
+    <select id="selectLatestCurrent" resultMap="CrmCompletedUploadResult">
+        select * from crm_completed_upload
+        where (status is null or status not like '历史导入-%')
+        order by update_time desc, create_time desc, id desc
+        limit 1
+    </select>
+
+    <select id="selectLatestCurrentConsolidated" resultMap="CrmCompletedUploadResult">
+        select * from crm_completed_upload
+        where status = '已汇总'
+        order by update_time desc, create_time desc, id desc
+        limit 1
+    </select>
+
     <select id="selectList" parameterType="CrmCompletedUpload" resultMap="CrmCompletedUploadResult">
         select * from crm_completed_upload
         <where>

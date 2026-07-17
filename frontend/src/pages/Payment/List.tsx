@@ -11,6 +11,7 @@ import {
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
+import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze, getColumnKey } from '../../components/ColumnFreezeControl';
@@ -79,6 +80,7 @@ const initialFilters: PaymentFilterState = {
 
 export default function PaymentList() {
   const { modal, message } = App.useApp();
+  const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('payment');
   const { canDelete, roleLevel } = usePermission();
   const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
@@ -164,8 +166,8 @@ export default function PaymentList() {
     setLoading(true);
     listPayments({ pageNum, pageSize, ...params })
       .then((res) => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+      .finally(() => { setLoading(false); refreshSubmitStatus(); });
+  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -224,6 +226,7 @@ export default function PaymentList() {
       okText: '是', cancelText: '否',
       onOk() {
         return submitWeek('payment').then(() => {
+          markSubmitted();
           message.success('本周数据已提交');
         });
       },
@@ -414,7 +417,7 @@ export default function PaymentList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
-              <SemiButton theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</SemiButton>
+              <SemiButton theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</SemiButton>
@@ -535,7 +538,7 @@ export default function PaymentList() {
                 <DatePicker style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="needChange" label="是否需要变更" style={{ marginBottom: 0, width: 310 }}>
-                <Select onChange={(v) => { if (v === '否') modalForm.setFieldsValue({ generateChange: undefined, expectedChangeTime: null }); }}>
+                <Select onChange={(v) => { if (v === '否') modalForm.setFieldsValue({ generateChange: undefined, expectedChangeTime: null, cumulativeChangeTime: null }); }}>
                   <Select.Option value="是">是</Select.Option>
                   <Select.Option value="否">否</Select.Option>
                 </Select>
@@ -555,7 +558,7 @@ export default function PaymentList() {
                 <Input type="number" min={1} step={1} />
               </Form.Item>
               <Form.Item name="cumulativeChangeTime" label="累积变更时间" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
+                <Input disabled placeholder="根据预计变更时间自动计算" />
               </Form.Item>
             </Space>
             <Form.Item name="changeReason" label="变更原因" style={{ marginBottom: 0 }}>

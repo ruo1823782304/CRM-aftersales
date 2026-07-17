@@ -857,13 +857,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!-- ===== 结项转售后 ===== -->
 
     <select id="selectHandoverStatusStats" parameterType="map" resultType="java.util.HashMap">
-        SELECT flow_status AS status, COUNT(*) AS count
+        SELECT CASE WHEN adjust_type = '本周新增' THEN '本周新增' ELSE '历史完成' END AS adjustType,
+               flow_status AS status,
+               COUNT(*) AS count
         FROM crm_project_handover
         <where>
             flow_status IS NOT NULL AND flow_status != ''
             <include refid="scopeHandover"><property name="alias" value=""/></include>
         </where>
-        GROUP BY flow_status
+        GROUP BY CASE WHEN adjust_type = '本周新增' THEN '本周新增' ELSE '历史完成' END, flow_status
     </select>
 
     <select id="selectHandoverMonthlyStats" parameterType="map" resultType="java.util.HashMap">
@@ -878,21 +880,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <select id="selectHandoverAnomalyStats" parameterType="map" resultType="java.util.HashMap">
-        SELECT COALESCE(NULLIF(a.anomaly_situation, ''), '未分类') AS situation,
+        SELECT '超期未处理' AS situation,
                COUNT(*) AS count
         FROM crm_project_handover_anomaly a
         LEFT JOIN crm_project_handover h ON a.handover_id = h.id
         WHERE a.handover_id IN (SELECT id FROM crm_project_handover WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>)
           <include refid="scopeHandover"><property name="alias" value="h."/></include>
-        GROUP BY COALESCE(NULLIF(a.anomaly_situation, ''), '未分类')
     </select>
 
-    <!-- 结项异常按人明细：谁/客户/项目/异常原因（已打回 or 超期未处理） -->
+    <!-- 结项异常按人明细：仅待处理且超期 -->
     <select id="selectHandoverAnomalyByManager" parameterType="map" resultType="java.util.HashMap">
         SELECT h.service_manager AS responsible,
                h.customer_name   AS customerName,
                h.project_name    AS projectName,
-               COALESCE(NULLIF(a.anomaly_situation, ''), '未分类') AS situation
+               '超期未处理' AS situation
         FROM crm_project_handover_anomaly a
         LEFT JOIN crm_project_handover h ON a.handover_id = h.id
         WHERE a.handover_id IN (SELECT id FROM crm_project_handover WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>)

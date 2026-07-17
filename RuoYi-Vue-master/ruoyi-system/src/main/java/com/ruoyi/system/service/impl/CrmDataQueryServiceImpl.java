@@ -3,7 +3,6 @@ package com.ruoyi.system.service.impl;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -18,6 +17,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
@@ -245,8 +245,10 @@ public class CrmDataQueryServiceImpl implements ICrmDataQueryService
         try
         {
             Sheet sheet = workbook.createSheet("数据查询");
+            CellStyle dateStyle = workbook.createCellStyle();
+            dateStyle.setDataFormat(workbook.createDataFormat().getFormat("yyyy/m/d"));
             writeHeader(sheet, result.getColumns());
-            writeRows(sheet, result.getColumns(), result.getRows());
+            writeRows(sheet, result.getColumns(), result.getRows(), dateStyle);
             for (int i = 0; i < result.getColumns().size(); i++)
             {
                 sheet.setColumnWidth(i, Math.min(60, Math.max(12, result.getColumns().get(i).getColumnLabel().length() + 4)) * 256);
@@ -610,7 +612,7 @@ public class CrmDataQueryServiceImpl implements ICrmDataQueryService
         }
     }
 
-    private void writeRows(Sheet sheet, List<CrmDataQueryColumn> columns, List<Map<String, Object>> rows)
+    private void writeRows(Sheet sheet, List<CrmDataQueryColumn> columns, List<Map<String, Object>> rows, CellStyle dateStyle)
     {
         for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++)
         {
@@ -619,7 +621,17 @@ public class CrmDataQueryServiceImpl implements ICrmDataQueryService
             for (int colIndex = 0; colIndex < columns.size(); colIndex++)
             {
                 String columnName = columns.get(colIndex).getColumnName();
-                row.createCell(colIndex).setCellValue(formatCellValue(value(source, columnName)));
+                Cell cell = row.createCell(colIndex);
+                Object cellValue = value(source, columnName);
+                if (columns.get(colIndex).isDateColumn() && cellValue instanceof Date)
+                {
+                    cell.setCellValue((Date) cellValue);
+                    cell.setCellStyle(dateStyle);
+                }
+                else
+                {
+                    cell.setCellValue(formatCellValue(cellValue));
+                }
             }
         }
     }
@@ -629,10 +641,6 @@ public class CrmDataQueryServiceImpl implements ICrmDataQueryService
         if (value == null)
         {
             return "";
-        }
-        if (value instanceof Date)
-        {
-            return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format((Date) value);
         }
         if (value instanceof byte[])
         {

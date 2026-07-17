@@ -9,6 +9,7 @@ import {
   updateMojiadiFocus, exportMojiadis, downloadMojiadiTemplate, importMojiadis, deleteMojiadis,
 } from '../../api/mojiadi';
 import { submitWeek } from '../../api/weeklyReport';
+import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
 import { getImportErrorMessage } from '../../utils/importError';
@@ -72,6 +73,7 @@ const initialFilters: MojiadiFilterState = {
 
 export default function MojiadiList() {
   const { modal, message } = App.useApp();
+  const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('mojiadi');
   const { canDelete, roleLevel } = usePermission();
   const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
@@ -123,8 +125,8 @@ export default function MojiadiList() {
     setLoading(true);
     listMojiadis({ pageNum, pageSize, ...params })
       .then(res => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+      .finally(() => { setLoading(false); refreshSubmitStatus(); });
+  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -252,6 +254,7 @@ export default function MojiadiList() {
       okText: '是', cancelText: '否',
       onOk() {
         return submitWeek('mojiadi').then(() => {
+          markSubmitted();
           message.success('本周数据已提交');
         });
       },
@@ -422,7 +425,7 @@ export default function MojiadiList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
-              <SemiButton theme="solid" type="warning" onClick={handleSubmitWeek}>提交本周数据</SemiButton>
+              <SemiButton theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openAddModal}>新增</SemiButton>
               <SemiButton
                 theme="light"

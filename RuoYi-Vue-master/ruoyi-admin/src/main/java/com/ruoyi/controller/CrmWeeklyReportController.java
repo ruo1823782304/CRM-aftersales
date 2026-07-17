@@ -240,6 +240,17 @@ public class CrmWeeklyReportController extends BaseController
         return success(weeklyReportService.getCurrentWeekKey());
     }
 
+    /** 获取当前用户指定模块的本周提交状态 */
+    @GetMapping("/submitStatus")
+    public AjaxResult getSubmitStatus(@RequestParam String moduleType)
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        java.util.Map<String, Object> status = new java.util.LinkedHashMap<>();
+        status.put("weekKey", weeklyReportService.getCurrentWeekKey());
+        status.put("submitted", weeklyReportService.isWeekSubmitted(loginUser.getUserId(), moduleType));
+        return success(status);
+    }
+
     /** 提交本周某模块数据（各业务页面"提交本周数据"按钮调用） */
     @PostMapping("/submit")
     public AjaxResult submitWeek(@RequestParam String moduleType)

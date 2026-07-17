@@ -38,11 +38,11 @@ const MODULES = [
   { key: 'contract', label: '新签' },
   { key: 'invoice', label: '开票' },
   { key: 'payment', label: '回款' },
-  { key: 'issue', label: '问题' },
-  { key: 'handover', label: '结项' },
+  { key: 'issue', label: '售后问题' },
+  { key: 'patch', label: '补丁推送' },
   { key: 'service', label: '客户服务' },
+  { key: 'handover', label: '结项转售后' },
   { key: 'mojiadi', label: '摸家底' },
-  { key: 'patch', label: '补丁' },
 ];
 
 const ADVANCED_MODULES = [
@@ -59,6 +59,8 @@ const ADVANCED_MODULES = [
 const FOCUS_ORDER = ['2周', '4周', '6周', '已超期'];
 const CONTRACT_FOCUS_ORDER = ['2周', '4周', '6周', '60天内', '90天内', '已超期'];
 const CHANGE_GROUP_ORDER = ['无需变更', '需要变更'];
+const HANDOVER_STATUS_ORDER = ['待处理', '已办结', '已打回'];
+const HANDOVER_ADJUST_TYPES = ['本周新增', '历史完成'];
 
 const DETAIL_LABELS: Record<string, string> = {
   id: 'ID',
@@ -112,6 +114,7 @@ const DETAIL_LABELS: Record<string, string> = {
   receiver: '接收人',
   receiverConfirmed: '是否确认',
   updated: '是否更新',
+  adjustType: '关注标识',
   afterProductName: '调整后产品',
   beforeProductName: '调整前产品',
 };
@@ -507,11 +510,7 @@ function ModuleDashboard({
           rows={sections.weeklyAnomalyStats || sections.anomalyByManager || []}
           onOpenDetail={onOpenDetail}
         />
-        <SimpleTable
-          title="结项状态统计"
-          rows={sections.statusStats || []}
-          columns={[['status', '流程状态'], ['count', '数量']]}
-        />
+        <HandoverStatusSummary rows={sections.statusStats || []} onOpenDetail={onOpenDetail} />
       </>
     );
   }
@@ -770,6 +769,105 @@ function Change246Summary({
         })}
       />
     </div>
+  );
+}
+
+function HandoverStatusSummary({
+  rows,
+  onOpenDetail,
+}: {
+  rows: any[];
+  onOpenDetail: (key: string, title: string, extra?: Partial<WeeklyAnalysisParams>) => void;
+}) {
+  const normalizedRows = rows || [];
+
+  const buildRows = (adjustType: string, withProjectChildren: boolean) => {
+    const statusMap: Record<string, any> = {};
+    normalizedRows
+      .filter((group: any) => (group.adjustType === '本周新增' ? '本周新增' : '历史完成') === adjustType)
+      .forEach((group: any) => {
+        if (group?.status) statusMap[group.status] = group;
+      });
+    const groups = HANDOVER_STATUS_ORDER.map(status => {
+      const group = statusMap[status] || {};
+      const children = withProjectChildren
+        ? (group.children || []).map((child: any, index: number) => ({
+          ...child,
+          key: child.key || `${adjustType}_${status}_${child.projectName || index}`,
+          rowType: 'project',
+          adjustType,
+          status,
+          label: child.projectName || '未填项目',
+          count: num(child.count),
+        })).filter((child: any) => num(child.count) > 0)
+        : undefined;
+      return {
+        ...group,
+        key: `${adjustType}_${status}`,
+        rowType: 'status',
+        adjustType,
+        status,
+        label: status,
+        count: num(group.count) || (children || []).reduce((sum: number, child: any) => sum + num(child.count), 0),
+        ...(children ? { children } : {}),
+      };
+    });
+    const total = groups.reduce((acc: any, row: any) => ({
+      ...acc,
+      count: acc.count + num(row.count),
+    }), { key: `${adjustType}_total`, rowType: 'total', adjustType, label: '总计', count: 0, isSummary: true });
+    return [...groups, total];
+  };
+
+  const openRow = (row: any) => {
+    if (!row) return;
+    const adjustType = row.adjustType === '本周新增' ? '本周新增' : '历史完成';
+    if (row.rowType === 'total') {
+      onOpenDetail('handover_status', `${adjustType}结项总计`, { adjustType });
+      return;
+    }
+    const extra: Partial<WeeklyAnalysisParams> = { adjustType, status: row.status };
+    if (row.rowType === 'project') extra.projectName = row.projectName;
+    onOpenDetail('handover_status', `${adjustType}结项${row.status}${row.rowType === 'project' ? `-${row.projectName || '未填项目'}` : ''}明细`, extra);
+  };
+
+  const renderTable = (adjustType: string) => (
+    <div className="chart-container weekly-section">
+      <div className="chart-title-row">
+        <div className="chart-title">{adjustType}结项状态统计</div>
+      </div>
+      <Table
+        rowKey="key"
+        dataSource={buildRows(adjustType, true)}
+        columns={[
+          {
+            title: '结项状态',
+            dataIndex: 'label',
+            width: 320,
+            render: (value: string, row: any) => row.isSummary ? <span style={{ fontWeight: 700 }}>{value}</span> : value,
+          },
+          { title: '项目数量', dataIndex: 'count', align: 'right' as const, render: (value: number) => money(value) },
+        ]}
+        defaultExpandAllRows
+        size="small"
+        pagination={false}
+        className="anomaly-detail-table weekly-pivot-table"
+        rowClassName={(row: any) => row.isSummary ? 'subtotal-row' : 'weekly-clickable-row'}
+        onRow={(row: any) => ({
+          onClick: (event: MouseEvent<HTMLElement>) => {
+            const target = event.target as HTMLElement;
+            if (target.closest('.ant-table-row-expand-icon')) return;
+            openRow(row);
+          },
+        })}
+      />
+    </div>
+  );
+
+  return (
+    <>
+      {HANDOVER_ADJUST_TYPES.map(adjustType => renderTable(adjustType))}
+    </>
   );
 }
 

@@ -110,13 +110,17 @@ public class CrmContractServiceImpl implements ICrmContractService
     @Override
     public int deleteCrmContractByIds(Long[] ids)
     {
-        return crmContractMapper.deleteCrmContractByIds(ids);
+        int rows = crmContractMapper.deleteCrmContractByIds(ids);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "contract", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     @Override
     public int deleteCrmContractById(Long id)
     {
-        return crmContractMapper.deleteCrmContractById(id);
+        int rows = crmContractMapper.deleteCrmContractById(id);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "contract", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     @Override

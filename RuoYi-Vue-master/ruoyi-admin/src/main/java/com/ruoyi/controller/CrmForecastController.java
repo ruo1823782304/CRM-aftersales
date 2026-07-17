@@ -15,12 +15,16 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.domain.entity.SysDept;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.system.domain.CrmForecastData;
 import com.ruoyi.system.domain.CrmPivotConfig;
+import com.ruoyi.system.mapper.SysDeptMapper;
 import com.ruoyi.system.service.ICrmForecastService;
 import com.ruoyi.system.service.ICrmPivotConfigService;
+import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
  * 月度预测Controller
@@ -42,11 +46,13 @@ public class CrmForecastController extends BaseController
     @Autowired
     private ICrmPivotConfigService pivotConfigService;
 
-    /** 当前作用域用户：管理员看全部(null)，普通用户看自己 */
+    @Autowired
+    private SysDeptMapper deptMapper;
+
+    /** 预测分析按当前登录用户可见的责任人范围取数 */
     private Long scopeUserId()
     {
-        LoginUser loginUser = SecurityUtils.getLoginUser();
-        return loginUser.getUser().isAdmin() ? null : loginUser.getUserId();
+        return SecurityUtils.getUserId();
     }
 
     /** 上传预测数据（3 张表） */
@@ -72,9 +78,12 @@ public class CrmForecastController extends BaseController
     /** 某月某 sheet 明细 */
     @PreAuthorize("@ss.hasPermi('system:forecast:list')")
     @GetMapping("/sheetData")
-    public AjaxResult getSheetData(@RequestParam String month, @RequestParam String sheetType)
+    public AjaxResult getSheetData(@RequestParam String month,
+                                   @RequestParam String sheetType,
+                                   @RequestParam(required = false) String managerUserIds,
+                                   @RequestParam(required = false) String deptIds)
     {
-        return success(forecastService.getSheetData(scopeUserId(), month, sheetType));
+        return success(forecastService.getSheetData(scopeUserId(), month, sheetType, parseIds(managerUserIds), parseIds(deptIds)));
     }
 
     /** 某 sheet 列定义 */
@@ -94,7 +103,7 @@ public class CrmForecastController extends BaseController
         Object statusObj = body.get("status");
         if (idObj == null || statusObj == null) return AjaxResult.error("参数不完整");
         Long id = Long.valueOf(String.valueOf(idObj));
-        forecastService.updateStatus(id, String.valueOf(statusObj));
+        forecastService.updateStatus(scopeUserId(), id, String.valueOf(statusObj));
         return success();
     }
 
@@ -106,36 +115,77 @@ public class CrmForecastController extends BaseController
         return success(forecastService.syncCompleted(scopeUserId(), month));
     }
 
+    /** 汇总本部组长预测数据 */
+    @PreAuthorize("@ss.hasPermi('system:forecast:import')")
+    @PostMapping("/consolidate")
+    public AjaxResult consolidate(@RequestParam String forecastMonth,
+                                  @RequestParam(required = false) String deptIds)
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        return success(forecastService.consolidate(
+            forecastMonth,
+            loginUser.getUserId(),
+            loginUser.getUser().getNickName(),
+            loginUser.getDeptId(),
+            parseIds(deptIds)));
+    }
+
+    /** 筛选选项 */
+    @PreAuthorize("@ss.hasPermi('system:forecast:list')")
+    @GetMapping("/filterOptions")
+    public AjaxResult filterOptions()
+    {
+        LoginUser loginUser = SecurityUtils.getLoginUser();
+        Map<String, Object> data = new LinkedHashMap<>();
+        String roleLevel = CrmRoleLevelUtils.getCurrentRoleLevel();
+        data.put("roleLevel", roleLevel);
+        data.put("canAggregate", false);
+        data.put("canDelete", CrmRoleLevelUtils.canDelete());
+        data.put("managerOptions", CrmDataScopeUtils.resolveVisibleManagers());
+        data.put("groupOptions", groupOptions(roleLevel, loginUser.getDeptId()));
+        data.put("currentMonth", java.time.YearMonth.now(java.time.ZoneId.of("Asia/Shanghai")).toString());
+        return success(data);
+    }
+
     /** 预测进度概览 */
     @PreAuthorize("@ss.hasPermi('system:forecast:list')")
     @GetMapping("/analysis/overview")
-    public AjaxResult overview(@RequestParam String month)
+    public AjaxResult overview(@RequestParam String month,
+                               @RequestParam(required = false) String managerUserIds,
+                               @RequestParam(required = false) String deptIds)
     {
-        return success(forecastService.getOverview(scopeUserId(), month));
+        return success(forecastService.getOverview(scopeUserId(), month, parseIds(managerUserIds), parseIds(deptIds)));
     }
 
     /** 汇总 */
     @PreAuthorize("@ss.hasPermi('system:forecast:list')")
     @GetMapping("/analysis/summary")
-    public AjaxResult summary(@RequestParam String month)
+    public AjaxResult summary(@RequestParam String month,
+                              @RequestParam(required = false) String managerUserIds,
+                              @RequestParam(required = false) String deptIds)
     {
-        return success(forecastService.getSummary(scopeUserId(), month));
+        return success(forecastService.getSummary(scopeUserId(), month, parseIds(managerUserIds), parseIds(deptIds)));
     }
 
-    /** 差异（26 预测 vs 25 同期） */
+    /** 新签差异（本月预测 vs 去年同月完成） */
     @PreAuthorize("@ss.hasPermi('system:forecast:list')")
     @GetMapping("/analysis/diff")
-    public AjaxResult diff(@RequestParam String month)
+    public AjaxResult diff(@RequestParam String month,
+                           @RequestParam(required = false) String managerUserIds,
+                           @RequestParam(required = false) String deptIds)
     {
-        return success(forecastService.getDiff(scopeUserId(), month));
+        return success(forecastService.getDiff(scopeUserId(), month, parseIds(managerUserIds), parseIds(deptIds)));
     }
 
     /** 透视数据：行数据 + 完成情况 */
     @PreAuthorize("@ss.hasPermi('system:forecast:list')")
     @GetMapping("/pivotData")
-    public AjaxResult pivotData(@RequestParam String month, @RequestParam String sheetType)
+    public AjaxResult pivotData(@RequestParam String month,
+                                @RequestParam String sheetType,
+                                @RequestParam(required = false) String managerUserIds,
+                                @RequestParam(required = false) String deptIds)
     {
-        List<CrmForecastData> list = forecastService.getSheetData(scopeUserId(), month, sheetType);
+        List<CrmForecastData> list = forecastService.getSheetData(scopeUserId(), month, sheetType, parseIds(managerUserIds), parseIds(deptIds));
         List<Map<String, Object>> rows = new ArrayList<>(list.size());
         for (CrmForecastData d : list)
         {
@@ -182,7 +232,10 @@ public class CrmForecastController extends BaseController
     /** 导出当月预测 */
     @PreAuthorize("@ss.hasPermi('system:forecast:export')")
     @GetMapping("/export")
-    public void export(@RequestParam String month, HttpServletResponse response)
+    public void export(@RequestParam String month,
+                       @RequestParam(required = false) String managerUserIds,
+                       @RequestParam(required = false) String deptIds,
+                       HttpServletResponse response)
     {
         try
         {
@@ -197,7 +250,7 @@ public class CrmForecastController extends BaseController
                 {
                     Sheet sheet = wb.createSheet(SHEET_NAMES[s]);
                     List<Map<String, String>> cols = forecastService.getSheetColumns(SHEET_TYPES[s]);
-                    List<CrmForecastData> data = forecastService.getSheetData(scopeUserId(), month, SHEET_TYPES[s]);
+                    List<CrmForecastData> data = forecastService.getSheetData(scopeUserId(), month, SHEET_TYPES[s], parseIds(managerUserIds), parseIds(deptIds));
 
                     Row header = sheet.createRow(0);
                     header.createCell(0).setCellValue("完成情况(系统)");
@@ -229,6 +282,14 @@ public class CrmForecastController extends BaseController
         }
     }
 
+    /** 删除预测明细行 */
+    @PreAuthorize("@ss.hasPermi('system:forecast:import')")
+    @DeleteMapping("/{ids}")
+    public AjaxResult delete(@PathVariable Long[] ids)
+    {
+        return toAjax(forecastService.deleteByIds(scopeUserId(), ids));
+    }
+
     private Map<String, Object> parse(String json)
     {
         if (json == null || json.isEmpty()) return new LinkedHashMap<>();
@@ -243,5 +304,53 @@ public class CrmForecastController extends BaseController
         f.put("title", name);
         f.put("type", type);
         return f;
+    }
+
+    private List<Long> parseIds(String ids)
+    {
+        if (ids == null || ids.trim().isEmpty()) return null;
+        List<Long> list = new ArrayList<>();
+        for (String part : ids.split(","))
+        {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty())
+            {
+                list.add(Long.parseLong(trimmed));
+            }
+        }
+        return list;
+    }
+
+    private List<Map<String, Object>> groupOptions(String roleLevel, Long deptId)
+    {
+        List<Map<String, Object>> groups = new ArrayList<>();
+        if (CrmRoleLevelUtils.LEVEL_STAFF.equals(roleLevel)) return groups;
+        if (CrmRoleLevelUtils.LEVEL_TEAM_LEAD.equals(roleLevel))
+        {
+            SysDept dept = deptMapper.selectDeptById(deptId);
+            if (dept != null) groups.add(group(dept.getDeptId(), dept.getDeptName()));
+            return groups;
+        }
+        Long parentDeptId = CrmRoleLevelUtils.isAdmin() ? 201L : deptId;
+        List<SysDept> children = deptMapper.selectChildrenDeptById(parentDeptId);
+        if (children != null)
+        {
+            for (SysDept child : children)
+            {
+                if (!child.getDeptId().equals(parentDeptId) && "0".equals(child.getStatus()))
+                {
+                    groups.add(group(child.getDeptId(), child.getDeptName()));
+                }
+            }
+        }
+        return groups;
+    }
+
+    private Map<String, Object> group(Long deptId, String deptName)
+    {
+        Map<String, Object> group = new LinkedHashMap<>();
+        group.put("deptId", deptId);
+        group.put("deptName", deptName);
+        return group;
     }
 }

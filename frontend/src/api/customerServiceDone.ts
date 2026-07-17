@@ -27,6 +27,9 @@ export const getServiceDone = (id: number) =>
 export const addServiceDone = (data: any) =>
   request.post('/crm/customerServiceDone', data);
 
+export const updateServiceDone = (data: any) =>
+  request.put('/crm/customerServiceDone', data);
+
 export const deleteServiceDone = (ids: number[]) =>
   request.delete(`/crm/customerServiceDone/${ids.join(',')}`);
 

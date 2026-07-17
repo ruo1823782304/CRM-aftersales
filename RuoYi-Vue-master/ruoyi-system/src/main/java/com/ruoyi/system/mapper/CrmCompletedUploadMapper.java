@@ -18,6 +18,10 @@ public interface CrmCompletedUploadMapper
     public CrmCompletedUpload selectLatestByUploaderIdAndStatus(@Param("uploaderId") Long uploaderId,
                                                                 @Param("status") String status);
 
+    public CrmCompletedUpload selectLatestCurrent();
+
+    public CrmCompletedUpload selectLatestCurrentConsolidated();
+
     public List<CrmCompletedUpload> selectList(CrmCompletedUpload upload);
 
     public int insertCrmCompletedUpload(CrmCompletedUpload upload);

@@ -65,7 +65,9 @@ public class CrmProjectHandoverServiceImpl implements ICrmProjectHandoverService
     @Override
     public int deleteByIds(Long[] ids)
     {
-        return handoverMapper.deleteByIds(ids);
+        int rows = handoverMapper.deleteByIds(ids);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "handover", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     /**
@@ -77,16 +79,21 @@ public class CrmProjectHandoverServiceImpl implements ICrmProjectHandoverService
         fillResponsibleUserId(handover);
         String customerName = handover.getCustomerName();
         String projectName = handover.getProjectName();
+        int rows;
         if (customerName != null && !customerName.isEmpty()
                 && projectName != null && !projectName.isEmpty()) {
             CrmProjectHandover existing = handoverMapper.selectByCustomerAndProjectName(customerName, projectName);
             if (existing != null) {
                 handover.setId(existing.getId());
-                return handoverMapper.updateHandover(handover);
+                rows = handoverMapper.updateHandover(handover);
+                try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "handover", rows); } catch (Exception ignored) {}
+                return rows;
             }
         }
         handover.setCreateTime(DateUtils.getNowDate());
-        return handoverMapper.insertHandover(handover);
+        rows = handoverMapper.insertHandover(handover);
+        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "handover", rows); } catch (Exception ignored) {}
+        return rows;
     }
 
     private void fillDefaultAdjustType(CrmProjectHandover handover)

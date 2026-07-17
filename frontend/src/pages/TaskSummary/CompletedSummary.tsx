@@ -156,6 +156,14 @@ export default function CompletedSummary() {
     });
   };
 
+  const showIgnoredSheetWarning = (data: any) => {
+    const sheetNames = Array.isArray(data?.ignoredSheetNames)
+      ? data.ignoredSheetNames.filter((name: unknown) => typeof name === 'string' && name.trim())
+      : [];
+    if (!sheetNames.length) return;
+    message.warning(`以下Sheet页未导入：${sheetNames.join('、')}`, 6);
+  };
+
   const handleUpload = async (file: File) => {
     setUploading(true);
     const formData = new FormData();
@@ -164,6 +172,7 @@ export default function CompletedSummary() {
       const res = await importCompletedData(formData);
       message.success('上传成功');
       showFormulaErrorWarnings(res.data);
+      showIgnoredSheetWarning(res.data);
       if (res.data?.id) {
         setUploadId(res.data.id);
         setUploadInfo(res.data);
@@ -191,6 +200,7 @@ export default function CompletedSummary() {
       const res = await importCompletedHistory(formData, historyYear);
       message.success('导入完成');
       showFormulaErrorWarnings(res.data);
+      showIgnoredSheetWarning(res.data);
       await loadLatestUpload();
     } catch (err: any) {
       message.error(getImportErrorMessage(err));

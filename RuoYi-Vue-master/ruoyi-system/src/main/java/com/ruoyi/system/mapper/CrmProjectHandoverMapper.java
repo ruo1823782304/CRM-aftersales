@@ -19,7 +19,7 @@ public interface CrmProjectHandoverMapper
 
     List<CrmProjectHandover> selectByIds(Long[] ids);
 
-    /** 查询满足异常触发条件的记录（已打回 / 待处理且流程到达≥7日未处理） */
+    /** 查询满足异常触发条件的记录（仅待处理且流程到达≥7日未处理） */
     List<CrmProjectHandover> selectAnomalyHandovers();
 
     int insertHandover(CrmProjectHandover handover);

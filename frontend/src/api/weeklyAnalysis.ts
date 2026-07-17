@@ -13,6 +13,8 @@ export type WeeklyAnalysisParams = {
   anomalyCategory?: string;
   anomalyDetail?: string;
   anomalySituation?: string;
+  adjustType?: string;
+  projectName?: string;
   serviceType?: string;
 };
 

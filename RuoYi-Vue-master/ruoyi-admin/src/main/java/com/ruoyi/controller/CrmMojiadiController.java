@@ -187,7 +187,8 @@ public class CrmMojiadiController extends BaseController
         XSSFSheet sheet = wb.createSheet("摸家底数据");
         writeTwoTierHeader(wb, sheet);
 
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy/MM/dd");
+        CellStyle dateStyle = wb.createCellStyle();
+        dateStyle.setDataFormat(wb.createDataFormat().getFormat("yyyy/m/d"));
         int rowIdx = 2;
         for (CrmMojiadi m : list) {
             Row row = sheet.createRow(rowIdx++);
@@ -196,7 +197,7 @@ public class CrmMojiadiController extends BaseController
                 Cell cell = row.createCell(c);
                 Object v = vals[c];
                 if (v == null) { cell.setCellValue(""); }
-                else if (v instanceof Date) { cell.setCellValue(sdf.format((Date) v)); }
+                else if (v instanceof Date) { cell.setCellValue((Date) v); cell.setCellStyle(dateStyle); }
                 else { cell.setCellValue(v.toString()); }
             }
         }

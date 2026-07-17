@@ -46,6 +46,8 @@ SET @crm_weekly_snapshot_exists := (SELECT COUNT(*) FROM information_schema.TABL
                                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_weekly_snapshot');
 SET @crm_patch_task_detail_exists := (SELECT COUNT(*) FROM information_schema.TABLES
                                       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_patch_task_detail');
+SET @crm_forecast_data_exists := (SELECT COUNT(*) FROM information_schema.TABLES
+                                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_forecast_data');
 
 -- crm_weekly_snapshot 完整周报快照可能包含各模块原始数据，TEXT 容量不足，安全扩为 LONGTEXT
 SET @summary_json_type := (SELECT DATA_TYPE FROM information_schema.COLUMNS
@@ -101,6 +103,25 @@ SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_patch' AND COLUMN_NAME = 'service_manager');
 SET @ddl := IF(@crm_patch_exists > 0 AND @col_exists = 0,
     'ALTER TABLE crm_patch ADD COLUMN service_manager VARCHAR(50) DEFAULT '''' COMMENT ''服务经理''',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- crm_forecast_data 预测导入主键与责任人部门冗余列
+SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_forecast_data' AND COLUMN_NAME = 'business_key');
+SET @ddl := IF(@crm_forecast_data_exists > 0 AND @col_exists = 0,
+    'ALTER TABLE crm_forecast_data ADD COLUMN business_key VARCHAR(500) DEFAULT '''' COMMENT ''业务主键(导入去重/覆盖用)'' AFTER complete_status',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_forecast_data' AND COLUMN_NAME = 'responsible_user_id');
+SET @ddl := IF(@crm_forecast_data_exists > 0 AND @col_exists = 0,
+    'ALTER TABLE crm_forecast_data ADD COLUMN responsible_user_id BIGINT DEFAULT NULL COMMENT ''责任人用户ID(冗余)'' AFTER responsible',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_forecast_data' AND COLUMN_NAME = 'responsible_dept_id');
+SET @ddl := IF(@crm_forecast_data_exists > 0 AND @col_exists = 0,
+    'ALTER TABLE crm_forecast_data ADD COLUMN responsible_dept_id BIGINT DEFAULT NULL COMMENT ''责任人部门ID(冗余)'' AFTER responsible_user_id',
     'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -935,7 +956,10 @@ CREATE TABLE IF NOT EXISTS `crm_forecast_data` (
   `row_index`       INT           NOT NULL COMMENT '行号(从1开始)',
   `data_json`       JSON          NOT NULL COMMENT '行数据JSON',
   `complete_status` VARCHAR(30)   DEFAULT '预测本月完成' COMMENT '完成情况(预测本月完成/已完成/本月不可完成)',
+  `business_key`    VARCHAR(500)  DEFAULT '' COMMENT '业务主键(导入去重/覆盖用)',
   `responsible`     VARCHAR(100)  DEFAULT '' COMMENT '责任人(冗余,供筛选)',
+  `responsible_user_id` BIGINT     DEFAULT NULL COMMENT '责任人用户ID(冗余)',
+  `responsible_dept_id` BIGINT     DEFAULT NULL COMMENT '责任人部门ID(冗余)',
   `customer_name`   VARCHAR(200)  DEFAULT '' COMMENT '客户名称(冗余,供匹配)',
   `product_module`  VARCHAR(200)  DEFAULT '' COMMENT '产品模块(冗余,供匹配)',
   `contract_no`     VARCHAR(100)  DEFAULT '' COMMENT '合同编号(冗余,供匹配)',
@@ -947,6 +971,9 @@ CREATE TABLE IF NOT EXISTS `crm_forecast_data` (
   `update_time`     DATETIME      DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY `idx_upload` (`upload_id`),
   KEY `idx_month_sheet` (`forecast_month`, `sheet_type`),
+  KEY `idx_upload_sheet_business` (`upload_id`, `sheet_type`, `business_key`),
+  KEY `idx_responsible_user` (`responsible_user_id`),
+  KEY `idx_responsible_dept` (`responsible_dept_id`),
   KEY `idx_status` (`complete_status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='月度预测数据明细';
 

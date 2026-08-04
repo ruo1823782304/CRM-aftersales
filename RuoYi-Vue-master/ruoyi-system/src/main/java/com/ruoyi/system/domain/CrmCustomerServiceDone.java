@@ -14,7 +14,7 @@ public class CrmCustomerServiceDone extends BaseEntity
 
     private Long id;
 
-    /** 关注标识（虚拟列，按完成时间计算：本周完成/历史完成/未完成） */
+    /** 关注标识（非周五保留用户值；每周五按完成时间刷新为本周新增/历史完成） */
     @Excel(name = "关注标识", sort = 0)
     private String focus;
 

@@ -92,6 +92,12 @@ public class CrmWeeklyAnalysisController extends BaseController
     private CrmMojiadiMapper mojiadiMapper;
 
     @Autowired
+    private CrmBusinessPromotionMapper businessPromotionMapper;
+
+    @Autowired
+    private CrmBusinessLeadMapper businessLeadMapper;
+
+    @Autowired
     private CrmWeeklySnapshotMapper weeklySnapshotMapper;
 
     private final ThreadLocal<SnapshotContext> snapshotContext = new ThreadLocal<>();
@@ -284,6 +290,28 @@ public class CrmWeeklyAnalysisController extends BaseController
                 CrmDataScopeUtils.setResponsibleScope(mojiadi);
                 data = selectMojiadis(mojiadi);
                 break;
+            case "business_promotion":
+                CrmBusinessPromotion businessPromotion = new CrmBusinessPromotion();
+                CrmDataScopeUtils.setResponsibleScope(businessPromotion);
+                List<CrmBusinessPromotion> promotionRows = selectBusinessPromotions(businessPromotion);
+                if (snapshotContext.get() == null)
+                {
+                    Set<String> submitters = getSubmittedNames("business_promotion");
+                    promotionRows.removeIf(row -> !matchesSubmitted(submitters, row.getServiceManager()));
+                }
+                data = promotionRows;
+                break;
+            case "business_lead":
+                CrmBusinessLead businessLead = new CrmBusinessLead();
+                CrmDataScopeUtils.setResponsibleScope(businessLead);
+                List<CrmBusinessLead> leadRows = selectBusinessLeads(businessLead);
+                if (snapshotContext.get() == null)
+                {
+                    Set<String> submitters = getSubmittedNames("business_lead");
+                    leadRows.removeIf(row -> !matchesSubmitted(submitters, row.getCustomerRelationOwner()));
+                }
+                data = leadRows;
+                break;
             default:
                 data = Collections.emptyList();
             }
@@ -375,6 +403,44 @@ public class CrmWeeklyAnalysisController extends BaseController
                     {"beforeUsageStatus","调整前在用状态","string"},{"afterUsageStatus","调整后在用状态","string"}
                 };
                 break;
+            case "business_promotion":
+                fieldDefs = new String[][]{
+                    {"publicationName","发文名称","string"},{"serviceManager","客户经理","string"},
+                    {"customerName","客户名称","string"},{"productName","产品名称","string"},
+                    {"notificationDate","通知时间","date"},{"followStatus","跟进状态","string"},
+                    {"isBusinessCustomer","是否商务客户","string"},{"quotation","报价","number"},
+                    {"dealPrice","成交价","number"},{"isPresaleSigned","是否签署预售","string"},
+                    {"isContractSigned","是否签署合同","string"},{"progress","进度","string"}
+                };
+                break;
+            case "business_lead":
+                fieldDefs = new String[][]{
+                    {"customerNature","客户性质","string"},{"promotionProduct","推广产品","string"},
+                    {"expectedOutputAmount","预计产出（金额：万元）","number"},{"expectedCompletionDate","应完成时间","date"},
+                    {"cycleDays","时间周期","number"},{"needChange","是否需要变更","string"},
+                    {"expectedChangeDate","预计变更时间","date"},{"changeCount","变更次数","number"},
+                    {"anomalyReason","异常原因","string"},{"currentStage","当前节点","string"},
+                    {"stakeDate","打桩日期","date"},{"stakeStatus","打桩情况","string"},
+                    {"groupChatReturned","交流群是否回传","string"},{"returnDate","回传日期","date"},
+                    {"fiveStakeExecution","五个桩子执行情况","string"},{"fiveStakeDate","五个桩子打桩日期","date"},
+                    {"fiveStakeReviewDate","五个桩子review日期","date"},{"statusCategory","状态分类","string"},
+                    {"followUpDescription","跟进情况说明","string"},{"leadStatus","线索状态","string"},
+                    {"leadType","线索类型","string"},{"leadCategory","线索分类","string"},
+                    {"customerName","客户名称","string"},{"leadRegion","线索区域","string"},
+                    {"businessDirection","业务方向","string"},{"businessLine","业务条线","string"},
+                    {"leadDescription","线索描述","string"},{"productInfo","产品信息","string"},
+                    {"leadName","线索名称","string"},{"registrationDate","登记日期","date"},
+                    {"ourParticipants","我方参与人","string"},{"externalParticipants","外方参与人","string"},
+                    {"externalParticipantTitles","外方参与人职务","string"},{"externalContact","外方参与联系方式","string"},
+                    {"leadConfirmationDate","确认线索日期","date"},{"discoveryScenario","发现场景","string"},
+                    {"expectedProjectDirector","预计项目总监","string"},{"feedbackInfo","反馈信息","string"},
+                    {"registrant","登记人","string"},{"projectApprovalDate","立项日期","date"},
+                    {"businessOwner","业务负责人","string"},{"customerRelationOwner","客户关系负责人","string"},
+                    {"bidFlag","是否投标","string"},{"currentStakeNumber","当前桩子编号","string"},
+                    {"leadNumber","线索编号","string"},{"freezeDeadline","冻结截止日期","date"},
+                    {"feedbackFrequency","反馈频度","string"},{"followUpPlan","后续计划说明","string"}
+                };
+                break;
             default:
                 fieldDefs = new String[0][];
         }
@@ -464,6 +530,10 @@ public class CrmWeeklyAnalysisController extends BaseController
                 return buildSubmittedPatchData(submitters, manager, customerName);
             case "mojiadi":
                 return buildSubmittedMojiadiData(submitters, manager, customerName);
+            case "business_promotion":
+                return buildSubmittedBusinessPromotionData(submitters, manager, customerName);
+            case "business_lead":
+                return buildSubmittedBusinessLeadData(submitters, manager, customerName);
             default:
                 return new LinkedHashMap<>();
         }
@@ -1046,6 +1116,82 @@ public class CrmWeeklyAnalysisController extends BaseController
         return data;
     }
 
+    private Map<String, Object> buildSubmittedBusinessPromotionData(Set<String> submitters, String manager, String customerName)
+    {
+        LocalDate weekStart = analysisDate().with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate weekEnd = weekStart.plusDays(7);
+        int total = 0;
+        int added = 0;
+        int changed = 0;
+        List<Map<String, Object>> details = new ArrayList<>();
+        for (CrmBusinessPromotion row : selectBusinessPromotions(new CrmBusinessPromotion()))
+        {
+            if (!matchesSubmitted(submitters, row.getServiceManager())
+                || !matchesText(row.getServiceManager(), manager)
+                || !matchesText(row.getCustomerName(), customerName)) continue;
+            total++;
+            LocalDate created = toLocalDate(row.getCreateTime());
+            LocalDate updated = toLocalDate(row.getUpdateTime());
+            if (created != null && !created.isBefore(weekStart) && created.isBefore(weekEnd)) added++;
+            if (updated != null && !updated.isBefore(weekStart) && updated.isBefore(weekEnd)
+                && (row.getCreateTime() == null || row.getUpdateTime() == null || row.getUpdateTime().after(row.getCreateTime()))) changed++;
+            Map<String, Object> detail = basicRow(row.getServiceManager(), row.getCustomerName(), row.getFollowStatus());
+            detail.put("publicationName", row.getPublicationName());
+            detail.put("serviceManager", row.getServiceManager());
+            detail.put("productName", row.getProductName());
+            detail.put("notificationDate", fmt(row.getNotificationDate()));
+            detail.put("followStatus", row.getFollowStatus());
+            detail.put("isBusinessCustomer", row.getIsBusinessCustomer());
+            detail.put("quotation", row.getQuotation());
+            detail.put("dealPrice", row.getDealPrice());
+            detail.put("isPresaleSigned", row.getIsPresaleSigned());
+            detail.put("isContractSigned", row.getIsContractSigned());
+            detail.put("progress", row.getProgress());
+            details.add(detail);
+        }
+        Map<String, Object> overall = new LinkedHashMap<>();
+        overall.put("totalCount", total);
+        overall.put("newCount", added);
+        overall.put("changedCount", changed);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("overallStats", overall);
+        data.put("details", details);
+        return data;
+    }
+
+    private Map<String, Object> buildSubmittedBusinessLeadData(Set<String> submitters, String manager, String customerName)
+    {
+        LocalDate weekStart = analysisDate().with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate weekEnd = weekStart.plusDays(7);
+        int total = 0;
+        int added = 0;
+        int changed = 0;
+        List<Map<String, Object>> details = new ArrayList<>();
+        CrmBusinessLead query = new CrmBusinessLead();
+        CrmDataScopeUtils.setResponsibleScope(query);
+        for (CrmBusinessLead row : selectBusinessLeads(query))
+        {
+            if (!matchesSubmitted(submitters, row.getCustomerRelationOwner())
+                || !matchesText(row.getCustomerRelationOwner(), manager)
+                || !matchesText(row.getCustomerName(), customerName)) continue;
+            total++;
+            LocalDate created = toLocalDate(row.getCreateTime());
+            LocalDate updated = toLocalDate(row.getUpdateTime());
+            if (created != null && !created.isBefore(weekStart) && created.isBefore(weekEnd)) added++;
+            if (updated != null && !updated.isBefore(weekStart) && updated.isBefore(weekEnd)
+                && (row.getCreateTime() == null || row.getUpdateTime().after(row.getCreateTime()))) changed++;
+            details.add(businessLeadMap(row));
+        }
+        Map<String, Object> overall = new LinkedHashMap<>();
+        overall.put("totalCount", total);
+        overall.put("newCount", added);
+        overall.put("changedCount", changed);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("overallStats", overall);
+        data.put("details", details);
+        return data;
+    }
+
     private Set<String> getSubmittedNames(String moduleType)
     {
         try
@@ -1054,7 +1200,8 @@ public class CrmWeeklyAnalysisController extends BaseController
             // admin 不受"本周已提交人"约束：周报分析直接展示其数据权限范围内的全部数据。
             // 把"提交人集合"视为范围内全部用户姓名，使后续 responsible 交集不再剔除任何记录，
             // 从而 admin 始终能看到全部数据，且无需任何人先点提交。
-            if (loginUser != null && loginUser.getUser() != null && loginUser.getUser().isAdmin())
+            if (!"business_promotion".equals(moduleType) && !"business_lead".equals(moduleType)
+                && loginUser != null && loginUser.getUser() != null && loginUser.getUser().isAdmin())
             {
                 return normalizeSubmittedNames(weeklyReportService.getSubordinateNames(null));
             }
@@ -1333,6 +1480,20 @@ public class CrmWeeklyAnalysisController extends BaseController
             cards.add(card("patch_pushed", "已推客户", num(overall, "pushedCustomerCount"), "个", "normal", true));
             cards.add(card("patch_not_updated", "未更新客户", num(overall, "notUpdatedCount"), "个", "danger", true));
         }
+        else if ("business_promotion".equals(moduleType))
+        {
+            Map<String, Object> overall = (Map<String, Object>) moduleData.get("overallStats");
+            cards.add(card("business_promotion_total", "商务推广总数", num(overall, "totalCount"), "条", "normal", false));
+            cards.add(card("business_promotion_new", "本周新增", num(overall, "newCount"), "条", "normal", false));
+            cards.add(card("business_promotion_changed", "本周变更", num(overall, "changedCount"), "条", "normal", false));
+        }
+        else if ("business_lead".equals(moduleType))
+        {
+            Map<String, Object> overall = (Map<String, Object>) moduleData.get("overallStats");
+            cards.add(card("business_lead_total", "线索总数", num(overall, "totalCount"), "条", "normal", true));
+            cards.add(card("business_lead_new", "本周新增", num(overall, "newCount"), "条", "normal", true));
+            cards.add(card("business_lead_changed", "本周变更", num(overall, "changedCount"), "条", "normal", true));
+        }
         return cards;
     }
 
@@ -1351,6 +1512,8 @@ public class CrmWeeklyAnalysisController extends BaseController
         else if ("service".equals(module)) rows = serviceRows(metricKey, manager, customerName, year);
         else if ("patch".equals(module)) rows = patchRows(metricKey, manager, customerName, status);
         else if ("mojiadi".equals(module)) rows = mojiadiRows(metricKey, range, manager, customerName, status);
+        else if ("business_promotion".equals(module)) rows = businessPromotionRows(manager, customerName);
+        else if ("business_lead".equals(module)) rows = businessLeadRows(metricKey, manager, customerName);
         else rows = Collections.emptyList();
         return limit(filterRowsBySubmitted(module, rows));
     }
@@ -1657,6 +1820,74 @@ public class CrmWeeklyAnalysisController extends BaseController
         return limit(rows);
     }
 
+    private List<Map<String, Object>> businessPromotionRows(String manager, String customerName)
+    {
+        CrmBusinessPromotion query = new CrmBusinessPromotion();
+        query.setServiceManager(trimToNull(manager));
+        query.setCustomerName(trimToNull(customerName));
+        CrmDataScopeUtils.setResponsibleScope(query);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (CrmBusinessPromotion value : selectBusinessPromotions(query))
+        {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", value.getId());
+            row.put("responsible", value.getServiceManager());
+            row.put("serviceManager", value.getServiceManager());
+            row.put("customerName", value.getCustomerName());
+            row.put("publicationName", value.getPublicationName());
+            row.put("productName", value.getProductName());
+            row.put("notificationDate", fmt(value.getNotificationDate()));
+            row.put("followStatus", value.getFollowStatus());
+            row.put("isBusinessCustomer", value.getIsBusinessCustomer());
+            row.put("quotation", value.getQuotation());
+            row.put("dealPrice", value.getDealPrice());
+            row.put("isPresaleSigned", value.getIsPresaleSigned());
+            row.put("isContractSigned", value.getIsContractSigned());
+            row.put("progress", value.getProgress());
+            rows.add(row);
+        }
+        return limit(rows);
+    }
+
+    private List<Map<String, Object>> businessLeadRows(String metricKey, String manager, String customerName)
+    {
+        LocalDate weekStart = analysisDate().with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate weekEnd = weekStart.plusDays(7);
+        CrmBusinessLead query = new CrmBusinessLead();
+        query.setCustomerRelationOwner(trimToNull(manager));
+        query.setCustomerName(trimToNull(customerName));
+        CrmDataScopeUtils.setResponsibleScope(query);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (CrmBusinessLead value : selectBusinessLeads(query))
+        {
+            LocalDate created = toLocalDate(value.getCreateTime());
+            LocalDate updated = toLocalDate(value.getUpdateTime());
+            if (contains(metricKey, "_new")
+                && (created == null || created.isBefore(weekStart) || !created.isBefore(weekEnd))) continue;
+            if (contains(metricKey, "_changed")
+                && (updated == null || updated.isBefore(weekStart) || !updated.isBefore(weekEnd)
+                    || value.getCreateTime() != null && !value.getUpdateTime().after(value.getCreateTime()))) continue;
+            rows.add(businessLeadMap(value));
+        }
+        return limit(rows);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> businessLeadMap(CrmBusinessLead value)
+    {
+        Map<String, Object> row = OBJECT_MAPPER.convertValue(value, new TypeReference<Map<String, Object>>() {});
+        row.remove("params");
+        row.remove("searchValue");
+        row.remove("remark");
+        row.remove("createBy");
+        row.remove("createTime");
+        row.remove("updateBy");
+        row.remove("updateTime");
+        row.remove("responsibleUserId");
+        row.put("responsible", value.getCustomerRelationOwner());
+        return row;
+    }
+
     private boolean matchContractMetric(CrmContract c, String metricKey, String status, String focus)
     {
         String rowFocus = normalizeFocus(c.getFocus());
@@ -1943,6 +2174,29 @@ public class CrmWeeklyAnalysisController extends BaseController
         return rows == null ? mojiadiMapper.selectList(query) : rows;
     }
 
+    private List<CrmBusinessPromotion> selectBusinessPromotions(CrmBusinessPromotion query)
+    {
+        List<CrmBusinessPromotion> rows = snapshotRows("business_promotion", CrmBusinessPromotion.class);
+        if (rows == null) return businessPromotionMapper.selectList(query);
+        rows.removeIf(row -> !matchesText(row.getServiceManager(), query.getServiceManager())
+            || !matchesText(row.getCustomerName(), query.getCustomerName())
+            || !matchesText(row.getPublicationName(), query.getPublicationName())
+            || !matchesText(row.getProductName(), query.getProductName())
+            || (trimToNull(query.getFollowStatus()) != null && !query.getFollowStatus().equals(row.getFollowStatus())));
+        return rows;
+    }
+
+    private List<CrmBusinessLead> selectBusinessLeads(CrmBusinessLead query)
+    {
+        List<CrmBusinessLead> rows = snapshotRows("business_lead", CrmBusinessLead.class);
+        if (rows == null) return businessLeadMapper.selectList(query);
+        rows.removeIf(row -> !matchesText(row.getCustomerRelationOwner(), query.getCustomerRelationOwner())
+            || !matchesText(row.getCustomerName(), query.getCustomerName())
+            || !matchesText(row.getLeadNumber(), query.getLeadNumber())
+            || (trimToNull(query.getStatusCategory()) != null && !query.getStatusCategory().equals(row.getStatusCategory())));
+        return rows;
+    }
+
     private CrmWeeklySnapshot getCurrentSnapshot()
     {
         LoginUser loginUser = SecurityUtils.getLoginUser();
@@ -2006,6 +2260,8 @@ public class CrmWeeklyAnalysisController extends BaseController
             case "customer_service": return "customer_service_count";
             case "handover": return "handover_count";
             case "mojiadi": return "mojiadi_count";
+            case "business_promotion": return "business_promotion_count";
+            case "business_lead": return "business_lead_count";
             default: return null;
         }
     }

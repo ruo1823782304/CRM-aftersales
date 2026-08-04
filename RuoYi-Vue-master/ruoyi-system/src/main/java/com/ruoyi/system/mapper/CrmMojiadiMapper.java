@@ -20,7 +20,4 @@ public interface CrmMojiadiMapper
 
     int deleteByIds(Long[] ids);
 
-    /** 每周一 0:00 定时任务：本周新增 -> 历史完成。 */
-    int updateFocusToHistory();
-
 }

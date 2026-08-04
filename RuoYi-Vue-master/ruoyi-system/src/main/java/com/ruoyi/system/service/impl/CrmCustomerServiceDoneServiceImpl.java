@@ -1,9 +1,14 @@
 package com.ruoyi.system.service.impl;
 
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.system.domain.CrmCustomerServiceDone;
@@ -19,6 +24,8 @@ import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 @Service
 public class CrmCustomerServiceDoneServiceImpl implements ICrmCustomerServiceDoneService
 {
+    private static final ZoneId CRM_ZONE = ZoneId.of("Asia/Shanghai");
+
     @Autowired
     private CrmCustomerServiceDoneMapper doneMapper;
 
@@ -50,6 +57,9 @@ public class CrmCustomerServiceDoneServiceImpl implements ICrmCustomerServiceDon
     @Transactional
     public int insert(CrmCustomerServiceDone done)
     {
+        LocalDate today = LocalDate.now(CRM_ZONE);
+        validateCompletionTime(done.getCompletionTime(), today);
+        refreshFocusOnFriday(done, today);
         if (done.getRemainingIssues() != null && done.getRemainingIssues().length() > 1000)
         {
             throw new IllegalArgumentException("遗留事项不能超过1000字");
@@ -65,6 +75,9 @@ public class CrmCustomerServiceDoneServiceImpl implements ICrmCustomerServiceDon
     @Override
     public int update(CrmCustomerServiceDone done)
     {
+        LocalDate today = LocalDate.now(CRM_ZONE);
+        validateCompletionTime(done.getCompletionTime(), today);
+        refreshFocusOnFriday(done, today);
         if (done.getRemainingIssues() != null && done.getRemainingIssues().length() > 1000)
         {
             throw new IllegalArgumentException("遗留事项不能超过1000字");
@@ -79,6 +92,54 @@ public class CrmCustomerServiceDoneServiceImpl implements ICrmCustomerServiceDon
         int rows = doneMapper.updateDone(done);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "customer_service", rows); } catch (Exception ignored) {}
         return rows;
+    }
+
+    /** 每周五 01:35（上海时区）刷新全部已有记录；周五稍后新增/修改的数据由写入逻辑同步计算。 */
+    @Scheduled(cron = "0 35 1 * * FRI", zone = "Asia/Shanghai")
+    public void refreshFocusWeekly()
+    {
+        refreshFocusForFriday(LocalDate.now(CRM_ZONE));
+    }
+
+    void refreshFocusForFriday(LocalDate friday)
+    {
+        LocalDate weekStart = friday.with(DayOfWeek.MONDAY);
+        doneMapper.refreshFocusWeekly(toDate(weekStart), toDate(friday));
+    }
+
+    private void refreshFocusOnFriday(CrmCustomerServiceDone done, LocalDate today)
+    {
+        if (done == null || today.getDayOfWeek() != DayOfWeek.FRIDAY || done.getCompletionTime() == null)
+        {
+            return;
+        }
+        done.setFocus(calculateFridayFocus(done.getCompletionTime(), today));
+    }
+
+    static String calculateFridayFocus(java.util.Date completionTime, LocalDate friday)
+    {
+        LocalDate completionDate = toLocalDate(completionTime);
+        LocalDate weekStart = friday.with(DayOfWeek.MONDAY);
+        return !completionDate.isBefore(weekStart) && !completionDate.isAfter(friday)
+                ? "本周新增" : "历史完成";
+    }
+
+    static void validateCompletionTime(java.util.Date completionTime, LocalDate today)
+    {
+        if (completionTime != null && toLocalDate(completionTime).isAfter(today))
+        {
+            throw new IllegalArgumentException("完成时间不能晚于今天");
+        }
+    }
+
+    private static LocalDate toLocalDate(java.util.Date date)
+    {
+        return Instant.ofEpochMilli(date.getTime()).atZone(CRM_ZONE).toLocalDate();
+    }
+
+    private static java.util.Date toDate(LocalDate date)
+    {
+        return java.util.Date.from(date.atStartOfDay(CRM_ZONE).toInstant());
     }
 
     @Override

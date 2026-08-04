@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmBusinessPromotionMapper">
+    <resultMap id="BusinessPromotionResult" type="com.ruoyi.system.domain.CrmBusinessPromotion">
+        <result property="id" column="id"/>
+        <result property="publicationName" column="publication_name"/>
+        <result property="serviceManager" column="service_manager"/>
+        <result property="responsibleUserId" column="responsible_user_id"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="productName" column="product_name"/>
+        <result property="notificationDate" column="notification_date"/>
+        <result property="followStatus" column="follow_status"/>
+        <result property="isBusinessCustomer" column="is_business_customer"/>
+        <result property="quotation" column="quotation"/>
+        <result property="dealPrice" column="deal_price"/>
+        <result property="isPresaleSigned" column="is_presale_signed"/>
+        <result property="isContractSigned" column="is_contract_signed"/>
+        <result property="progress" column="progress"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <sql id="selectColumns">
+        select id, publication_name, service_manager, responsible_user_id, customer_name, product_name,
+               notification_date, follow_status, is_business_customer, quotation, deal_price,
+               is_presale_signed, is_contract_signed, progress, create_by, create_time, update_by, update_time
+        from crm_business_promotion
+    </sql>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmBusinessPromotion" resultMap="BusinessPromotionResult">
+        <include refid="selectColumns"/>
+        <where>
+            <if test="publicationName != null and publicationName != ''">and publication_name like concat('%', #{publicationName}, '%')</if>
+            <if test="serviceManager != null and serviceManager != ''">and service_manager like concat('%', #{serviceManager}, '%')</if>
+            <if test="customerName != null and customerName != ''">and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="productName != null and productName != ''">and product_name like concat('%', #{productName}, '%')</if>
+            <if test="followStatus != null and followStatus != ''">and follow_status = #{followStatus}</if>
+            <if test="params != null and params.ids != null">
+                and id in <foreach collection="params.ids" item="_id" open="(" separator="," close=")">#{_id}</foreach>
+            </if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and (
+                    responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (responsible_user_id is null and service_manager in
+                        <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>)
+                    </if>
+                )
+            </if>
+        </where>
+        order by notification_date desc, id desc
+    </select>
+
+    <select id="selectById" parameterType="Long" resultMap="BusinessPromotionResult">
+        <include refid="selectColumns"/> where id = #{id}
+    </select>
+
+    <select id="selectByIds" resultMap="BusinessPromotionResult">
+        <include refid="selectColumns"/> where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="selectByBusinessKey" resultMap="BusinessPromotionResult">
+        <include refid="selectColumns"/>
+        where publication_name = #{publicationName} and customer_name = #{customerName} and product_name = #{productName}
+        limit 1
+    </select>
+
+    <insert id="insert" parameterType="com.ruoyi.system.domain.CrmBusinessPromotion" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_business_promotion
+        (publication_name, service_manager, responsible_user_id, customer_name, product_name, notification_date,
+         follow_status, is_business_customer, quotation, deal_price, is_presale_signed, is_contract_signed,
+         progress, create_by, create_time, update_by, update_time)
+        values
+        (#{publicationName}, #{serviceManager}, #{responsibleUserId}, #{customerName}, #{productName}, #{notificationDate},
+         #{followStatus}, #{isBusinessCustomer}, #{quotation}, #{dealPrice}, #{isPresaleSigned}, #{isContractSigned},
+         #{progress}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="update" parameterType="com.ruoyi.system.domain.CrmBusinessPromotion">
+        update crm_business_promotion set
+          publication_name=#{publicationName}, service_manager=#{serviceManager}, responsible_user_id=#{responsibleUserId},
+          customer_name=#{customerName}, product_name=#{productName}, notification_date=#{notificationDate},
+          follow_status=#{followStatus}, is_business_customer=#{isBusinessCustomer}, quotation=#{quotation},
+          deal_price=#{dealPrice}, is_presale_signed=#{isPresaleSigned}, is_contract_signed=#{isContractSigned},
+          progress=#{progress}, update_by=#{updateBy}, update_time=#{updateTime}
+        where id=#{id}
+    </update>
+
+    <update id="updateBasicInfo" parameterType="com.ruoyi.system.domain.CrmBusinessPromotion">
+        update crm_business_promotion set service_manager=#{serviceManager}, responsible_user_id=#{responsibleUserId},
+          notification_date=#{notificationDate}, update_by=#{updateBy}, update_time=#{updateTime}
+        where id=#{id}
+    </update>
+
+    <delete id="deleteByIds">
+        delete from crm_business_promotion where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <select id="countTotal" resultType="int">select count(*) from crm_business_promotion</select>
+    <select id="countCreatedBetween" resultType="int">
+        select count(*) from crm_business_promotion where create_time &gt;= #{start} and create_time &lt; #{end}
+    </select>
+    <select id="countChangedBetween" resultType="int">
+        select count(*) from crm_business_promotion
+        where update_time &gt;= #{start} and update_time &lt; #{end} and update_time &gt; create_time
+    </select>
+</mapper>

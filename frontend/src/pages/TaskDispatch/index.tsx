@@ -17,6 +17,7 @@ import {
 } from '../../api/taskDispatch';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import PatchTask from '../Patch/PatchTask';
+import BusinessPromotionTask from '../BusinessPromotion/Task';
 
 const { Text } = Typography;
 
@@ -66,7 +67,7 @@ function Collapsible({ children, collapsedHeight = 260 }: { children: ReactNode;
 export default function TaskDispatch() {
   const { message } = App.useApp();
   const permission = usePermission();
-  // 任务处理模块（导入分析、下发计划、补丁下发）仅 admin/sysadmin 可见
+  // 导入分析、下发计划、补丁下发、商务推广任务下发仅 admin/sysadmin 可见
   const isAdmin = permission.roleLevel === 'admin' || permission.roleLevel === 'sysadmin';
   const [activeTab, setActiveTab] = useState(isAdmin ? 'import' : 'mine');
   // 年度来自服务端（当前年度 + 已有年度），避免前端按浏览器时钟取年导致看不到数据
@@ -98,11 +99,16 @@ export default function TaskDispatch() {
             ? [
                 { key: 'import', label: '导入分析', children: <ImportTab year={year} onConfirmed={() => setActiveTab('plan')} /> },
                 { key: 'plan', label: '下发计划', children: <PlanTab active={activeTab === 'plan'} year={year} /> },
-                { key: 'patch', label: '补丁下发', children: <PatchTask /> },
               ]
             : []),
           { key: 'mine', label: '我的任务', children: <MineTab active={activeTab === 'mine'} message={message} year={year} /> },
           { key: 'ledger', label: '任务台账', children: <LedgerTab active={activeTab === 'ledger'} message={message} year={year} /> },
+          ...(isAdmin
+            ? [
+                { key: 'patch', label: '补丁下发', children: <PatchTask /> },
+                { key: 'businessPromotion', label: '商务推广任务下发', children: <BusinessPromotionTask /> },
+              ]
+            : []),
         ]}
       />
     </Card>
@@ -335,7 +341,7 @@ function PlanTab({ active, year }: { active: boolean; year: number }) {
     <div>
       <Space style={{ marginBottom: 12 }} wrap>
         <Select placeholder="全部来源" allowClear style={{ width: 140 }} value={source} onChange={setSource}
-          options={[{ value: '新签', label: '新签' }, { value: '客户服务', label: '客户服务' }, { value: '补丁', label: '补丁' }]} />
+          options={[{ value: '新签', label: '新签' }, { value: '客户服务', label: '客户服务' }]} />
         <Select placeholder="全部状态" allowClear style={{ width: 140 }} value={status} onChange={setStatus}
           options={[{ value: '待下发', label: '待下发' }, { value: '部分下发', label: '部分下发' }, { value: '已下发', label: '已下发' }]} />
         <Button onClick={fetchData}>查询</Button>
@@ -521,7 +527,10 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
                 ]} />
               </Form.Item>
               <Form.Item name="completionTime" label="完成时间" rules={[{ required: true, message: '请选择完成时间' }]}>
-                <DatePicker style={{ width: '100%' }} />
+                <DatePicker
+                  style={{ width: '100%' }}
+                  disabledDate={(current) => !!current && current.startOf('day').isAfter(dayjs().startOf('day'))}
+                />
               </Form.Item>
               <Form.Item name="contact" label="客户对接人" rules={[
                 { required: true, message: '请填写客户对接人' },

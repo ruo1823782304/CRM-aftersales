@@ -95,6 +95,7 @@
         select <include refid="cols"/>, <include refid="businessStatusExpr"/> as business_status
         from crm_dispatch_task
         <where>
+            and source in ('新签', '客户服务')
             <include refid="scopeFilter"/>
             <if test="source != null and source != ''"> and source = #{source}</if>
             <if test="taskYear != null"> and task_year = #{taskYear}</if>
@@ -203,12 +204,14 @@
     <update id="markDispatched">
         update crm_dispatch_task
         set status = '待处理', update_time = now()
-        where status = '待下发' and dispatch_time is not null and dispatch_time &lt;= #{today}
+        where source in ('新签', '客户服务')
+          and status = '待下发' and dispatch_time is not null and dispatch_time &lt;= #{today}
     </update>
 
     <select id="selectToDispatch" resultMap="CrmDispatchTaskResult">
         select <include refid="cols"/> from crm_dispatch_task
-        where status = '待下发' and dispatch_time is not null and dispatch_time &lt;= #{today}
+        where source in ('新签', '客户服务')
+          and status = '待下发' and dispatch_time is not null and dispatch_time &lt;= #{today}
     </select>
 
     <select id="selectOverdueContractTasks" resultMap="CrmDispatchTaskResult">

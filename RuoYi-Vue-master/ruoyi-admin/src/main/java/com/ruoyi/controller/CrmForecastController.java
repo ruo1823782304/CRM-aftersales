@@ -157,6 +157,21 @@ public class CrmForecastController extends BaseController
         return success(forecastService.getOverview(scopeUserId(), month, parseIds(managerUserIds), parseIds(deptIds)));
     }
 
+    /** 预测进度金额下钻明细 */
+    @PreAuthorize("@ss.hasPermi('system:forecast:list')")
+    @GetMapping("/analysis/detail")
+    public AjaxResult progressDetail(@RequestParam String month,
+                                     @RequestParam String groupKey,
+                                     @RequestParam(required = false) String categoryKey,
+                                     @RequestParam String metricKey,
+                                     @RequestParam(required = false) String managerUserIds,
+                                     @RequestParam(required = false) String deptIds)
+    {
+        return success(forecastService.getProgressDetails(
+            scopeUserId(), month, groupKey, categoryKey, metricKey,
+            parseIds(managerUserIds), parseIds(deptIds)));
+    }
+
     /** 汇总 */
     @PreAuthorize("@ss.hasPermi('system:forecast:list')")
     @GetMapping("/analysis/summary")
@@ -167,6 +182,21 @@ public class CrmForecastController extends BaseController
         return success(forecastService.getSummary(scopeUserId(), month, parseIds(managerUserIds), parseIds(deptIds)));
     }
 
+    /** 汇总表金额下钻明细 */
+    @PreAuthorize("@ss.hasPermi('system:forecast:list')")
+    @GetMapping("/analysis/summary/detail")
+    public AjaxResult summaryDetail(@RequestParam String month,
+                                    @RequestParam String sheetType,
+                                    @RequestParam(required = false) String category,
+                                    @RequestParam String metricKey,
+                                    @RequestParam(required = false) String managerUserIds,
+                                    @RequestParam(required = false) String deptIds)
+    {
+        return success(forecastService.getSummaryDetails(
+            scopeUserId(), month, sheetType, category, metricKey,
+            parseIds(managerUserIds), parseIds(deptIds)));
+    }
+
     /** 新签差异（本月预测 vs 去年同月完成） */
     @PreAuthorize("@ss.hasPermi('system:forecast:list')")
     @GetMapping("/analysis/diff")
@@ -175,6 +205,20 @@ public class CrmForecastController extends BaseController
                            @RequestParam(required = false) String deptIds)
     {
         return success(forecastService.getDiff(scopeUserId(), month, parseIds(managerUserIds), parseIds(deptIds)));
+    }
+
+    /** 新签同期差异金额下钻明细 */
+    @PreAuthorize("@ss.hasPermi('system:forecast:list')")
+    @GetMapping("/analysis/diff/detail")
+    public AjaxResult diffDetail(@RequestParam String month,
+                                 @RequestParam(required = false) String category,
+                                 @RequestParam String metricKey,
+                                 @RequestParam(required = false) String managerUserIds,
+                                 @RequestParam(required = false) String deptIds)
+    {
+        return success(forecastService.getDiffDetails(
+            scopeUserId(), month, category, metricKey,
+            parseIds(managerUserIds), parseIds(deptIds)));
     }
 
     /** 透视数据：行数据 + 完成情况 */

@@ -12,7 +12,7 @@ export const getModuleSummary = (weekKey?: string) =>
 export const getTrend = (weeks = 12) =>
   request.get<any, { data: any[] }>('/crm/weekly/trend', { params: { weeks } });
 
-/** 执行汇总。force=false 时若有未提交人员则返回 needConfirm + 未提交名单不实际汇总；force=true 强制汇总 */
+/** 执行汇总。force=false 时若有人未完成全部模块则返回 needConfirm + 人员名单且不实际汇总；force=true 强制汇总 */
 export const consolidate = (weekKey?: string, force = false) =>
   request.post<any, { data: any }>('/crm/weekly/consolidate', null, { params: { weekKey, force } });
 

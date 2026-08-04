@@ -82,6 +82,7 @@ export default function InvoiceList() {
   const { modal, message } = App.useApp();
   const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('invoice');
   const { canDelete, roleLevel } = usePermission();
+  const isAdmin = roleLevel === 'admin' || roleLevel === 'sysadmin';
   const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<InvoiceRecord[]>([]);
@@ -482,8 +483,8 @@ export default function InvoiceList() {
         <Form form={modalForm} layout="vertical" style={{ marginTop: 16 }}>
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="focus" label={roleLevel === 'admin' ? '关注标识' : '关注标识（仅管理员可改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Select allowClear placeholder="请选择" disabled={roleLevel !== 'admin'}>
+              <Form.Item name="focus" label={isAdmin ? '关注标识' : '关注标识（仅管理员可改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Select allowClear placeholder="请选择" disabled={!isAdmin}>
                   {focusOptions.map((v) => (
                     <Select.Option key={v} value={v}>{v}</Select.Option>
                   ))}
@@ -491,8 +492,8 @@ export default function InvoiceList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="customerName" label="客户名称（不可修改）" style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled />
+              <Form.Item name="customerName" label={isAdmin ? '客户名称' : '客户名称（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled={!isAdmin} />
               </Form.Item>
               <Form.Item name="paymentType" label="款项类型" style={{ marginBottom: 0, width: 310 }}>
                 <Select>
@@ -501,35 +502,35 @@ export default function InvoiceList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="contractNo" label="合同编号（不可修改）" style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled />
+              <Form.Item name="contractNo" label={isAdmin ? '合同编号' : '合同编号（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled={!isAdmin} />
               </Form.Item>
-              <Form.Item name="contractName" label="合同名称（不可修改）" style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled />
-              </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="contractAmount" label="合同金额（不可修改）" style={{ marginBottom: 0, width: 310 }}>
-                <Input type="number" disabled />
-              </Form.Item>
-              <Form.Item name="amount" label="应付金额（不可修改）" style={{ marginBottom: 0, width: 310 }}>
-                <Input type="number" disabled />
+              <Form.Item name="contractName" label={isAdmin ? '合同名称' : '合同名称（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled={!isAdmin} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="paymentRound" label="回款笔次（不可修改）" style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled />
+              <Form.Item name="contractAmount" label={isAdmin ? '合同金额' : '合同金额（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Input type="number" disabled={!isAdmin} />
               </Form.Item>
-              <Form.Item name="paymentCondition" label="支付条件（不可修改）" style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled />
+              <Form.Item name="amount" label={isAdmin ? '应付金额' : '应付金额（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Input type="number" disabled={!isAdmin} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="responsible" label="客户经理（不可修改）" style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled />
+              <Form.Item name="paymentRound" label={isAdmin ? '回款笔次' : '回款笔次（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled={!isAdmin} />
               </Form.Item>
-              <Form.Item name="invoiceDueDate" label="应开票时间（不可修改）" style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker disabled style={{ width: '100%' }} />
+              <Form.Item name="paymentCondition" label={isAdmin ? '支付条件' : '支付条件（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled={!isAdmin} />
+              </Form.Item>
+            </Space>
+            <Space size="middle" wrap style={{ width: '100%' }}>
+              <Form.Item name="responsible" label={isAdmin ? '客户经理' : '客户经理（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
+                <Input disabled={!isAdmin} />
+              </Form.Item>
+              <Form.Item name="invoiceDueDate" label={isAdmin ? '应开票时间' : '应开票时间（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
+                <DatePicker disabled={!isAdmin} style={{ width: '100%' }} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import {
-  App, Button, Col, Drawer, Empty, Input, Progress, Row, Space,
+  App, Button, Drawer, Empty, Input, Progress, Space,
   Spin, Table, Tabs, Tag, Typography,
 } from 'antd';
 import {
@@ -43,6 +43,8 @@ const MODULES = [
   { key: 'service', label: '客户服务' },
   { key: 'handover', label: '结项转售后' },
   { key: 'mojiadi', label: '摸家底' },
+  { key: 'business_promotion', label: '商务推广' },
+  { key: 'business_lead', label: '线索跟进' },
 ];
 
 const ADVANCED_MODULES = [
@@ -54,6 +56,8 @@ const ADVANCED_MODULES = [
   { key: 'customer_service', label: '客户关怀' },
   { key: 'handover', label: '结项转售后' },
   { key: 'mojiadi', label: '摸家底' },
+  { key: 'business_promotion', label: '商务推广' },
+  { key: 'business_lead', label: '线索跟进' },
 ];
 
 const FOCUS_ORDER = ['2周', '4周', '6周', '已超期'];
@@ -71,7 +75,7 @@ const DETAIL_LABELS: Record<string, string> = {
   productModule: '产品模块',
   contractNo: '合同编号',
   contractName: '合同名称',
-  paymentRound: '笔次',
+  paymentRound: '回款笔次',
   issueNo: '问题编号',
   title: '标题',
   projectNo: '项目编号',
@@ -117,6 +121,51 @@ const DETAIL_LABELS: Record<string, string> = {
   adjustType: '关注标识',
   afterProductName: '调整后产品',
   beforeProductName: '调整前产品',
+  customerNature: '客户性质',
+  promotionProduct: '推广产品',
+  expectedOutputAmount: '预计产出（万元）',
+  expectedCompletionDate: '应完成时间',
+  cycleDays: '时间周期',
+  expectedChangeDate: '预计变更时间',
+  anomalyReason: '异常原因',
+  currentStage: '当前节点',
+  stakeDate: '打桩日期',
+  stakeStatus: '打桩情况',
+  groupChatReturned: '交流群是否回传',
+  returnDate: '回传日期',
+  fiveStakeExecution: '五个桩子执行情况',
+  fiveStakeDate: '五个桩子打桩日期',
+  fiveStakeReviewDate: '五个桩子review日期',
+  statusCategory: '状态分类',
+  followUpDescription: '跟进情况说明',
+  leadStatus: '线索状态',
+  leadType: '线索类型',
+  leadCategory: '线索分类',
+  leadRegion: '线索区域',
+  businessDirection: '业务方向',
+  businessLine: '业务条线',
+  leadDescription: '线索描述',
+  productInfo: '产品信息',
+  leadName: '线索名称',
+  registrationDate: '登记日期',
+  ourParticipants: '我方参与人',
+  externalParticipants: '外方参与人',
+  externalParticipantTitles: '外方参与人职务',
+  externalContact: '外方参与联系方式',
+  leadConfirmationDate: '确认线索日期',
+  discoveryScenario: '发现场景',
+  expectedProjectDirector: '预计项目总监',
+  feedbackInfo: '反馈信息',
+  registrant: '登记人',
+  projectApprovalDate: '立项日期',
+  businessOwner: '业务负责人',
+  customerRelationOwner: '客户关系负责人',
+  bidFlag: '是否投标',
+  currentStakeNumber: '当前桩子编号',
+  leadNumber: '线索编号',
+  freezeDeadline: '冻结截止日期',
+  feedbackFrequency: '反馈频度',
+  followUpPlan: '后续计划说明',
 };
 
 interface ModuleState {
@@ -188,12 +237,12 @@ export default function WeeklyAnalysis() {
     return consolidate(weekKey, force)
       .then((res: any) => {
         const data = res.data;
-        // 后端校验到未提交人员时返回 needConfirm + notSubmitted，不实际汇总
+        // 后端校验到仍有模块未提交的人员时返回 needConfirm + notSubmitted，不实际汇总
         if (res.needConfirm) {
           const names = (res.notSubmitted || []).join('、');
           modal.confirm({
-            title: '部分人员尚未提交本周数据',
-            content: `以下人员尚未提交本周数据：${names}。是否继续汇总（缺失数据按空处理）？`,
+            title: '部分人员尚有本周数据未提交',
+            content: `以下人员仍有模块尚未提交本周数据：${names}。是否继续汇总（未提交模块的数据按空处理）？`,
             okText: '继续汇总',
             cancelText: '取消',
             onOk: () => runConsolidate(weekKey, true),
@@ -273,7 +322,9 @@ export default function WeeklyAnalysis() {
     return keys.map(key => ({
       title: key === 'serviceManager' && (activeModule === 'handover' || activeModule === 'mojiadi')
         ? '客户经理'
-        : (DETAIL_LABELS[key] || key),
+        : key === 'paymentRound' && activeModule === 'invoice'
+          ? '开票笔次'
+          : (DETAIL_LABELS[key] || key),
       dataIndex: key,
       key,
       width: ['customerName', 'contractName', 'projectName', 'title', 'reason'].includes(key) ? 220 : 120,
@@ -423,21 +474,21 @@ export default function WeeklyAnalysis() {
 
 function SummaryCards({ cards, onOpenDetail }: { cards: any[]; onOpenDetail: (key: string, title: string) => void }) {
   return (
-    <Row gutter={[12, 12]} className="weekly-summary-grid">
+    <div className="weekly-summary-grid">
       {(cards || []).map(card => (
-        <Col xs={24} sm={12} lg={8} xl={card.label?.length > 5 ? 4 : 5} key={card.key}>
-          <button
-            type="button"
-            className={`weekly-stat-card weekly-stat-${card.level || 'normal'}`}
-            onClick={() => card.drillable && onOpenDetail(card.key, card.label)}
-          >
-            <span className="weekly-stat-label">{card.label}</span>
-            <span className="weekly-stat-value">{money(card.value)}</span>
-            <span className="weekly-stat-unit">{card.unit}</span>
-          </button>
-        </Col>
+        <button
+          type="button"
+          className={`weekly-stat-card weekly-stat-${card.level || 'normal'}${card.drillable ? '' : ' weekly-stat-static'}`}
+          onClick={() => card.drillable && onOpenDetail(card.key, card.label)}
+          aria-disabled={!card.drillable}
+          key={card.key}
+        >
+          <span className="weekly-stat-label">{card.label}</span>
+          <span className="weekly-stat-value">{money(card.value)}</span>
+          <span className="weekly-stat-unit">{card.unit}</span>
+        </button>
       ))}
-    </Row>
+    </div>
   );
 }
 
@@ -483,19 +534,21 @@ function ModuleDashboard({
         <SimpleTable
           title="问题状态汇总"
           rows={sections.statusSummary || []}
-          columns={[['status', '问题状态'], ['count', '数量']]}
+          columns={[['status', '问题状态'], ['count', '数量', 'number']]}
+          summary={{ labelKey: 'status', label: '汇总', sumKeys: ['count'] }}
+          numberAlign="right"
         />
         <SimpleTable
           title="按责任人处理情况"
           rows={sections.byManager || []}
           columns={[
             ['manager', '责任人'],
-            ['total', '问题数量'],
-            ['techSupport', '技术支持'],
-            ['customerVerify', '客户验证'],
-            ['rdProcessing', '研发处理'],
-            ['serviceComm', '客服沟通'],
-            ['resolved', '已解决'],
+            ['total', '问题数量', 'number'],
+            ['techSupport', '技术支持', 'number'],
+            ['customerVerify', '客户验证', 'number'],
+            ['rdProcessing', '研发处理', 'number'],
+            ['serviceComm', '客服沟通', 'number'],
+            ['resolved', '已解决', 'number'],
           ]}
         />
       </>
@@ -527,15 +580,15 @@ function ModuleDashboard({
         rows={rows}
         columns={[
           ['responsible', '责任人'],
-          ['customerCount', '客户数'],
-          ['expected', '应完成'],
-          ['done', '已完成'],
-          ['pending', '待完成'],
-          ['overduePending', '超期待完成'],
-          ['visitOverdue', '回访超期'],
-          ['inspectionOverdue', '巡检超期'],
-          ['issueTrackingOverdue', '问题追踪超期'],
-          ['serviceReportOverdue', '服务报告超期'],
+          ['customerCount', '客户数', 'number'],
+          ['expected', '应完成', 'number'],
+          ['done', '已完成', 'number'],
+          ['pending', '待完成', 'number'],
+          ['overduePending', '超期待完成', 'number'],
+          ['visitOverdue', '回访超期', 'number'],
+          ['inspectionOverdue', '巡检超期', 'number'],
+          ['issueTrackingOverdue', '问题追踪超期', 'number'],
+          ['serviceReportOverdue', '服务报告超期', 'number'],
         ]}
         action={<Button size="small" onClick={() => onOpenDetail('service_pending', '客户服务待完成')}>查看待完成</Button>}
       />
@@ -554,7 +607,7 @@ function ModuleDashboard({
     ];
     return (
       <>
-        <SimpleTable title="补丁核心汇总" rows={statsRows} columns={[['label', '指标'], ['value', '数量']]} />
+        <SimpleTable title="补丁核心汇总" rows={statsRows} columns={[['label', '指标'], ['value', '数量', 'number']]} />
         <SimpleTable
           title="补丁客户明细预览"
           rows={sections.details || []}
@@ -563,8 +616,8 @@ function ModuleDashboard({
             ['customerName', '客户名称'],
             ['productModule', '产品模块'],
             ['patchVersion', '补丁版本'],
-            ['receiverConfirmed', '确认'],
-            ['updated', '更新'],
+            ['receiverConfirmed', '确认', 'status'],
+            ['updated', '更新', 'status'],
           ]}
           action={<Button size="small" onClick={() => onOpenDetail('patch_not_updated', '补丁未更新客户')}>查看未更新</Button>}
         />
@@ -593,13 +646,62 @@ function ModuleDashboard({
         ]}
         columns={[
           ['serviceManager', '客户经理'],
-          ['thisWeek', '本周新增'],
-          ['thisMonth', '本月新增'],
-          ['thisYear', '本年新增'],
+          ['thisWeek', '本周新增', 'number'],
+          ['thisMonth', '本月新增', 'number'],
+          ['thisYear', '本年新增', 'number'],
         ]}
         action={<Button size="small" onClick={() => onOpenDetail('mojiadi_this_week', '摸家底本周新增')}>查看本周明细</Button>}
         rowClassName={(row: any) => row.isSummary ? 'subtotal-row' : ''}
       />
+    );
+  }
+
+  if (moduleType === 'business_promotion') {
+    const overall = sections.overallStats || {};
+    return (
+      <SimpleTable
+        title="商务推广本周汇总"
+        rows={[
+          { key: 'total', label: '商务推广总数', count: num(overall.totalCount) },
+          { key: 'new', label: '本周新增', count: num(overall.newCount) },
+          { key: 'changed', label: '本周变更', count: num(overall.changedCount) },
+        ]}
+        columns={[
+          ['label', '统计项'],
+          ['count', '数量', 'number'],
+        ]}
+      />
+    );
+  }
+
+  if (moduleType === 'business_lead') {
+    const overall = sections.overallStats || {};
+    return (
+      <>
+        <SimpleTable
+          title="线索跟进本周汇总"
+          rows={[
+            { key: 'total', label: '线索总数', count: num(overall.totalCount) },
+            { key: 'new', label: '本周新增', count: num(overall.newCount) },
+            { key: 'changed', label: '本周变更', count: num(overall.changedCount) },
+          ]}
+          columns={[[ 'label', '统计项' ], [ 'count', '数量', 'number' ]]}
+        />
+        <SimpleTable
+          title="线索明细预览"
+          rows={sections.details || []}
+          columns={[
+            ['leadNumber', '线索编号'],
+            ['customerName', '客户名称'],
+            ['customerRelationOwner', '客户关系负责人'],
+            ['statusCategory', '状态分类'],
+            ['currentStage', '当前节点'],
+            ['needChange', '是否需要变更', 'status'],
+            ['followUpDescription', '跟进情况说明'],
+          ]}
+          action={<Button size="small" onClick={() => onOpenDetail('business_lead_total', '线索跟进明细')}>查看全部明细</Button>}
+        />
+      </>
     );
   }
 
@@ -981,7 +1083,7 @@ function Forecast246({
       columns={[
         ['focus', '关注标识'],
         ['amount', amountLabel, 'money'],
-        ['roundCount', countLabel],
+        ['roundCount', countLabel, 'number'],
       ]}
       onRow={(row: any) => ({
         onClick: () => onOpenDetail(`${moduleType}_forecast`, `${row.focus}${countLabel}`, { focus: row.focus }),
@@ -1124,23 +1226,47 @@ function SimpleTable({
   action,
   rowClassName,
   onRow,
+  summary,
+  numberAlign = 'center',
 }: {
   title: string;
   rows: any[];
-  columns: [string, string, 'money'?][];
+  columns: [string, string, ('text' | 'number' | 'money' | 'status')?][];
   action?: ReactNode;
   rowClassName?: (row: any) => string;
   onRow?: (row: any) => any;
+  summary?: { labelKey: string; label: string; sumKeys: string[] };
+  numberAlign?: 'left' | 'center' | 'right';
 }) {
   const visibleColumns = columns.filter(([key]) => (rows || []).some(row => row?.[key] !== undefined && row?.[key] !== null && row?.[key] !== ''));
-  const tableColumns = (visibleColumns.length ? visibleColumns : columns.slice(0, 2)).map(([key, label, type]) => ({
-    title: label,
-    dataIndex: key,
-    key,
-    ellipsis: true,
-    align: type === 'money' || /count|数量|金额|完成|客户|产品/.test(label) ? 'right' as const : 'left' as const,
-    render: (value: any) => type === 'money' ? money(value) : (value ?? '-'),
-  }));
+  const tableColumns = (visibleColumns.length ? visibleColumns : columns.slice(0, 2)).map(([key, label, configuredType], index) => {
+    const values = (rows || [])
+      .map(row => row?.[key])
+      .filter(value => value !== undefined && value !== null && value !== '');
+    const type = configuredType || (values.length > 0 && values.every(value => typeof value === 'number') ? 'number' : 'text');
+    const align = type === 'money' ? 'right' as const
+      : type === 'number' ? numberAlign
+        : type === 'status' ? 'center' as const : 'left' as const;
+    return {
+      title: label,
+      dataIndex: key,
+      key,
+      ellipsis: true,
+      align,
+      width: type === 'money' ? 160 : type === 'number' ? 124 : type === 'status' ? 112 : index === 0 ? 180 : 168,
+      className: `weekly-table-cell weekly-table-cell-${type}`,
+      render: (value: any) => {
+        if (value === undefined || value === null || value === '') return '-';
+        if (type === 'money') return <span className="weekly-tabular-number">{money(value)}</span>;
+        if (type === 'number') {
+          const display = typeof value === 'number' ? value.toLocaleString('zh-CN') : value;
+          return <span className="weekly-tabular-number">{display}</span>;
+        }
+        return value;
+      },
+    };
+  });
+  const minTableWidth = tableColumns.reduce((total, column) => total + Number(column.width || 0), 0);
   return (
     <div className="chart-container weekly-section">
       <div className="chart-title-row">
@@ -1154,10 +1280,30 @@ function SimpleTable({
           columns={tableColumns}
           size="small"
           pagination={false}
-          className="anomaly-detail-table"
+          className="anomaly-detail-table weekly-data-table"
           rowClassName={rowClassName}
           onRow={onRow}
-          scroll={{ x: 'max-content' }}
+          scroll={{ x: Math.max(minTableWidth, 720) }}
+          summary={() => summary ? (
+            <Table.Summary.Row className="subtotal-row">
+              {(visibleColumns.length ? visibleColumns : columns.slice(0, 2)).map(([key], index) => {
+                let value: ReactNode = '-';
+                if (key === summary.labelKey) value = summary.label;
+                if (summary.sumKeys.includes(key)) {
+                  value = (rows || []).reduce((total, row) => total + (Number(row?.[key]) || 0), 0).toLocaleString('zh-CN');
+                }
+                return (
+                  <Table.Summary.Cell
+                    index={index}
+                    key={key}
+                    align={summary.sumKeys.includes(key) ? numberAlign : undefined}
+                  >
+                    {value}
+                  </Table.Summary.Cell>
+                );
+              })}
+            </Table.Summary.Row>
+          ) : null}
         />
       ) : (
         <Empty description="暂无数据" />

@@ -139,7 +139,9 @@ export default function CompletedAnalysis() {
   const [sections, setSections] = useState<Record<string, BossRow[]>>({});
   // 各 section 当前快照原始行（含 __sheet 标记），供明细穿透使用
   const [rawSections, setRawSections] = useState<Record<string, any[]>>({});
-  const [drill, setDrill] = useState<{ open: boolean; title: string; rows: any[] }>({ open: false, title: '', rows: [] });
+  const [drill, setDrill] = useState<{ open: boolean; title: string; rows: any[]; sheet: string }>({
+    open: false, title: '', rows: [], sheet: '',
+  });
 
   const loadBossView = useCallback(async () => {
     setLoading(true);
@@ -192,7 +194,12 @@ export default function CompletedAnalysis() {
       if (period === 'thisMonth') return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
       return date.getFullYear() === now.getFullYear();
     });
-    setDrill({ open: true, title: `${section.title} · ${category} · ${periodLabel}（${rows.length} 条）`, rows });
+    setDrill({
+      open: true,
+      title: `${section.title} · ${category} · ${periodLabel}（${rows.length} 条）`,
+      rows,
+      sheet: section.sheet,
+    });
   }, [rawSections, manager, customerName]);
 
   // 汇总下级上传的已完成数据到当前账号，成功后刷新已完成数据视图
@@ -299,6 +306,7 @@ export default function CompletedAnalysis() {
         open={drill.open}
         title={drill.title}
         rows={drill.rows}
+        sheet={drill.sheet}
         onClose={() => setDrill(d => ({ ...d, open: false }))}
       />
     </div>
@@ -516,10 +524,11 @@ function exportBossSection(section: BossSection, rows: BossRow[]) {
 }
 
 // 明细穿透抽屉：动态列展示原始行；合同编号可点击跳转到合同列表
-function DrillDrawer({ open, title, rows, onClose }: {
+function DrillDrawer({ open, title, rows, sheet, onClose }: {
   open: boolean;
   title: string;
   rows: any[];
+  sheet: string;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -532,7 +541,7 @@ function DrillDrawer({ open, title, rows, onClose }: {
     return 0;
   });
   const columns = keys.map(key => ({
-    title: key,
+    title: key === '回款笔次' && sheet === 'kaipiao' ? '开票笔次' : key,
     dataIndex: key,
     key,
     width: ['客户名称', '实际客户名称', '合同名称', '产品名称'].includes(key) ? 200 : 130,

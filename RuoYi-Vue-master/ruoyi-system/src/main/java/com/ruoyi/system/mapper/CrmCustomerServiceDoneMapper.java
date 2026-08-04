@@ -20,6 +20,9 @@ public interface CrmCustomerServiceDoneMapper
 
     int updateDone(CrmCustomerServiceDone done);
 
+    /** 每周五按完成时间所在自然周持久化刷新关注标识。 */
+    int refreshFocusWeekly(@Param("weekStart") Date weekStart, @Param("today") Date today);
+
     int deleteByIds(Long[] ids);
 
     int countByCustomerAndTypeAndYear(@Param("customerName") String customerName,

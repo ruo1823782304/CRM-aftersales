@@ -20,19 +20,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="updateTime"        column="update_time"       />
     </resultMap>
 
-    <!-- focus 为虚拟列：按完成时间与今天比较计算（本周以周一为起点） -->
-    <sql id="focusCol">
-        case
-            when completion_time is null then '未完成'
-            when yearweek(completion_time, 1) = yearweek(curdate(), 1) then '本周完成'
-            else '历史完成'
-        end as focus
-    </sql>
-
     <sql id="selectDoneVo">
         select id, responsible, responsible_user_id, customer_name, service_type, completion_method,
-               completion_time, contact, visit_email_feedback_time, remaining_issues, create_time, update_time,
-               <include refid="focusCol"/>
+               completion_time, contact, visit_email_feedback_time, remaining_issues, focus, create_time, update_time
         from crm_customer_service_done
     </sql>
 
@@ -42,9 +32,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
             <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
             <if test="serviceType != null and serviceType != ''"> and service_type = #{serviceType}</if>
-            <if test="focus == '本周完成'"> and completion_time is not null and yearweek(completion_time, 1) = yearweek(curdate(), 1)</if>
-            <if test="focus == '历史完成'"> and completion_time is not null and yearweek(completion_time, 1) &lt;&gt; yearweek(curdate(), 1)</if>
-            <if test="focus == '未完成'"> and completion_time is null</if>
+            <if test="focus != null and focus != ''"> and focus = #{focus}</if>
             <if test="params.beginCompletionTime != null and params.beginCompletionTime != ''">
                 and completion_time &gt;= #{params.beginCompletionTime}
             </if>
@@ -84,6 +72,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <insert id="insertDone" parameterType="com.ruoyi.system.domain.CrmCustomerServiceDone" useGeneratedKeys="true" keyProperty="id">
         insert into crm_customer_service_done
         <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="focus != null">focus,</if>
             <if test="responsible != null and responsible != ''">responsible,</if>
             <if test="responsibleUserId != null">responsible_user_id,</if>
             <if test="customerName != null and customerName != ''">customer_name,</if>
@@ -95,6 +84,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="remainingIssues != null and remainingIssues != ''">remaining_issues,</if>
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="focus != null">#{focus},</if>
             <if test="responsible != null and responsible != ''">#{responsible},</if>
             <if test="responsibleUserId != null">#{responsibleUserId},</if>
             <if test="customerName != null and customerName != ''">#{customerName},</if>
@@ -112,6 +102,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <set>
             responsible = #{responsible},
             responsible_user_id = #{responsibleUserId},
+            focus = #{focus},
             customer_name = #{customerName},
             service_type = #{serviceType},
             completion_method = #{completionMethod},
@@ -122,6 +113,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             update_time = #{updateTime}
         </set>
         where id = #{id}
+    </update>
+
+    <update id="refreshFocusWeekly">
+        update crm_customer_service_done
+        set focus = case
+                when completion_time &gt;= #{weekStart} then '本周新增'
+                else '历史完成'
+            end,
+            update_time = now()
+        where completion_time is not null
+          and completion_time &lt;= #{today}
     </update>
 
     <delete id="deleteByIds" parameterType="Long">

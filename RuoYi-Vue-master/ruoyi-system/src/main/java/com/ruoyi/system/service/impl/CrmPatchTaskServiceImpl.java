@@ -1,13 +1,17 @@
 package com.ruoyi.system.service.impl;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.exception.ServiceException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,8 +53,11 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
         CrmPatchTask task = patchTaskMapper.selectCrmPatchTaskById(id);
         if (task != null)
         {
-            task.setTotalCount(detailMapper.countByTaskId(id));
-            task.setConfirmedCount(detailMapper.countByTaskIdAndStatus(id, "已确认"));
+            hydrateCustomerTypes(task);
+            int dispatched = detailMapper.countByTaskIdAndStatus(id, "已下发");
+            int pending = detailMapper.countByTaskIdAndStatus(id, "未下发");
+            task.setTotalCount(dispatched + pending);
+            task.setConfirmedCount(dispatched);
         }
         return task;
     }
@@ -61,84 +68,88 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
         List<CrmPatchTask> list = patchTaskMapper.selectCrmPatchTaskList(crmPatchTask);
         for (CrmPatchTask task : list)
         {
-            task.setTotalCount(detailMapper.countByTaskId(task.getId()));
-            task.setConfirmedCount(detailMapper.countByTaskIdAndStatus(task.getId(), "已确认"));
+            hydrateCustomerTypes(task);
+            int dispatched = detailMapper.countByTaskIdAndStatus(task.getId(), "已下发");
+            int pending = detailMapper.countByTaskIdAndStatus(task.getId(), "未下发");
+            task.setTotalCount(dispatched + pending);
+            task.setConfirmedCount(dispatched);
         }
         return list;
     }
 
     @Override
     @Transactional
-    public int createAndDispatch(CrmPatchTask task)
+    public int createTask(CrmPatchTask task)
     {
-        // 1. 插入任务主表
-        task.setStatus("已下发");
+        String productModule = trim(task.getProductModule());
+        String patchVersion = trim(task.getPatchVersion());
+        List<String> versions = clean(task.getVersions());
+        List<String> customerTypes = clean(task.getCustomerTypes());
+        if (productModule == null) throw new ServiceException("产品模块不能为空");
+        if (patchVersion == null) throw new ServiceException("补丁版本编号不能为空");
+        if (versions.isEmpty()) throw new ServiceException("版本不能为空");
+        if (task.getSuggestUpdateTime() == null) throw new ServiceException("建议更新时间不能为空");
+        if (customerTypes.isEmpty()) throw new ServiceException("客户机构类型不能为空");
+
+        // 统一按有效客户档案匹配：产品模块精确匹配，版本和客户机构类型按多选值匹配。
+        List<CrmCustomer> customers = customerMapper.selectTaskDispatchCandidates(productModule, versions, customerTypes);
+        if (customers == null) customers = Collections.emptyList();
+        List<CrmPatchTaskDetail> details = new ArrayList<>();
+        Set<String> detailKeys = new HashSet<>();
+        for (CrmCustomer customer : customers)
+        {
+            if (customer == null) continue;
+            String nickName = trim(customer.getCustomerManager());
+            String customerName = trim(customer.getCustomerName());
+            if (nickName == null || customerName == null)
+            {
+                continue;
+            }
+            SysUser user = sysUserMapper.selectUserByNickName(nickName);
+            if (user == null || !"0".equals(user.getStatus()) || !"0".equals(user.getDelFlag()))
+            {
+                continue;
+            }
+            String detailKey = nickName + "|" + customerName + "|" + productModule;
+            if (!detailKeys.add(detailKey))
+            {
+                continue;
+            }
+            CrmPatchTaskDetail detail = new CrmPatchTaskDetail();
+            detail.setServiceManager(nickName);
+            detail.setCustomerName(customerName);
+            detail.setProductModule(productModule);
+            detail.setVersion(trim(customer.getVersion()));
+            detail.setPatchVersion(patchVersion);
+            detail.setOpsPatchVersion(task.getOpsPatchVersion());
+            detail.setSuggestUpdateTime(task.getSuggestUpdateTime());
+            details.add(detail);
+        }
+        if (details.isEmpty()) throw new ServiceException("没有匹配到可下发的有效客户数据");
+
+        task.setProductModule(productModule);
+        task.setPatchVersion(patchVersion);
+        task.setVersions(versions);
+        task.setVersion(String.join(",", versions));
+        task.setCustomerTypes(customerTypes);
+        task.setCustomerTypeList(String.join(",", customerTypes));
+        task.setStatus("未下发");
         task.setCreateBy(SecurityUtils.getUsername());
         task.setCreateTime(DateUtils.getNowDate());
         patchTaskMapper.insertCrmPatchTask(task);
-
-        // 2. 解析目标用户，按负责客户生成代办
-        List<Long> userIds = task.getTargetUserIds();
-        if (userIds == null || userIds.isEmpty())
-        {
-            return 0;
-        }
-
-        List<CrmPatchTaskDetail> details = new ArrayList<>();
-        Set<String> detailKeys = new HashSet<>();
-        for (Long userId : userIds)
-        {
-            SysUser user = sysUserMapper.selectUserById(userId);
-            if (user == null || user.getNickName() == null || user.getNickName().trim().isEmpty())
-            {
-                continue;
-            }
-
-            String nickName = user.getNickName().trim();
-            List<CrmCustomer> customers = customerMapper.selectCustomersByManagerProductAndVersion(nickName, task.getProductModule(), task.getVersion());
-            if (customers == null)
-            {
-                continue;
-            }
-
-            for (CrmCustomer customer : customers)
-            {
-                if (customer == null || customer.getCustomerName() == null || customer.getCustomerName().trim().isEmpty())
-                {
-                    continue;
-                }
-                String customerName = customer.getCustomerName().trim();
-                String detailKey = nickName + "|" + customerName + "|" + task.getProductModule();
-                if (!detailKeys.add(detailKey))
-                {
-                    continue;
-                }
-                CrmPatchTaskDetail detail = new CrmPatchTaskDetail();
-                detail.setTaskId(task.getId());
-                detail.setServiceManager(nickName);
-                detail.setCustomerName(customerName);
-                detail.setProductModule(task.getProductModule());
-                detail.setVersion(task.getVersion());
-                detail.setPatchVersion(task.getPatchVersion());
-                detail.setOpsPatchVersion(task.getOpsPatchVersion());
-                detail.setSuggestUpdateTime(task.getSuggestUpdateTime());
-                details.add(detail);
-            }
-        }
-
-        // 3. 批量插入明细
-        if (!details.isEmpty())
-        {
-            detailMapper.batchInsertDetails(details);
-        }
-        else
-        {
-            // 没有匹配的负责客户，直接标记任务完成
-            task.setStatus("已完成");
-            patchTaskMapper.updateCrmPatchTask(task);
-        }
-
+        for (CrmPatchTaskDetail detail : details) detail.setTaskId(task.getId());
+        detailMapper.batchInsertDetails(details);
         return details.size();
+    }
+
+    @Override
+    public Map<String, Object> getOptions()
+    {
+        Map<String, Object> result = new HashMap<>();
+        result.put("productModules", customerMapper.selectActiveProductModules());
+        result.put("versions", customerMapper.selectActiveVersions());
+        result.put("customerTypes", customerMapper.selectActiveCustomerTypes());
+        return result;
     }
 
     @Override
@@ -155,16 +166,16 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
 
     @Override
     @Transactional
-    public int confirmDetails(Long[] detailIds, List<String> allowedServiceManagers)
+    public int dispatchDetails(Long[] detailIds, List<String> allowedServiceManagers)
     {
         int count = 0;
-        Long taskId = null;
+        Set<Long> taskIds = new HashSet<>();
         Date now = DateUtils.getNowDate();
 
         for (Long detailId : detailIds)
         {
             CrmPatchTaskDetail detail = detailMapper.selectCrmPatchTaskDetailById(detailId);
-            if (detail == null || "已确认".equals(detail.getStatus()))
+            if (detail == null || !"未下发".equals(detail.getStatus()))
             {
                 continue;
             }
@@ -173,8 +184,7 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
                 continue;
             }
 
-            // 更新明细状态
-            detail.setStatus("已确认");
+            detail.setStatus("已下发");
             detail.setConfirmTime(now);
             detailMapper.updateCrmPatchTaskDetail(detail);
 
@@ -187,30 +197,88 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
             patch.setPatchVersion(detail.getPatchVersion());
             patch.setOpsPatchVersion(detail.getOpsPatchVersion());
             patch.setSuggestUpdateTime(detail.getSuggestUpdateTime());
-            // OPT-1: 补丁通知时间自动取任务下发时间（任务创建时间），不手动填写
-            CrmPatchTask parentTask = patchTaskMapper.selectCrmPatchTaskById(detail.getTaskId());
-            patch.setPatchNotifyTime(parentTask != null ? parentTask.getCreateTime() : now);
+            patch.setPatchNotifyTime(now);
             // Bug-4: 补丁推送时间不自动填充，由用户手动在补丁信息编辑页填写
             crmPatchService.upsertCrmPatch(patch);
 
-            taskId = detail.getTaskId();
+            taskIds.add(detail.getTaskId());
             count++;
         }
 
-        // 检查任务是否全部确认完成
-        if (taskId != null)
+        for (Long taskId : taskIds)
         {
-            int pending = detailMapper.countByTaskIdAndStatus(taskId, "待确认");
-            if (pending == 0)
-            {
-                CrmPatchTask task = new CrmPatchTask();
-                task.setId(taskId);
-                task.setStatus("已完成");
-                patchTaskMapper.updateCrmPatchTask(task);
-            }
+            refreshTaskStatus(taskId);
         }
 
         return count;
+    }
+
+    @Override
+    @Transactional
+    public int deleteDetails(Long[] detailIds, List<String> allowedServiceManagers)
+    {
+        List<Long> deletableIds = new ArrayList<>();
+        Set<Long> taskIds = new HashSet<>();
+        for (Long detailId : detailIds)
+        {
+            CrmPatchTaskDetail detail = detailMapper.selectCrmPatchTaskDetailById(detailId);
+            if (detail == null || (allowedServiceManagers != null && !allowedServiceManagers.contains(detail.getServiceManager())))
+            {
+                continue;
+            }
+            deletableIds.add(detailId);
+            taskIds.add(detail.getTaskId());
+        }
+        if (deletableIds.isEmpty())
+        {
+            return 0;
+        }
+        int count = detailMapper.deleteCrmPatchTaskDetailByIds(deletableIds.toArray(new Long[0]));
+        for (Long taskId : taskIds)
+        {
+            refreshTaskStatus(taskId);
+        }
+        return count;
+    }
+
+    @Override
+    @Transactional
+    public int discardDetails(Long[] detailIds, String reason, List<String> allowedServiceManagers)
+    {
+        int count = 0;
+        Set<Long> taskIds = new HashSet<>();
+        for (Long detailId : detailIds)
+        {
+            CrmPatchTaskDetail detail = detailMapper.selectCrmPatchTaskDetailById(detailId);
+            if (detail == null || !"未下发".equals(detail.getStatus()))
+            {
+                continue;
+            }
+            if (allowedServiceManagers != null && !allowedServiceManagers.contains(detail.getServiceManager()))
+            {
+                continue;
+            }
+            detail.setStatus("废弃");
+            detail.setDiscardReason(reason.trim());
+            detailMapper.updateCrmPatchTaskDetail(detail);
+            taskIds.add(detail.getTaskId());
+            count++;
+        }
+        for (Long taskId : taskIds)
+        {
+            refreshTaskStatus(taskId);
+        }
+        return count;
+    }
+
+    private void refreshTaskStatus(Long taskId)
+    {
+        int pending = detailMapper.countByTaskIdAndStatus(taskId, "未下发");
+        int dispatched = detailMapper.countByTaskIdAndStatus(taskId, "已下发");
+        CrmPatchTask task = new CrmPatchTask();
+        task.setId(taskId);
+        task.setStatus(pending == 0 && dispatched > 0 ? "已下发" : "未下发");
+        patchTaskMapper.updateCrmPatchTask(task);
     }
 
     @Override
@@ -223,5 +291,43 @@ public class CrmPatchTaskServiceImpl implements ICrmPatchTaskService
             detailMapper.deleteByTaskId(id);
         }
         return patchTaskMapper.deleteCrmPatchTaskByIds(ids);
+    }
+
+    private void hydrateCustomerTypes(CrmPatchTask task)
+    {
+        if (task == null) return;
+        task.setVersions(split(task.getVersion()));
+        task.setCustomerTypes(split(task.getCustomerTypeList()));
+    }
+
+    private List<String> split(String value)
+    {
+        if (value == null || value.trim().isEmpty()) return Collections.emptyList();
+        List<String> result = new ArrayList<>();
+        for (String item : value.split(","))
+        {
+            String cleaned = trim(item);
+            if (cleaned != null) result.add(cleaned);
+        }
+        return result;
+    }
+
+    private List<String> clean(List<String> values)
+    {
+        if (values == null) return Collections.emptyList();
+        List<String> result = new ArrayList<>();
+        for (String value : values)
+        {
+            String cleaned = trim(value);
+            if (cleaned != null && !result.contains(cleaned)) result.add(cleaned);
+        }
+        return result;
+    }
+
+    private String trim(String value)
+    {
+        if (value == null) return null;
+        String cleaned = value.trim();
+        return cleaned.isEmpty() ? null : cleaned;
     }
 }

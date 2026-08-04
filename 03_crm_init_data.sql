@@ -1123,4 +1123,70 @@ WHERE r.del_flag = '0' AND r.role_key IN ('director', 'manager', 'team_lead');
 DELETE FROM sys_role_menu WHERE menu_id IN (3200, 3201, 3202, 3211, 3212, 3213, 3214);
 DELETE FROM sys_menu WHERE menu_id IN (3200, 3201, 3202, 3211, 3212, 3213, 3214);
 
+-- ============================================================
+-- 商务推广：顶级菜单、主数据权限、admin任务下发权限
+-- ============================================================
+INSERT INTO sys_menu (`menu_id`,`menu_name`,`parent_id`,`order_num`,`path`,`component`,`query`,`route_name`,`is_frame`,`is_cache`,`menu_type`,`visible`,`status`,`perms`,`icon`,`create_by`,`create_time`,`update_by`,`update_time`,`remark`)
+VALUES (3980,'商务推广',0,12,'business-promotion',NULL,NULL,'',1,0,'M','0','0','','rise','system',NOW(),'system',NOW(),'商务推广顶级模块')
+ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name),parent_id=VALUES(parent_id),order_num=VALUES(order_num),path=VALUES(path),menu_type=VALUES(menu_type),visible=VALUES(visible),status=VALUES(status),icon=VALUES(icon),update_by='system',update_time=NOW();
+INSERT INTO sys_menu (`menu_id`,`menu_name`,`parent_id`,`order_num`,`path`,`component`,`query`,`route_name`,`is_frame`,`is_cache`,`menu_type`,`visible`,`status`,`perms`,`icon`,`create_by`,`create_time`,`update_by`,`update_time`,`remark`)
+VALUES (3981,'商务推广信息',3980,1,'list',NULL,NULL,'',1,0,'C','0','0','system:businessPromotion:list','','system',NOW(),'system',NOW(),'商务推广信息页')
+ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name),parent_id=VALUES(parent_id),order_num=VALUES(order_num),path=VALUES(path),menu_type=VALUES(menu_type),perms=VALUES(perms),update_by='system',update_time=NOW();
+INSERT INTO sys_menu (`menu_id`,`menu_name`,`parent_id`,`order_num`,`path`,`component`,`query`,`route_name`,`is_frame`,`is_cache`,`menu_type`,`visible`,`status`,`perms`,`icon`,`create_by`,`create_time`,`update_by`,`update_time`,`remark`) VALUES
+(3982,'商务推广查询',3981,1,'',NULL,NULL,'',1,0,'F','0','0','system:businessPromotion:query','','system',NOW(),'system',NOW(),''),
+(3983,'商务推广新增',3981,2,'',NULL,NULL,'',1,0,'F','0','0','system:businessPromotion:add','','system',NOW(),'system',NOW(),''),
+(3984,'商务推广修改',3981,3,'',NULL,NULL,'',1,0,'F','0','0','system:businessPromotion:edit','','system',NOW(),'system',NOW(),''),
+(3985,'商务推广导入',3981,4,'',NULL,NULL,'',1,0,'F','0','0','system:businessPromotion:import','','system',NOW(),'system',NOW(),''),
+(3986,'商务推广导出',3981,5,'',NULL,NULL,'',1,0,'F','0','0','system:businessPromotion:export','','system',NOW(),'system',NOW(),''),
+(3987,'商务推广列表',3981,6,'',NULL,NULL,'',1,0,'F','0','0','system:businessPromotion:list','','system',NOW(),'system',NOW(),''),
+(3988,'商务推广删除',3981,7,'',NULL,NULL,'',1,0,'F','0','0','system:businessPromotion:remove','','system',NOW(),'system',NOW(),'仅admin')
+ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name),parent_id=VALUES(parent_id),order_num=VALUES(order_num),menu_type=VALUES(menu_type),perms=VALUES(perms),update_by='system',update_time=NOW();
+
+-- 任务下发页内的商务推广页签不单独形成侧边菜单，仅配置接口权限。
+INSERT INTO sys_menu (`menu_id`,`menu_name`,`parent_id`,`order_num`,`path`,`component`,`query`,`route_name`,`is_frame`,`is_cache`,`menu_type`,`visible`,`status`,`perms`,`icon`,`create_by`,`create_time`,`update_by`,`update_time`,`remark`) VALUES
+(3991,'商务推广任务查看',3970,21,'',NULL,NULL,'',1,0,'F','1','0','system:businessPromotionTask:list','','system',NOW(),'system',NOW(),'仅admin'),
+(3992,'商务推广任务新增',3970,22,'',NULL,NULL,'',1,0,'F','1','0','system:businessPromotionTask:add','','system',NOW(),'system',NOW(),'仅admin'),
+(3993,'商务推广任务处理',3970,23,'',NULL,NULL,'',1,0,'F','1','0','system:businessPromotionTask:edit','','system',NOW(),'system',NOW(),'仅admin'),
+(3994,'商务推广待办删除',3970,24,'',NULL,NULL,'',1,0,'F','1','0','system:businessPromotionTask:remove','','system',NOW(),'system',NOW(),'仅admin')
+ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name),parent_id=VALUES(parent_id),order_num=VALUES(order_num),menu_type=VALUES(menu_type),visible=VALUES(visible),status=VALUES(status),perms=VALUES(perms),update_by='system',update_time=NOW();
+
+-- 全体有效业务角色：查询、新增、修改、导入、导出、周报提交；不授予删除。
+INSERT IGNORE INTO sys_role_menu (role_id, menu_id)
+SELECT r.role_id, m.menu_id FROM sys_role r
+JOIN sys_menu m ON m.menu_id IN (3980,3981,3982,3983,3984,3985,3986,3987)
+WHERE r.del_flag='0';
+
+-- admin/sysadmin：主数据删除和商务推广任务全权限。
+INSERT IGNORE INTO sys_role_menu (role_id, menu_id)
+SELECT r.role_id, m.menu_id FROM sys_role r
+JOIN sys_menu m ON m.menu_id IN (3988,3991,3992,3993,3994)
+WHERE r.del_flag='0' AND r.role_key IN ('admin','sysadmin');
+
+-- ============================================================
+-- 线索跟进：商务推广下二级菜单及功能权限
+-- ============================================================
+INSERT INTO sys_menu (`menu_id`,`menu_name`,`parent_id`,`order_num`,`path`,`component`,`query`,`route_name`,`is_frame`,`is_cache`,`menu_type`,`visible`,`status`,`perms`,`icon`,`create_by`,`create_time`,`update_by`,`update_time`,`remark`)
+VALUES (4000,'线索跟进',3980,2,'lead-follow-up',NULL,NULL,'',1,0,'C','0','0','system:businessLead:list','','system',NOW(),'system',NOW(),'商务推广下线索跟进模块')
+ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name),parent_id=VALUES(parent_id),order_num=VALUES(order_num),path=VALUES(path),menu_type=VALUES(menu_type),visible=VALUES(visible),status=VALUES(status),perms=VALUES(perms),update_by='system',update_time=NOW(),remark=VALUES(remark);
+
+INSERT INTO sys_menu (`menu_id`,`menu_name`,`parent_id`,`order_num`,`path`,`component`,`query`,`route_name`,`is_frame`,`is_cache`,`menu_type`,`visible`,`status`,`perms`,`icon`,`create_by`,`create_time`,`update_by`,`update_time`,`remark`) VALUES
+(4001,'线索跟进查询',4000,1,'',NULL,NULL,'',1,0,'F','0','0','system:businessLead:query','','system',NOW(),'system',NOW(),''),
+(4002,'线索跟进修改',4000,2,'',NULL,NULL,'',1,0,'F','0','0','system:businessLead:edit','','system',NOW(),'system',NOW(),''),
+(4003,'线索跟进导入',4000,3,'',NULL,NULL,'',1,0,'F','0','0','system:businessLead:import','','system',NOW(),'system',NOW(),''),
+(4004,'线索跟进导出',4000,4,'',NULL,NULL,'',1,0,'F','0','0','system:businessLead:export','','system',NOW(),'system',NOW(),''),
+(4005,'线索跟进删除',4000,5,'',NULL,NULL,'',1,0,'F','0','0','system:businessLead:remove','','system',NOW(),'system',NOW(),'仅admin')
+ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name),parent_id=VALUES(parent_id),order_num=VALUES(order_num),menu_type=VALUES(menu_type),visible=VALUES(visible),status=VALUES(status),perms=VALUES(perms),update_by='system',update_time=NOW();
+
+-- 全体有效业务角色：菜单、查询、修改、导入、导出；不授予删除。
+INSERT IGNORE INTO sys_role_menu (role_id, menu_id)
+SELECT r.role_id, m.menu_id FROM sys_role r
+JOIN sys_menu m ON m.menu_id IN (3980,4000,4001,4002,4003,4004)
+WHERE r.del_flag='0';
+
+-- admin/sysadmin：删除权限。
+INSERT IGNORE INTO sys_role_menu (role_id, menu_id)
+SELECT r.role_id, m.menu_id FROM sys_role r
+JOIN sys_menu m ON m.menu_id = 4005
+WHERE r.del_flag='0' AND r.role_key IN ('admin','sysadmin');
+
 COMMIT;

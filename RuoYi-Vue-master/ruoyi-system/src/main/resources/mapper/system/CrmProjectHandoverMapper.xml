@@ -148,4 +148,22 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </delete>
 
+    <update id="refreshAdjustTypes">
+        update crm_project_handover
+        set adjust_type = case
+            when (flow_arrive_time &gt;= #{weekStart} and flow_arrive_time &lt; #{weekEnd})
+              or (flow_handle_time &gt;= #{weekStart} and flow_handle_time &lt; #{weekEnd})
+              or flow_handle_time is null
+            then '本周新增'
+            else '历史完成'
+        end
+        where coalesce(adjust_type, '') &lt;&gt; case
+            when (flow_arrive_time &gt;= #{weekStart} and flow_arrive_time &lt; #{weekEnd})
+              or (flow_handle_time &gt;= #{weekStart} and flow_handle_time &lt; #{weekEnd})
+              or flow_handle_time is null
+            then '本周新增'
+            else '历史完成'
+        end
+    </update>
+
 </mapper>

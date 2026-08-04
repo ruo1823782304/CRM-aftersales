@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  App, Button, Empty, Input, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload,
+  App, Button, Drawer, Empty, Input, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload,
 } from 'antd';
 import {
   UploadOutlined, ReloadOutlined, ExportOutlined, SearchOutlined, SyncOutlined, DeleteOutlined,
@@ -10,10 +10,11 @@ import {
   FORECAST_SHEETS, FORECAST_STATUS,
   importForecastData, getForecastMonths, getForecastSheetData, getForecastSheetColumns,
   updateForecastStatus, syncForecastCompleted, getForecastOverview, getForecastSummary,
-  getForecastDiff, exportForecast,
+  getForecastDiff, getForecastProgressDetails, getForecastSummaryDetails, getForecastDiffDetails, exportForecast,
   getForecastPivotData, getForecastPivotFields, getForecastPivotConfig, saveForecastPivotConfig,
   deleteForecastRows, getForecastFilterOptions,
-  type ForecastFilterParams,
+  type ForecastFilterParams, type ForecastMetricKey, type ForecastSummaryMetricKey,
+  type ForecastDiffMetricKey, type ForecastProgressDetail,
 } from '../../api/forecast';
 import { getImportErrorMessage } from '../../utils/importError';
 import PivotTable from '../../components/PivotTable';
@@ -29,6 +30,21 @@ const money = (value: any) => {
   const fixed = num.toFixed(2);
   return fixed.endsWith('.00') ? fixed.slice(0, -3) : fixed.replace(/0+$/, '').replace(/\.$/, '');
 };
+
+function DrilldownAmount({ value, onClick, label }: { value: any; onClick: () => void; label: string }) {
+  return (
+    <Button
+      type="link"
+      size="small"
+      title={`下钻查看${label}明细`}
+      aria-label={`下钻查看${label}明细`}
+      style={{ padding: 0, height: 'auto', fontVariantNumeric: 'tabular-nums' }}
+      onClick={onClick}
+    >
+      {money(value)}
+    </Button>
+  );
+}
 
 const STATUS_COLOR: Record<string, string> = {
   '预测本月完成': 'blue',
@@ -58,11 +74,12 @@ const emptySheetStates = (): Record<string, SheetState> => {
   return init;
 };
 
-function filterForecastRows(rows: Record<string, any>[], customerName: string) {
+function filterForecastRows(rows: Record<string, any>[], customerName: string, completeStatus: string) {
   const customerText = customerName.trim();
   return rows.filter(row => {
     const customer = String(row['客户名称'] || row['实际客户名称'] || '');
-    return !customerText || customer.includes(customerText);
+    return (!customerText || customer.includes(customerText))
+      && (!completeStatus || row._status === completeStatus);
   });
 }
 
@@ -276,6 +293,7 @@ function FillPanel({ month, currentMonth, readOnly, filters, canDelete, uploadin
   const [activeSheet, setActiveSheet] = useState<string>(FORECAST_SHEETS[0].key);
   const [sheetStates, setSheetStates] = useState<Record<string, SheetState>>(emptySheetStates);
   const [customerFilter, setCustomerFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [selectedRowKeys, setSelectedRowKeys] = useState<number[]>([]);
   const [deleting, setDeleting] = useState(false);
 
@@ -386,6 +404,14 @@ function FillPanel({ month, currentMonth, readOnly, filters, canDelete, uploadin
       <UploadBar currentMonth={currentMonth} disabled={readOnly} uploading={uploading} onUpload={onUpload} />
       <Space wrap style={{ marginBottom: 16 }}>
         <Input allowClear prefix={<SearchOutlined />} placeholder="客户名称" value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} style={{ width: 220 }} />
+        <Select
+          allowClear
+          placeholder="完成情况"
+          value={statusFilter || undefined}
+          onChange={(value) => setStatusFilter(value || '')}
+          style={{ width: 180 }}
+          options={FORECAST_STATUS.map(status => ({ label: status, value: status }))}
+        />
         {canDelete && (
           <Button
             danger
@@ -404,7 +430,7 @@ function FillPanel({ month, currentMonth, readOnly, filters, canDelete, uploadin
         type="card"
         items={FORECAST_SHEETS.map(s => {
           const st = sheetStates[s.key];
-          const filteredData = filterForecastRows(st?.data || [], customerFilter);
+          const filteredData = filterForecastRows(st?.data || [], customerFilter, statusFilter);
           return {
             key: s.key,
             label: <span>{s.label}{st?.loaded ? <span style={{ color: '#8c8c8c', marginLeft: 4 }}>({filteredData.length})</span> : null}</span>,
@@ -463,10 +489,16 @@ function UploadBar({ currentMonth, disabled, uploading, onUpload }: {
 /* ============================ 分析 ============================ */
 
 function AnalysisPanel({ month, filters, refreshKey }: { month: string; filters: ForecastFilterParams; refreshKey: number }) {
+  const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const [overview, setOverview] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
   const [diff, setDiff] = useState<any>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailTitle, setDetailTitle] = useState('');
+  const [detailGroupKey, setDetailGroupKey] = useState('');
+  const [detailRows, setDetailRows] = useState<ForecastProgressDetail[]>([]);
 
   const load = useCallback(async () => {
     if (!month) { setOverview(null); setSummary(null); setDiff(null); return; }
@@ -486,16 +518,117 @@ function AnalysisPanel({ month, filters, refreshKey }: { month: string; filters:
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
+  const openProgressDetail = async (record: any, metricKey: ForecastMetricKey, metricLabel: string) => {
+    setDetailTitle(`${record.label} · ${metricLabel}`);
+    setDetailGroupKey(record.groupKey);
+    setDetailRows([]);
+    setDetailOpen(true);
+    setDetailLoading(true);
+    try {
+      const res = await getForecastProgressDetails(
+        month, record.groupKey, record.categoryKey || undefined, metricKey, filters,
+      );
+      setDetailRows(res.data || []);
+    } catch {
+      setDetailRows([]);
+      message.error('下钻明细加载失败');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const openSummaryDetail = async (
+    sheetType: string,
+    tableTitle: string,
+    category: string | undefined,
+    metricKey: ForecastSummaryMetricKey,
+    metricLabel: string,
+  ) => {
+    setDetailTitle(`${tableTitle} · ${category || '总计'} · ${metricLabel}`);
+    setDetailGroupKey(sheetType);
+    setDetailRows([]);
+    setDetailOpen(true);
+    setDetailLoading(true);
+    try {
+      const res = await getForecastSummaryDetails(month, sheetType, category, metricKey, filters);
+      setDetailRows(res.data || []);
+    } catch {
+      setDetailRows([]);
+      message.error('下钻明细加载失败');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const openDiffDetail = async (
+    category: string | undefined,
+    metricKey: ForecastDiffMetricKey,
+    metricLabel: string,
+  ) => {
+    setDetailTitle(`预测和同期差异 · ${category || '合计'} · ${metricLabel}`);
+    setDetailGroupKey('xinqian');
+    setDetailRows([]);
+    setDetailOpen(true);
+    setDetailLoading(true);
+    try {
+      const res = await getForecastDiffDetails(month, category, metricKey, filters);
+      setDetailRows(res.data || []);
+    } catch {
+      setDetailRows([]);
+      message.error('下钻明细加载失败');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
   if (!month) return <div className="dashboard-glass-card"><Empty description="请选择预测月份" style={{ padding: '48px 0' }} /></div>;
 
+  const metricColumn = (title: string, dataIndex: ForecastMetricKey, width = 150) => ({
+    title,
+    dataIndex,
+    key: dataIndex,
+    width,
+    align: 'right' as const,
+    render: (value: any, record: any) => {
+      if (dataIndex === 'outsideDone' && record.groupKey === 'income') return '/';
+      return <DrilldownAmount value={value} label={`${record.label}${title}`} onClick={() => openProgressDetail(record, dataIndex, title)} />;
+    },
+  });
+
   const overviewCols = [
-    { title: '类别', dataIndex: 'label', key: 'label', width: 120 },
-    { title: '预测完成', dataIndex: 'predicted', key: 'predicted', align: 'right' as const, render: money },
-    { title: '已完成', dataIndex: 'done', key: 'done', align: 'right' as const, render: money },
-    { title: '待完成', dataIndex: 'pending', key: 'pending', align: 'right' as const, render: money },
-    { title: '不可完成', dataIndex: 'cannot', key: 'cannot', align: 'right' as const, render: money },
-    { title: '差值(预测-已完成)', dataIndex: 'diff', key: 'diff', align: 'right' as const, render: money },
+    { title: '类别', dataIndex: 'label', key: 'label', width: 150 },
+    metricColumn('预测完成', 'predicted'),
+    metricColumn('预测-已完成', 'done'),
+    metricColumn('预测-待完成', 'pending'),
+    metricColumn('预测-不可完成', 'cannot'),
+    metricColumn('差值（预测-已完成）', 'diff', 180),
+    metricColumn('预测外已完成', 'outsideDone'),
+    metricColumn('总计已完成', 'totalDone'),
   ];
+
+  const detailColumns: any[] = [
+    { title: '来源', dataIndex: 'source', key: 'source', width: 120, fixed: 'left' as const },
+    { title: '完成情况', dataIndex: 'completeStatus', key: 'completeStatus', width: 130 },
+    { title: '客户名称', dataIndex: 'customerName', key: 'customerName', width: 180, ellipsis: true },
+    { title: '类别', dataIndex: 'category', key: 'category', width: 120 },
+    { title: '产品/款项类型', dataIndex: 'productOrPaymentType', key: 'productOrPaymentType', width: 160, ellipsis: true },
+    { title: '合同编号', dataIndex: 'contractNo', key: 'contractNo', width: 160, ellipsis: true,
+      render: (value: any) => value || '/' },
+    ...(detailGroupKey === 'xinqian' ? [] : [{
+      title: detailGroupKey === 'huikuan_stock' ? '回款笔次' : '开票笔次',
+      dataIndex: 'paymentRound', key: 'paymentRound', width: 150, ellipsis: true,
+      render: (value: any) => value || '/',
+    }]),
+    { title: '责任人', dataIndex: 'responsible', key: 'responsible', width: 100 },
+    { title: '计入当前值', dataIndex: 'amount', key: 'amount', width: 130, align: 'right' as const,
+      render: (value: any) => value == null ? '/' : <strong>{money(value)}</strong> },
+    { title: '预测金额', dataIndex: 'predictedAmount', key: 'predictedAmount', width: 120, align: 'right' as const,
+      render: (value: any) => value == null ? '/' : money(value) },
+    { title: '实际金额', dataIndex: 'actualAmount', key: 'actualAmount', width: 120, align: 'right' as const,
+      render: (value: any) => value == null ? '/' : money(value) },
+  ];
+  const detailAmountColumnIndex = detailColumns.findIndex(column => column.dataIndex === 'amount');
+  const detailAmountTotal = detailRows.reduce((total, row) => total + (Number(row.amount) || 0), 0);
 
   return (
     <Spin spinning={loading}>
@@ -507,14 +640,36 @@ function AnalysisPanel({ month, filters, refreshKey }: { month: string; filters:
             dataSource={overview?.categories || []}
             columns={overviewCols}
             size="small" pagination={false} bordered
-            className="anomaly-detail-table"
-            scroll={{ x: 860 }}
+            className="anomaly-detail-table forecast-progress-table"
+            rowClassName={(record: any) => (
+              record.categoryKey == null ? 'forecast-parent-row' : 'forecast-child-row'
+            )}
+            scroll={{ x: 1250 }}
+            expandable={{ indentSize: 24 }}
           />
         </div>
 
-        <SummaryTable title="全年可计入收入汇总" table={summary?.xinqian} />
-        <SummaryTable title="存量开票收入汇总" table={summary?.kaipiao} />
-        <SummaryTable title="存量回款汇总" table={summary?.huikuan} />
+        <SummaryTable
+          title="全年可计入收入汇总"
+          table={summary?.xinqian}
+          sheetType="xinqian"
+          metricKeys={['estimatedAmount', 'invoiceAmount', 'income']}
+          onDrillDown={openSummaryDetail}
+        />
+        <SummaryTable
+          title="存量开票收入汇总"
+          table={summary?.kaipiao}
+          sheetType="kaipiao_stock"
+          metricKeys={['payableAmount', 'income']}
+          onDrillDown={openSummaryDetail}
+        />
+        <SummaryTable
+          title="存量回款汇总"
+          table={summary?.huikuan}
+          sheetType="huikuan_stock"
+          metricKeys={['payableAmount']}
+          onDrillDown={openSummaryDetail}
+        />
 
         <div className="chart-container weekly-section">
           <div className="chart-title">{diff?.year || ''}年预测和同期差异情况（新签）【单位：元】</div>
@@ -523,9 +678,18 @@ function AnalysisPanel({ month, filters, refreshKey }: { month: string; filters:
             dataSource={diff?.rows || []}
             columns={[
               { title: '类别', dataIndex: 'category', key: 'category', width: 120 },
-              { title: `${diff?.monthLabel || ''}月预测`, dataIndex: 'monthForecast', key: 'monthForecast', align: 'right' as const, render: money },
-              { title: `${diff?.lastYearMonthLabel || ''}月完成`, dataIndex: 'lastYearCompleted', key: 'lastYearCompleted', align: 'right' as const, render: money },
-              { title: '差异（本月-同期）', dataIndex: 'diff', key: 'diff', align: 'right' as const, render: money },
+              {
+                title: `${diff?.monthLabel || ''}月预测`, dataIndex: 'monthForecast', key: 'monthForecast', align: 'right' as const,
+                render: (value: any, record: any) => <DrilldownAmount value={value} label={`${record.category}本月预测`} onClick={() => openDiffDetail(record.category, 'monthForecast', `${diff?.monthLabel || ''}月预测`)} />,
+              },
+              {
+                title: `${diff?.lastYearMonthLabel || ''}月完成`, dataIndex: 'lastYearCompleted', key: 'lastYearCompleted', align: 'right' as const,
+                render: (value: any, record: any) => <DrilldownAmount value={value} label={`${record.category}同期完成`} onClick={() => openDiffDetail(record.category, 'lastYearCompleted', `${diff?.lastYearMonthLabel || ''}月完成`)} />,
+              },
+              {
+                title: '差异（本月-同期）', dataIndex: 'diff', key: 'diff', align: 'right' as const,
+                render: (value: any, record: any) => <DrilldownAmount value={value} label={`${record.category}差异`} onClick={() => openDiffDetail(record.category, 'diff', '差异（本月-同期）')} />,
+              },
             ]}
             size="small" pagination={false} bordered
             className="anomaly-detail-table"
@@ -534,23 +698,96 @@ function AnalysisPanel({ month, filters, refreshKey }: { month: string; filters:
               <Table.Summary.Row className="subtotal-row">
                 <Table.Summary.Cell index={0}>合计</Table.Summary.Cell>
                 {diff.total.map((v: any, i: number) => (
-                  <Table.Summary.Cell index={i + 1} key={i} align="right">{money(v)}</Table.Summary.Cell>
+                  <Table.Summary.Cell index={i + 1} key={i} align="right">
+                    <DrilldownAmount
+                      value={v}
+                      label={`合计${i === 0 ? '本月预测' : i === 1 ? '同期完成' : '差异'}`}
+                      onClick={() => openDiffDetail(
+                        undefined,
+                        (['monthForecast', 'lastYearCompleted', 'diff'] as ForecastDiffMetricKey[])[i],
+                        i === 0 ? `${diff?.monthLabel || ''}月预测` : i === 1 ? `${diff?.lastYearMonthLabel || ''}月完成` : '差异（本月-同期）',
+                      )}
+                    />
+                  </Table.Summary.Cell>
                 ))}
               </Table.Summary.Row>
             ) : null}
           />
         </div>
+
+        <Drawer
+          title={`数据下钻：${detailTitle}`}
+          open={detailOpen}
+          onClose={() => setDetailOpen(false)}
+          width="78vw"
+          destroyOnHidden
+        >
+          <Spin spinning={detailLoading}>
+            {detailRows.length ? (
+              <Table
+                rowKey="id"
+                dataSource={detailRows}
+                columns={detailColumns}
+                size="small"
+                scroll={{ x: 'max-content' }}
+                pagination={{
+                  pageSize: 20,
+                  showSizeChanger: true,
+                  showTotal: total => `共 ${total} 条`,
+                }}
+                summary={() => (
+                  <Table.Summary.Row className="subtotal-row">
+                    <Table.Summary.Cell index={0} colSpan={detailAmountColumnIndex}>明细合计</Table.Summary.Cell>
+                    <Table.Summary.Cell index={detailAmountColumnIndex} align="right">
+                      <strong>{money(detailAmountTotal)}</strong>
+                    </Table.Summary.Cell>
+                    <Table.Summary.Cell
+                      index={detailAmountColumnIndex + 1}
+                      colSpan={detailColumns.length - detailAmountColumnIndex - 1}
+                    />
+                  </Table.Summary.Row>
+                )}
+              />
+            ) : (
+              <Empty description="暂无明细" />
+            )}
+          </Spin>
+        </Drawer>
       </div>
     </Spin>
   );
 }
 
-function SummaryTable({ title, table }: { title: string; table: any }) {
+function SummaryTable({ title, table, sheetType, metricKeys, onDrillDown }: {
+  title: string;
+  table: any;
+  sheetType: string;
+  metricKeys: ForecastSummaryMetricKey[];
+  onDrillDown: (
+    sheetType: string,
+    tableTitle: string,
+    category: string | undefined,
+    metricKey: ForecastSummaryMetricKey,
+    metricLabel: string,
+  ) => void;
+}) {
   if (!table) return null;
   const columns: string[] = table.columns || [];
   const cols = columns.map((c: string, i: number) => i === 0
     ? { title: c, dataIndex: 'category', key: 'category', width: 140 }
-    : { title: c, dataIndex: `col${i}`, key: `col${i}`, align: 'right' as const, render: money });
+    : {
+      title: c,
+      dataIndex: `col${i}`,
+      key: `col${i}`,
+      align: 'right' as const,
+      render: (value: any, record: any) => (
+        <DrilldownAmount
+          value={value}
+          label={`${title}${record.category}${c}`}
+          onClick={() => onDrillDown(sheetType, title, record.category, metricKeys[i - 1], c)}
+        />
+      ),
+    });
   const scrollX = Math.max(720, cols.length * 140);
   return (
     <div className="chart-container weekly-section">
@@ -566,7 +803,13 @@ function SummaryTable({ title, table }: { title: string; table: any }) {
           <Table.Summary.Row className="subtotal-row">
             <Table.Summary.Cell index={0}>总计</Table.Summary.Cell>
             {table.total.map((v: any, i: number) => (
-              <Table.Summary.Cell index={i + 1} key={i} align="right">{money(v)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={i + 1} key={i} align="right">
+                <DrilldownAmount
+                  value={v}
+                  label={`${title}总计${columns[i + 1] || ''}`}
+                  onClick={() => onDrillDown(sheetType, title, undefined, metricKeys[i], columns[i + 1] || '')}
+                />
+              </Table.Summary.Cell>
             ))}
           </Table.Summary.Row>
         ) : null}

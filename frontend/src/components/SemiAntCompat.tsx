@@ -219,11 +219,13 @@ function InputComponent({ onChange, allowClear, ...rest }: CompatInputProps, ref
   );
 }
 
-function TextAreaComponent({ onChange, allowClear, ...rest }: CompatInputProps, ref: React.Ref<any>) {
+function TextAreaComponent({ onChange, allowClear, showCount, showCounter, maxLength, maxCount, ...rest }: CompatInputProps, ref: React.Ref<any>) {
   return (
     <SemiTextArea
       ref={ref}
       showClear={allowClear || rest.showClear}
+      showCounter={showCounter ?? showCount}
+      maxCount={maxCount ?? maxLength}
       {...rest}
       onChange={(value, event) => onChange?.(toInputEvent(value, event))}
     />
@@ -293,11 +295,16 @@ type CompatDatePickerProps = Record<string, any> & {
   onChange?: (value: any, dateString?: any) => void;
 };
 
-export const DatePicker = React.forwardRef<any, CompatDatePickerProps>(({ showTime, value, onChange, ...rest }, ref) => (
+const normalizeDateFormat = (format: any) => typeof format === 'string'
+  ? format.replace(/YYYY/g, 'yyyy').replace(/YY/g, 'yy').replace(/DD/g, 'dd')
+  : format;
+
+export const DatePicker = React.forwardRef<any, CompatDatePickerProps>(({ showTime, value, onChange, format, ...rest }, ref) => (
   <SemiDatePicker
     ref={ref}
     type={showTime ? 'dateTime' : rest.type}
     value={normalizeDateValue(value)}
+    format={normalizeDateFormat(format)}
     {...rest}
     onChange={(date, dateString) => onChange?.(normalizeDateChange(date), dateString)}
   />

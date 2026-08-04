@@ -1,6 +1,7 @@
 package com.ruoyi.system.mapper;
 
 import java.util.List;
+import java.util.Date;
 import com.ruoyi.system.domain.CrmProjectHandover;
 import org.apache.ibatis.annotations.Param;
 
@@ -27,5 +28,8 @@ public interface CrmProjectHandoverMapper
     int updateHandover(CrmProjectHandover handover);
 
     int deleteByIds(Long[] ids);
+
+    /** 按上周五至本周四的窗口批量刷新关注标识。 */
+    int refreshAdjustTypes(@Param("weekStart") Date weekStart, @Param("weekEnd") Date weekEnd);
 
 }

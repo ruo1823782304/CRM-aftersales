@@ -11,8 +11,8 @@ import {
 
 const { Title, Text } = Typography;
 
-const COLORS = ['#1890FF', '#52C41A', '#FAAD14', '#FF4D4F', '#722ED1', '#13C2C2', '#EB2F96', '#FA8C16'];
-const MODULES = ['合同新签', '开票管理', '回款管理', '售后问题', '补丁推送', '客户关怀', '结项转售后', '摸家底'];
+const COLORS = ['#1890FF', '#52C41A', '#FAAD14', '#FF4D4F', '#722ED1', '#13C2C2', '#EB2F96', '#FA8C16', '#2F54EB', '#08979C'];
+const MODULES = ['合同新签', '开票管理', '回款管理', '售后问题', '补丁推送', '客户关怀', '结项转售后', '摸家底', '商务推广', '线索跟进'];
 
 const STATUS_DOT: Record<string, { color: string; label: string }> = {
   submitted_changed: { color: '#52C41A', label: '已提交' },
@@ -195,7 +195,7 @@ export default function WeeklyReport() {
             pagination={false}
             size="small"
             rowKey="name"
-            scroll={{ x: 800 }}
+            scroll={{ x: 1080 }}
             bordered
           />
         </Card>

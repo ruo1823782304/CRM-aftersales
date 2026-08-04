@@ -1,6 +1,7 @@
 package com.ruoyi.system.service.impl;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -47,7 +48,6 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     @Autowired private CrmDispatchAlertSnoozeMapper snoozeMapper;
     @Autowired private CrmCustomerServiceMapper customerServiceMapper;
     @Autowired private CrmCustomerServiceDoneMapper doneMapper;
-    @Autowired private com.ruoyi.system.mapper.CrmPatchTaskDetailMapper patchDetailMapper;
 
     private static final String SRC_CONTRACT = "新签";
     private static final String SRC_SERVICE = "客户服务";
@@ -616,6 +616,10 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
         Map<String, Map<String, Object>> batches = new LinkedHashMap<>();
         for (CrmDispatchTask t : all)
         {
+            if (!SRC_CONTRACT.equals(t.getSource()) && !SRC_SERVICE.equals(t.getSource()))
+            {
+                continue;
+            }
             String batchKey;
             String nodeLabel;
             if (SRC_CONTRACT.equals(t.getSource()))
@@ -660,36 +664,6 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
             rows.add(row);
         }
 
-        // 补丁批次（增补-1）：按补丁版本聚合 crm_patch_task_detail（补丁创建即下发，状态恒为"已下发"）
-        if (StringUtils.isEmpty(source) || "补丁".equals(source))
-        {
-            if (StringUtils.isEmpty(status) || "已下发".equals(status))
-            {
-                List<com.ruoyi.system.domain.CrmPatchTaskDetail> details =
-                        patchDetailMapper.selectDetailsByServiceManager(new com.ruoyi.system.domain.CrmPatchTaskDetail());
-                Map<String, int[]> patchCount = new LinkedHashMap<>();
-                Map<String, java.util.Set<String>> patchCust = new HashMap<>();
-                Map<String, java.util.Set<String>> patchOwner = new HashMap<>();
-                for (com.ruoyi.system.domain.CrmPatchTaskDetail d : details)
-                {
-                    String node = nz(d.getPatchVersion());
-                    patchCount.computeIfAbsent(node, k -> new int[]{0})[0]++;
-                    patchCust.computeIfAbsent(node, k -> new java.util.HashSet<>()).add(nz(d.getCustomerName()));
-                    patchOwner.computeIfAbsent(node, k -> new java.util.HashSet<>()).add(nz(d.getServiceManager()));
-                }
-                for (Map.Entry<String, int[]> e : patchCount.entrySet())
-                {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("source", "补丁");
-                    row.put("node", e.getKey());
-                    row.put("taskCount", e.getValue()[0]);
-                    row.put("customerCount", patchCust.get(e.getKey()).size());
-                    row.put("ownerCount", patchOwner.get(e.getKey()).size());
-                    row.put("status", "已下发");
-                    rows.add(row);
-                }
-            }
-        }
         return rows;
     }
 
@@ -757,6 +731,8 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
             {
                 throw new IllegalArgumentException("请选择完成时间");
             }
+            LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+            CrmCustomerServiceDoneServiceImpl.validateCompletionTime(input.getCompletionTime(), today);
             String contact = StringUtils.trim(input.getContact());
             if (StringUtils.isEmpty(contact))
             {
@@ -784,6 +760,10 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
             done.setServiceType(doneTypeOf(t.getTaskName()));
             done.setCompletionMethod(completionMethod);
             done.setCompletionTime(input.getCompletionTime());
+            if (today.getDayOfWeek() == DayOfWeek.FRIDAY)
+            {
+                done.setFocus(CrmCustomerServiceDoneServiceImpl.calculateFridayFocus(input.getCompletionTime(), today));
+            }
             done.setContact(contact);
             done.setVisitEmailFeedbackTime(input.getVisitEmailFeedbackTime());
             done.setRemainingIssues(remainingIssues);

@@ -17,11 +17,13 @@ import com.ruoyi.common.core.domain.entity.SysDept;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.domain.CrmWeeklySnapshot;
 import com.ruoyi.system.domain.CrmWeeklyTrend;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.system.service.ISysDeptService;
 import com.ruoyi.system.service.ISysUserService;
+import com.ruoyi.system.utils.CrmWeeklySubmissionUtils;
 
 /**
  * 周报汇总Controller
@@ -68,7 +70,7 @@ public class CrmWeeklyReportController extends BaseController
         return success(list);
     }
 
-    /** 执行汇总。force=false 时若有下属本周未提交任何模块，则返回未提交名单（needConfirm）而不实际汇总；force=true 强制汇总 */
+    /** 执行汇总。force=false 时若提交矩阵中有人未完成全部模块，则返回名单（needConfirm）而不实际汇总；force=true 强制汇总 */
     @PreAuthorize("@ss.hasPermi('system:weekly:consolidate')")
     @PostMapping("/consolidate")
     public AjaxResult consolidate(@RequestParam(required = false) String weekKey,
@@ -79,19 +81,14 @@ public class CrmWeeklyReportController extends BaseController
         String userName = loginUser.getUser().getNickName();
         Long deptId = loginUser.getDeptId();
         boolean adminScope = 1L == userId;
+        String wk = StringUtils.isEmpty(weekKey) ? weeklyReportService.getCurrentWeekKey() : weekKey;
 
-        // 校验未提交人员（admin 看全部口径，不做提交校验）：本周未提交任何模块的下属
+        // 与周报进度矩阵保持同一口径：任一模块未提交即提示，且包含当前登录人。
+        // admin 看全部口径，不做提交校验。
         if (!force && !adminScope)
         {
-            String wk = weekKey;
-            java.util.Set<String> all = weeklyReportService.getSubordinateNames(deptId);
-            java.util.Set<String> submitted = new java.util.HashSet<>();
-            weeklyReportService.getSubmittedNamesByModule(wk, deptId).values().forEach(submitted::addAll);
-            java.util.List<String> notSubmitted = new java.util.ArrayList<>();
-            for (String name : all)
-            {
-                if (name != null && !name.equals(userName) && !submitted.contains(name)) notSubmitted.add(name);
-            }
+            java.util.List<String> notSubmitted = CrmWeeklySubmissionUtils.findIncompleteNames(
+                weeklyReportService.getMatrix(wk, deptId));
             if (!notSubmitted.isEmpty())
             {
                 AjaxResult r = AjaxResult.success();
@@ -101,7 +98,7 @@ public class CrmWeeklyReportController extends BaseController
             }
         }
 
-        CrmWeeklySnapshot snapshot = weeklyReportService.consolidate(userId, userName, deptId, weekKey);
+        CrmWeeklySnapshot snapshot = weeklyReportService.consolidate(userId, userName, deptId, wk);
         return success(snapshot);
     }
 
@@ -237,7 +234,7 @@ public class CrmWeeklyReportController extends BaseController
     @GetMapping("/currentWeek")
     public AjaxResult getCurrentWeek()
     {
-        return success(weeklyReportService.getCurrentWeekKey());
+        return AjaxResult.success("操作成功", weeklyReportService.getCurrentWeekKey());
     }
 
     /** 获取当前用户指定模块的本周提交状态 */

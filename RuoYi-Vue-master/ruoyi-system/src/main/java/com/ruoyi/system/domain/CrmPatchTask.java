@@ -23,6 +23,9 @@ public class CrmPatchTask extends BaseEntity
     /** 版本 */
     private String version;
 
+    /** 版本（多选，非持久化） */
+    private List<String> versions;
+
     /** 运维补丁版本号 */
     private String opsPatchVersion;
 
@@ -30,11 +33,17 @@ public class CrmPatchTask extends BaseEntity
     @JsonFormat(pattern = "yyyy-MM-dd")
     private Date suggestUpdateTime;
 
-    /** 状态(已下发/已完成) */
+    /** 状态(未下发/已下发) */
     private String status;
 
     /** 创建人 */
     private String createBy;
+
+    /** 客户机构类型列表（逗号分隔，持久化） */
+    private String customerTypeList;
+
+    /** 客户机构类型（多选，非持久化） */
+    private List<String> customerTypes;
 
     // ---- 非持久化：前端传入推送对象 ----
     private List<Long> targetUserIds;
@@ -56,6 +65,9 @@ public class CrmPatchTask extends BaseEntity
     public String getVersion() { return version; }
     public void setVersion(String version) { this.version = version; }
 
+    public List<String> getVersions() { return versions; }
+    public void setVersions(List<String> versions) { this.versions = versions; }
+
     public String getOpsPatchVersion() { return opsPatchVersion; }
     public void setOpsPatchVersion(String opsPatchVersion) { this.opsPatchVersion = opsPatchVersion; }
 
@@ -69,6 +81,12 @@ public class CrmPatchTask extends BaseEntity
     public String getCreateBy() { return createBy; }
     @Override
     public void setCreateBy(String createBy) { this.createBy = createBy; }
+
+    public String getCustomerTypeList() { return customerTypeList; }
+    public void setCustomerTypeList(String customerTypeList) { this.customerTypeList = customerTypeList; }
+
+    public List<String> getCustomerTypes() { return customerTypes; }
+    public void setCustomerTypes(List<String> customerTypes) { this.customerTypes = customerTypes; }
 
     public List<Long> getTargetUserIds() { return targetUserIds; }
     public void setTargetUserIds(List<Long> targetUserIds) { this.targetUserIds = targetUserIds; }

@@ -38,12 +38,15 @@ public class CrmPatchTaskDetail extends BaseEntity
     @JsonFormat(pattern = "yyyy-MM-dd")
     private Date suggestUpdateTime;
 
-    /** 状态(待确认/已确认) */
+    /** 状态(未下发/已下发/废弃) */
     private String status;
 
-    /** 确认时间 */
+    /** 下发时间（沿用原确认时间字段） */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private Date confirmTime;
+
+    /** 废弃原因 */
+    private String discardReason;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -77,4 +80,7 @@ public class CrmPatchTaskDetail extends BaseEntity
 
     public Date getConfirmTime() { return confirmTime; }
     public void setConfirmTime(Date confirmTime) { this.confirmTime = confirmTime; }
+
+    public String getDiscardReason() { return discardReason; }
+    public void setDiscardReason(String discardReason) { this.discardReason = discardReason; }
 }

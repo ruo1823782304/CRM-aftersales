@@ -51,6 +51,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="countMojiadiTotal" resultType="int">
         select count(*) from crm_mojiadi
     </select>
+    <select id="countBusinessPromotionTotal" resultType="int">
+        select count(*) from crm_business_promotion
+    </select>
+    <select id="countBusinessLeadTotal" resultType="int">
+        select count(*) from crm_business_lead
+    </select>
     <!-- 摸家底周报仅统计「本周新增」 -->
     <select id="countMojiadiThisWeekAdjust" resultType="int">
         select count(*) from crm_mojiadi where focus_type = '本周新增'
@@ -78,6 +84,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="countHandoverNewByWeek" resultType="int">
         select count(*) from crm_project_handover where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
     </select>
+    <select id="countBusinessPromotionNewByWeek" resultType="int">
+        select count(*) from crm_business_promotion where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
+    <select id="countBusinessLeadNewByWeek" resultType="int">
+        select count(*) from crm_business_lead where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
 
     <!-- 各模块本周变更（按 update_time，且 update_time != create_time） -->
     <select id="countContractChangedByWeek" resultType="int">
@@ -100,6 +112,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
     <select id="countHandoverChangedByWeek" resultType="int">
         select count(*) from crm_project_handover where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+    </select>
+    <select id="countBusinessPromotionChangedByWeek" resultType="int">
+        select count(*) from crm_business_promotion where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+    </select>
+    <select id="countBusinessLeadChangedByWeek" resultType="int">
+        select count(*) from crm_business_lead where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time &gt; create_time
     </select>
 
     <insert id="insertCrmWeeklyTrend" parameterType="CrmWeeklyTrend" useGeneratedKeys="true" keyProperty="id">

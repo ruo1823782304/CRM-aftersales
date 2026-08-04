@@ -60,6 +60,11 @@ const IssuePanel: React.FC = () => {
     status,
     count: summaryMap[status] || 0,
   }));
+  const statusTotal = summaryRows.reduce((total, row) => total + row.count, 0);
+  const summaryRowsWithTotal = [
+    ...summaryRows,
+    { key: 'summary', status: '汇总', count: statusTotal, isSummary: true },
+  ];
 
   const managerRows = byManager.map((r: any, i: number) => ({ ...r, key: i }));
 
@@ -75,10 +80,10 @@ const IssuePanel: React.FC = () => {
           onExport={() => exportTableToCsv('问题汇总', [
             { title: '问题状态', get: (r: any) => r.status },
             { title: '数量', get: (r: any) => r.count },
-          ], summaryRows)}
+          ], summaryRowsWithTotal)}
         />
         <Table
-          dataSource={summaryRows}
+          dataSource={summaryRowsWithTotal}
           columns={[
             { title: '问题状态', dataIndex: 'status', width: 200 },
             { title: '数量', dataIndex: 'count', align: 'right' as const },
@@ -86,6 +91,7 @@ const IssuePanel: React.FC = () => {
           pagination={false}
           size="small"
           className="anomaly-detail-table"
+          rowClassName={(row: any) => row.isSummary ? 'subtotal-row' : ''}
         />
       </div>
 

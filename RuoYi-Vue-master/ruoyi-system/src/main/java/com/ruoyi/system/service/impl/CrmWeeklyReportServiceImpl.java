@@ -3,6 +3,7 @@ package com.ruoyi.system.service.impl;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
+import java.text.Collator;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -20,6 +21,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import com.ruoyi.common.annotation.Excel;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.core.domain.entity.SysDept;
 import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.core.domain.entity.SysUser;
@@ -30,7 +32,9 @@ import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.system.service.ICrmDashboardService;
 import com.ruoyi.system.service.ISysDeptService;
 import com.ruoyi.system.service.ISysUserService;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 import com.ruoyi.system.utils.CrmWorkdayCalendar;
+import com.ruoyi.system.utils.CrmWeeklyDataValidator;
 
 /**
  * 周报汇总Service实现
@@ -52,6 +56,9 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
 
     @Autowired
     private ISysUserService userService;
+
+    @Autowired
+    private SysUserMapper sysUserMapper;
 
     @Autowired
     private ICrmDashboardService dashboardService;
@@ -84,10 +91,16 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
     private CrmMojiadiMapper mojiadiMapper;
 
     @Autowired
+    private CrmBusinessPromotionMapper businessPromotionMapper;
+
+    @Autowired
+    private CrmBusinessLeadMapper businessLeadMapper;
+
+    @Autowired
     private CrmWorkdayCalendar workdayCalendar;
 
-    private static final String[] MODULE_TYPES = {"contract", "invoice", "payment", "issue", "patch", "customer_service", "handover", "mojiadi"};
-    private static final String[] MODULE_NAMES = {"合同新签", "开票管理", "回款管理", "售后问题", "补丁推送", "客户关怀", "结项转售后", "摸家底"};
+    private static final String[] MODULE_TYPES = {"contract", "invoice", "payment", "issue", "patch", "customer_service", "handover", "mojiadi", "business_promotion", "business_lead"};
+    private static final String[] MODULE_NAMES = {"合同新签", "开票管理", "回款管理", "售后问题", "补丁推送", "客户关怀", "结项转售后", "摸家底", "商务推广", "线索跟进"};
 
     /** 周报"周"的切换时点：每周第一个工作日 20:00（之前仍归上一周，矩阵不变红、数据不清零） */
     private static final LocalTime WEEK_ROLLOVER_TIME = LocalTime.of(20, 0);
@@ -149,6 +162,12 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
     @Override
     public void submitWeek(Long userId, String userName, String moduleType)
     {
+        List<String> validationErrors = CrmWeeklyDataValidator.validate(
+            moduleType, getSubmissionRecords(userId, userName, moduleType));
+        if (!validationErrors.isEmpty())
+        {
+            throw new ServiceException(CrmWeeklyDataValidator.formatMessage(validationErrors));
+        }
         String weekKey = getCurrentWeekKey();
         CrmWeeklyUpdateLog existing = updateLogMapper.selectByUserModuleWeek(userId, moduleType, weekKey);
         if (existing != null)
@@ -171,6 +190,87 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             log.setSubmitTime(new Date());
             updateLogMapper.insertCrmWeeklyUpdateLog(log);
         }
+    }
+
+    /** 查询当前提交人负责的模块全部记录；兼容仅保存责任人姓名的历史数据。 */
+    private List<?> getSubmissionRecords(Long userId, String userName, String moduleType)
+    {
+        List<Long> userIds = Collections.singletonList(userId);
+        List<String> userNames = Collections.singletonList(userName);
+        switch (moduleType)
+        {
+            case "contract":
+            {
+                CrmContract query = new CrmContract();
+                // 非空 forecastStatus 可绕过列表默认隐藏“已完成”，但“应完成”本身不附加过滤条件。
+                query.setForecastStatus("应完成");
+                setSubmissionScope(query, userIds, userNames);
+                return contractMapper.selectCrmContractList(query);
+            }
+            case "invoice":
+            {
+                CrmInvoice query = new CrmInvoice();
+                setSubmissionScope(query, userIds, userNames);
+                return invoiceMapper.selectCrmInvoiceList(query);
+            }
+            case "payment":
+            {
+                CrmPayment query = new CrmPayment();
+                setSubmissionScope(query, userIds, userNames);
+                return paymentMapper.selectCrmPaymentList(query);
+            }
+            case "issue":
+            {
+                CrmIssue query = new CrmIssue();
+                setSubmissionScope(query, userIds, userNames);
+                return issueMapper.selectIssueList(query);
+            }
+            case "patch":
+            {
+                CrmPatch query = new CrmPatch();
+                setSubmissionScope(query, userIds, userNames);
+                return patchMapper.selectCrmPatchList(query);
+            }
+            case "customer_service":
+            {
+                CrmCustomerServiceDone query = new CrmCustomerServiceDone();
+                setSubmissionScope(query, userIds, userNames);
+                return customerServiceDoneMapper.selectList(query);
+            }
+            case "handover":
+            {
+                CrmProjectHandover query = new CrmProjectHandover();
+                setSubmissionScope(query, userIds, userNames);
+                return projectHandoverMapper.selectList(query);
+            }
+            case "mojiadi":
+            {
+                CrmMojiadi query = new CrmMojiadi();
+                setSubmissionScope(query, userIds, userNames);
+                return mojiadiMapper.selectList(query);
+            }
+            case "business_promotion":
+            {
+                CrmBusinessPromotion query = new CrmBusinessPromotion();
+                setSubmissionScope(query, userIds, userNames);
+                return businessPromotionMapper.selectList(query);
+            }
+            case "business_lead":
+            {
+                CrmBusinessLead query = new CrmBusinessLead();
+                setSubmissionScope(query, userIds, userNames);
+                return businessLeadMapper.selectList(query);
+            }
+            default:
+                return Collections.emptyList();
+        }
+    }
+
+    private void setSubmissionScope(com.ruoyi.common.core.domain.BaseEntity query,
+                                    List<Long> userIds, List<String> userNames)
+    {
+        query.getParams().put("responsibleUserIdScope", userIds);
+        query.getParams().put("responsibleScope", userNames);
     }
 
     @Override
@@ -203,6 +303,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
 
         // 行 = 当前组长本部门 + 子部门的全部下属（含未提交者）
         List<SysUser> subordinates = getSubordinateUsers(deptId);
+        sortMatrixUsers(subordinates, getMatrixRoleRanks(), getDeptMap());
 
         List<Map<String, Object>> result = new ArrayList<>();
         for (SysUser user : subordinates)
@@ -232,6 +333,79 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         return result;
     }
 
+    /**
+     * 周报人员顺序：管理员 -> 总监 -> 部门经理 -> 各组组长 -> 各组成员。
+     * 组长和成员先按组部门的显示顺序，再按上级部门显示顺序；同组姓名按中文拼音排序。
+     */
+    static void sortMatrixUsers(List<SysUser> users, Map<Long, Integer> roleRanks,
+                                Map<Long, SysDept> deptMap)
+    {
+        if (users == null || users.size() < 2) return;
+        Collator pinyin = Collator.getInstance(Locale.CHINA);
+        pinyin.setStrength(Collator.PRIMARY);
+        users.sort((left, right) -> {
+            int leftRank = roleRanks.getOrDefault(left.getUserId(), 5);
+            int rightRank = roleRanks.getOrDefault(right.getUserId(), 5);
+            int compared = Integer.compare(leftRank, rightRank);
+            if (compared != 0) return compared;
+
+            compared = Integer.compare(matrixDeptOrder(left, leftRank, deptMap, false),
+                                       matrixDeptOrder(right, rightRank, deptMap, false));
+            if (compared != 0) return compared;
+
+            compared = Integer.compare(matrixDeptOrder(left, leftRank, deptMap, true),
+                                       matrixDeptOrder(right, rightRank, deptMap, true));
+            if (compared != 0) return compared;
+
+            compared = pinyin.compare(StringUtils.defaultString(left.getNickName()),
+                                      StringUtils.defaultString(right.getNickName()));
+            if (compared != 0) return compared;
+            return Comparator.nullsLast(Long::compareTo).compare(left.getUserId(), right.getUserId());
+        });
+    }
+
+    private static int matrixDeptOrder(SysUser user, int roleRank, Map<Long, SysDept> deptMap,
+                                       boolean parentOrder)
+    {
+        // admin/总监不按部门排序；经理按所在部门；组长和成员按组部门及其上级部门排序。
+        if (roleRank < 2 || user.getDeptId() == null) return 0;
+        SysDept dept = deptMap.get(user.getDeptId());
+        if (dept == null) return Integer.MAX_VALUE;
+        if (!parentOrder) return dept.getOrderNum() == null ? Integer.MAX_VALUE : dept.getOrderNum();
+        if (roleRank == 2) return 0;
+        SysDept parent = deptMap.get(dept.getParentId());
+        return parent == null || parent.getOrderNum() == null ? Integer.MAX_VALUE : parent.getOrderNum();
+    }
+
+    private Map<Long, Integer> getMatrixRoleRanks()
+    {
+        Map<Long, Integer> ranks = new HashMap<>();
+        putRoleRank(ranks, 0, "admin", "sysadmin");
+        putRoleRank(ranks, 1, "director");
+        putRoleRank(ranks, 2, "manager");
+        putRoleRank(ranks, 3, "team_lead");
+        putRoleRank(ranks, 4, "staff");
+        return ranks;
+    }
+
+    private void putRoleRank(Map<Long, Integer> ranks, int rank, String... roleKeys)
+    {
+        for (Long userId : sysUserMapper.selectActiveUserIdsByRoleKeys(Arrays.asList(roleKeys)))
+        {
+            if (userId != null) ranks.merge(userId, rank, Math::min);
+        }
+    }
+
+    private Map<Long, SysDept> getDeptMap()
+    {
+        Map<Long, SysDept> result = new HashMap<>();
+        for (SysDept dept : deptService.selectDeptList(new SysDept()))
+        {
+            if (dept.getDeptId() != null) result.put(dept.getDeptId(), dept);
+        }
+        return result;
+    }
+
     @Override
     public List<Map<String, Object>> getModuleSummary(String weekKey, Long deptId)
     {
@@ -247,7 +421,7 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         String weStr = weekEnd.toString() + " 00:00:00";
 
         List<Map<String, Object>> result = new ArrayList<>();
-        int[][] counts = new int[8][3]; // [total, new, changed]
+        int[][] counts = new int[MODULE_TYPES.length][3]; // [total, new, changed]
 
         counts[0][0] = trendMapper.countContractTotal();
         counts[0][1] = trendMapper.countContractNewByWeek(wsStr, weStr);
@@ -281,6 +455,14 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         counts[7][0] = trendMapper.countMojiadiTotal();
         counts[7][1] = 0;
         counts[7][2] = trendMapper.countMojiadiThisWeekAdjust();
+
+        counts[8][0] = trendMapper.countBusinessPromotionTotal();
+        counts[8][1] = trendMapper.countBusinessPromotionNewByWeek(wsStr, weStr);
+        counts[8][2] = trendMapper.countBusinessPromotionChangedByWeek(wsStr, weStr);
+
+        counts[9][0] = trendMapper.countBusinessLeadTotal();
+        counts[9][1] = trendMapper.countBusinessLeadNewByWeek(wsStr, weStr);
+        counts[9][2] = trendMapper.countBusinessLeadChangedByWeek(wsStr, weStr);
 
         // 提交口径与矩阵一致：仅统计当前组长/经理本部门+子部门的下属
         Set<Long> subIds = getSubordinateUsers(deptId).stream()
@@ -349,6 +531,11 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         Set<String> csSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("customer_service", Collections.emptySet());
         Set<String> handoverSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("handover", Collections.emptySet());
         Set<String> mojiadiSubmitters = adminScope ? allNames : submittedNamesByModule.getOrDefault("mojiadi", Collections.emptySet());
+        // 商务推广严格按显式提交口径汇总，admin 也不绕过提交状态。
+        Set<String> businessPromotionSubmitters = submittedNamesByModule.getOrDefault("business_promotion", Collections.emptySet());
+        // 线索跟进与补丁推送一致，只汇入已明确提交本模块的人员数据。
+        Set<String> businessLeadSubmitters = submittedNamesByModule.getOrDefault("business_lead", Collections.emptySet());
+        Set<Long> businessLeadSubmitterIds = getSubmittedUserIds(weekKey, deptId, "business_lead");
 
         // 查询各模块数据
         Map<String, Object> summaryData = new LinkedHashMap<>();
@@ -439,12 +626,34 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             .collect(Collectors.toList());
         summaryData.put("mojiadi_count", filteredMojiadis.size());
         rawData.put("mojiadi", submittedMojiadis);
+
+        // 商务推广
+        CrmBusinessPromotion bpq = new CrmBusinessPromotion();
+        List<CrmBusinessPromotion> businessPromotions = businessPromotionMapper.selectList(bpq);
+        List<CrmBusinessPromotion> filteredBusinessPromotions = businessPromotions.stream()
+            .filter(p -> businessPromotionSubmitters.contains(p.getServiceManager()))
+            .collect(Collectors.toList());
+        summaryData.put("business_promotion_count", filteredBusinessPromotions.size());
+        rawData.put("business_promotion", filteredBusinessPromotions);
+
+        // 线索跟进
+        CrmBusinessLead blq = new CrmBusinessLead();
+        List<CrmBusinessLead> businessLeads = businessLeadMapper.selectList(blq);
+        List<CrmBusinessLead> filteredBusinessLeads = businessLeads.stream()
+            .filter(lead -> CrmResponsibleUserUtils.isAnyUserInScope(businessLeadSubmitterIds,
+                lead.getResponsibleUserIds(), lead.getResponsibleUserId())
+                || (lead.getResponsibleUserIds() == null && lead.getResponsibleUserId() == null
+                    && businessLeadSubmitters.contains(lead.getCustomerRelationOwner())))
+            .collect(Collectors.toList());
+        summaryData.put("business_lead_count", filteredBusinessLeads.size());
+        rawData.put("business_lead", filteredBusinessLeads);
         summaryData.put("raw_data", rawData);
 
         // 生成Excel文件
         String fileName = "weekly_" + weekKey + "_" + userId + "_" + System.currentTimeMillis() + ".xlsx";
         String filePath = generateConsolidatedExcel(fileName, filteredContracts, filteredInvoices, filteredPayments,
-            filteredIssues, filteredPatches, filteredCustomerServices, filteredHandovers, filteredMojiadis);
+            filteredIssues, filteredPatches, filteredCustomerServices, filteredHandovers, filteredMojiadis,
+            filteredBusinessPromotions, filteredBusinessLeads);
 
         // 保存快照
         CrmWeeklySnapshot snapshot = new CrmWeeklySnapshot();
@@ -535,6 +744,8 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             {trendMapper.countCustomerServiceTotal(), trendMapper.countCustomerServiceNewByWeek(wsStr, weStr), trendMapper.countCustomerServiceChangedByWeek(wsStr, weStr)},
             {trendMapper.countHandoverTotal(), trendMapper.countHandoverNewByWeek(wsStr, weStr), trendMapper.countHandoverChangedByWeek(wsStr, weStr)},
             {trendMapper.countMojiadiTotal(), 0, trendMapper.countMojiadiThisWeekAdjust()},
+            {trendMapper.countBusinessPromotionTotal(), trendMapper.countBusinessPromotionNewByWeek(wsStr, weStr), trendMapper.countBusinessPromotionChangedByWeek(wsStr, weStr)},
+            {trendMapper.countBusinessLeadTotal(), trendMapper.countBusinessLeadNewByWeek(wsStr, weStr), trendMapper.countBusinessLeadChangedByWeek(wsStr, weStr)},
         };
 
         for (int i = 0; i < MODULE_TYPES.length; i++)
@@ -582,6 +793,20 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             result.computeIfAbsent(log.getModuleType(), k -> new HashSet<>()).add(name);
         }
         return result;
+    }
+
+    private Set<Long> getSubmittedUserIds(String weekKey, Long deptId, String moduleType)
+    {
+        Set<Long> subordinateIds = getSubordinateUsers(deptId).stream()
+            .map(SysUser::getUserId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+        return updateLogMapper.selectByWeekKey(weekKey).stream()
+            .filter(log -> log.getSubmitted() != null && log.getSubmitted() == 1)
+            .filter(log -> moduleType.equals(log.getModuleType()))
+            .map(CrmWeeklyUpdateLog::getUserId)
+            .filter(subordinateIds::contains)
+            .collect(Collectors.toSet());
     }
 
     /** 本部门及所有子部门下全部用户的昵称（不论是否提交，供 admin 等"看全部"口径使用） */
@@ -648,7 +873,9 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
                                               List<CrmPatch> patches,
                                               List<CrmCustomerServiceDone> customerServices,
                                               List<CrmProjectHandover> handovers,
-                                              List<CrmMojiadi> mojiadis)
+                                              List<CrmMojiadi> mojiadis,
+                                              List<CrmBusinessPromotion> businessPromotions,
+                                              List<CrmBusinessLead> businessLeads)
     {
         String dirPath = System.getProperty("user.dir") + "/upload/weekly/";
         File dir = new File(dirPath);
@@ -668,6 +895,8 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
             writeSheetByExcelAnno(wb, "客户关怀", CrmCustomerServiceDone.class, customerServices);
             writeSheetByExcelAnno(wb, "结项转售后", CrmProjectHandover.class, handovers);
             writeSheetByExcelAnno(wb, "摸家底", CrmMojiadi.class, mojiadis);
+            writeSheetByExcelAnno(wb, "商务推广", CrmBusinessPromotion.class, businessPromotions);
+            writeSheetByExcelAnno(wb, "线索跟进", CrmBusinessLead.class, businessLeads);
 
             try (FileOutputStream fos = new FileOutputStream(fullPath))
             {
@@ -694,7 +923,8 @@ public class CrmWeeklyReportServiceImpl implements ICrmWeeklyReportService
         org.apache.poi.ss.usermodel.CellStyle amountStyle = wb.createCellStyle();
         amountStyle.setDataFormat(wb.createDataFormat().getFormat("0.00"));
         org.apache.poi.ss.usermodel.CellStyle dateStyle = wb.createCellStyle();
-        dateStyle.setDataFormat(wb.createDataFormat().getFormat("yyyy/m/d"));
+        String dateFormat = CrmBusinessLead.class.equals(clazz) ? "yyyy-mm-dd" : "yyyy/m/d";
+        dateStyle.setDataFormat(wb.createDataFormat().getFormat(dateFormat));
 
         // 收集带 @Excel 的字段并按 sort 升序排列
         List<Field> fields = new ArrayList<>();

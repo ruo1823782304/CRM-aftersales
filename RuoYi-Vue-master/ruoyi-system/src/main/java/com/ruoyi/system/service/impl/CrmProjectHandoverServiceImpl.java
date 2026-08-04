@@ -1,9 +1,15 @@
 package com.ruoyi.system.service.impl;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
+import java.util.Date;
 import java.util.List;
 import com.ruoyi.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.scheduling.annotation.Scheduled;
 import com.ruoyi.system.domain.CrmProjectHandover;
 import com.ruoyi.system.mapper.CrmProjectHandoverMapper;
 import com.ruoyi.system.service.ICrmProjectHandoverService;
@@ -68,6 +74,29 @@ public class CrmProjectHandoverServiceImpl implements ICrmProjectHandoverService
         int rows = handoverMapper.deleteByIds(ids);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "handover", rows); } catch (Exception ignored) {}
         return rows;
+    }
+
+    /** 每周五 01:40 以“上周五（含）至本周五（不含）”窗口刷新关注标识。 */
+    @Scheduled(cron = "0 40 1 * * FRI", zone = "Asia/Shanghai")
+    public void refreshAdjustTypeWeekly()
+    {
+        LocalDate thisFriday = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.FRIDAY));
+        refreshAdjustTypes(thisFriday);
+    }
+
+    void refreshAdjustTypes(LocalDate thisFriday)
+    {
+        LocalDate[] window = adjustTypeWindow(thisFriday);
+        ZoneId zone = ZoneId.of("Asia/Shanghai");
+        Date weekStart = Date.from(window[0].atStartOfDay(zone).toInstant());
+        Date weekEnd = Date.from(window[1].atStartOfDay(zone).toInstant());
+        handoverMapper.refreshAdjustTypes(weekStart, weekEnd);
+    }
+
+    static LocalDate[] adjustTypeWindow(LocalDate thisFriday)
+    {
+        return new LocalDate[]{thisFriday.minusWeeks(1), thisFriday};
     }
 
     /**

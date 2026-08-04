@@ -40,9 +40,24 @@ public interface ICrmForecastService
     /** 预测进度概览：按类别 预测/已完成/待完成/不可完成 + 差值 */
     public Map<String, Object> getOverview(Long userId, String forecastMonth, List<Long> managerUserIds, List<Long> deptIds);
 
+    /** 预测进度金额下钻明细。 */
+    public List<Map<String, Object>> getProgressDetails(Long userId, String forecastMonth,
+                                                        String groupKey, String categoryKey, String metricKey,
+                                                        List<Long> managerUserIds, List<Long> deptIds);
+
     /** 汇总：新签/存量开票/存量回款 三张透视 */
     public Map<String, Object> getSummary(Long userId, String forecastMonth, List<Long> managerUserIds, List<Long> deptIds);
 
+    /** 汇总表金额下钻明细。 */
+    public List<Map<String, Object>> getSummaryDetails(Long userId, String forecastMonth,
+                                                       String sheetType, String category, String metricKey,
+                                                       List<Long> managerUserIds, List<Long> deptIds);
+
     /** 新签差异：本月预测 vs 去年同月完成 */
     public Map<String, Object> getDiff(Long userId, String forecastMonth, List<Long> managerUserIds, List<Long> deptIds);
+
+    /** 新签同期差异金额下钻明细。 */
+    public List<Map<String, Object>> getDiffDetails(Long userId, String forecastMonth,
+                                                    String category, String metricKey,
+                                                    List<Long> managerUserIds, List<Long> deptIds);
 }

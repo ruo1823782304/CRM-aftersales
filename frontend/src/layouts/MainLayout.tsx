@@ -7,7 +7,7 @@ import {
   SettingOutlined, UserOutlined, BellOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, LogoutOutlined, TeamOutlined,
   BarChartOutlined, CameraOutlined, SolutionOutlined, DatabaseOutlined,
-  ThunderboltOutlined, FileSearchOutlined,
+  ThunderboltOutlined, FileSearchOutlined, RiseOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import { getInfo } from '../api/auth';
@@ -85,6 +85,10 @@ function buildMenuItems(permission: PermissionState): MenuItem[] {
     ]),
     getItem('摸家底', '/mojiadi', <DatabaseOutlined />, [
       getItem('摸家底信息', '/mojiadi/list'),
+    ]),
+    getItem('商务推广', '/business-promotion', <RiseOutlined />, [
+      getItem('商务推广信息', '/business-promotion/list'),
+      getItem('线索跟进', '/business-promotion/lead-follow-up'),
     ]),
     settingsChildren.length > 0 && getItem('系统设置', '/settings', <SettingOutlined />, settingsChildren),
   ].filter(Boolean) as MenuItem[];

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { App, Card, Form, Input, Select, Button, Tag, Space, Modal, Tabs, TreeSelect, Descriptions, DatePicker } from '../../components/SemiAntCompat';
+import { App, Card, Form, Input, Select, Button, Tag, Space, Modal, Tabs, Descriptions, DatePicker } from '../../components/SemiAntCompat';
 import { IconPlus, IconDelete, IconSearch, IconEyeOpened } from '@douyinfe/semi-icons';
 import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
@@ -7,10 +7,10 @@ import dayjs from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
 import {
   listPatchTasks, createPatchTask, getPatchTaskDetails,
-  getMyPatchTasks, confirmPatchTaskDetails, deletePatchTasks,
-  getDeptUserTree,
+  getMyPatchTasks, dispatchPatchTaskDetails, deletePatchTaskDetails,
+  discardPatchTaskDetails, deletePatchTasks,
+  getPatchTaskOptions,
 } from '../../api/patchTask';
-import { getProductModes } from '../../api/contract';
 import { usePermission } from '../../contexts/PermissionContext';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
@@ -24,13 +24,10 @@ import {
   SemiToolbar,
 } from '../../components/SemiDataPage';
 
-const versions = ['UPRR', 'UPS', 'NUPS', 'SUPS', 'SUPRR', '其他'];
-
 const statusColor: Record<string, string> = {
   '已下发': 'processing',
-  '已完成': 'success',
-  '待确认': 'warning',
-  '已确认': 'success',
+  '未下发': 'warning',
+  '废弃': 'default',
 };
 
 // OPT-4: 时间格式统一为"X年X月X日"
@@ -114,7 +111,7 @@ function TaskManagement() {
   const [searchParams, setSearchParams] = useState<Record<string, any>>(() => buildDashboardTaskParams(urlParams));
   const [filters, setFilters] = useState<TaskManageFilterState>(() => buildDashboardTaskFilters(urlParams));
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  const [productModes, setProductModes] = useState<string[]>([]);
+  const [taskOptions, setTaskOptions] = useState({ productModules: [] as string[], versions: [] as string[], customerTypes: [] as string[] });
   const [createOpen, setCreateOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [currentTask, setCurrentTask] = useState<any>(null);
@@ -123,12 +120,11 @@ function TaskManagement() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailPage, setDetailPage] = useState(1);
   const [detailSize, setDetailSize] = useState(20);
-  const [treeData, setTreeData] = useState<any[]>([]);
   const [creating, setCreating] = useState(false);
   const [detailSelectedKeys, setDetailSelectedKeys] = useState<React.Key[]>([]);
 
   useEffect(() => {
-    getProductModes().then((res) => setProductModes(res.data || [])).catch(() => {});
+    getPatchTaskOptions().then((res: any) => setTaskOptions(res.data || res)).catch(() => {});
   }, []);
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
@@ -157,31 +153,22 @@ function TaskManagement() {
 
   const openCreateModal = () => {
     createForm.resetFields();
-    getDeptUserTree().then((res) => setTreeData(res.data || [])).catch(() => {});
     setCreateOpen(true);
   };
 
   const handleCreate = async () => {
     try {
       const values = await createForm.validateFields();
-      // 从 TreeSelect 的值中提取 userId（过滤掉 dept_ 前缀）
-      const targetUserIds = (values.targetUserIds || [])
-        .filter((v: any) => typeof v === 'number' || (typeof v === 'string' && !String(v).startsWith('dept_')))
-        .map((v: any) => Number(v));
-      if (targetUserIds.length === 0) {
-        message.warning('请选择至少一个推送对象');
-        return;
-      }
       setCreating(true);
       const res = await createPatchTask({
         productModule: values.productModule,
         patchVersion: values.patchVersion,
-        version: values.version,
+        versions: values.versions,
         opsPatchVersion: values.opsPatchVersion || '',
         suggestUpdateTime: dayjs(values.suggestUpdateTime).format('YYYY-MM-DD'),
-        targetUserIds,
+        customerTypes: values.customerTypes,
       });
-      message.success(res.msg || '下发成功');
+      message.success(res.msg || '创建成功');
       setCreateOpen(false);
       fetchData();
     } catch (err: any) {
@@ -228,16 +215,16 @@ function TaskManagement() {
     if (detailOpen) fetchDetails();
   }, [detailOpen, fetchDetails]);
 
-  const handleConfirmInDetail = () => {
-    if (!detailSelectedKeys.length) { message.warning('请先选择要确认的明细'); return; }
+  const handleDispatchInDetail = () => {
+    if (!detailSelectedKeys.length) { message.warning('请先选择要下发的明细'); return; }
     const ids = detailSelectedKeys as number[];
     modal.confirm({
-      title: '确认操作',
-      content: `确认选中的 ${ids.length} 条明细？确认后数据将流转到补丁信息。`,
-      okText: '确认', cancelText: '取消',
+      title: '确认下发',
+      content: `确认下发选中的 ${ids.length} 条明细？下发后数据将流转到补丁信息。`,
+      okText: '下发', cancelText: '取消',
       onOk() {
-        return confirmPatchTaskDetails(ids).then((res) => {
-          message.success(res.msg || '确认成功');
+        return dispatchPatchTaskDetails(ids).then((res) => {
+          message.success(res.msg || '下发成功');
           setDetailSelectedKeys([]);
           fetchDetails();
           fetchData(); // 刷新任务列表状态
@@ -248,8 +235,9 @@ function TaskManagement() {
 
   const columns: ColumnsType<any> = [
     { title: '产品模块', dataIndex: 'productModule', width: 140 },
+    { title: '客户机构类型', dataIndex: 'customerTypes', width: 180, render: (v) => (v || []).join('、') || '-' },
     { title: '补丁版本编号', dataIndex: 'patchVersion', width: 150 },
-    { title: '版本', dataIndex: 'version', width: 100 },
+    { title: '版本', dataIndex: 'versions', width: 180, render: (v) => (v || []).join('、') || '-' },
     { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 150 },
     {
       title: '进度', width: 120,
@@ -295,7 +283,7 @@ function TaskManagement() {
       render: (v: string) => <Tag color={statusColor[v] || 'default'}>{v}</Tag>,
     },
     {
-      title: '确认时间', dataIndex: 'confirmTime', width: 180,
+      title: '下发时间', dataIndex: 'confirmTime', width: 180,
       render: (v: string) => fmtDateTime(v),
     },
   ];
@@ -306,19 +294,6 @@ function TaskManagement() {
     setDraftFrozenColumnKeys: setDetailDraftFrozenColumnKeys,
     confirmFrozenColumns: confirmDetailFrozenColumns,
   } = useColumnFreeze<any>('crm_patch_task_detail_freeze_columns', detailColumns);
-
-  // 转换后端返回的部门-用户树为 TreeSelect 格式（递归支持多级部门）
-  const convertTree = (nodes: any[]): any[] =>
-    (nodes || []).map((n) => {
-      const isDept = typeof n.value === 'string' && String(n.value).startsWith('dept_');
-      return {
-        title: n.label,
-        value: n.value,
-        key: String(n.value),
-        selectable: !isDept,
-        children: n.children && n.children.length ? convertTree(n.children) : undefined,
-      };
-    });
 
   return (
     <>
@@ -331,7 +306,7 @@ function TaskManagement() {
               filter
               value={filters.productModule}
               onChange={(value) => setFilters((prev) => ({ ...prev, productModule: normalizeSemiValue(value) }))}
-              optionList={productModes.map((value) => ({ label: value, value }))}
+              optionList={taskOptions.productModules.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
           <SemiFilterItem label="状态">
@@ -340,7 +315,7 @@ function TaskManagement() {
               showClear
               value={filters.status}
               onChange={(value) => setFilters((prev) => ({ ...prev, status: normalizeSemiValue(value) }))}
-              optionList={['已下发', '已完成'].map((value) => ({ label: value, value }))}
+              optionList={['已下发', '未下发'].map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
           <SemiFilterItem label="补丁版本编号">
@@ -412,16 +387,15 @@ function TaskManagement() {
           <Form.Item name="productModule" label="产品模块" rules={[{ required: true, message: '请选择产品模块' }]}>
             <Select placeholder="请选择" showSearch
               filterOption={(input, opt) => (opt?.children as unknown as string)?.includes(input)}>
-              {productModes.map((m) => <Select.Option key={m} value={m}>{m}</Select.Option>)}
+              {taskOptions.productModules.map((m) => <Select.Option key={m} value={m}>{m}</Select.Option>)}
             </Select>
           </Form.Item>
           <Form.Item name="patchVersion" label="补丁版本编号" rules={[{ required: true, message: '请输入补丁版本编号' }]}>
             <Input placeholder="例如：P1.0.0" />
           </Form.Item>
-          <Form.Item name="version" label="版本" rules={[{ required: true, message: '请选择版本' }]}>
-            <Select placeholder="请选择">
-              {versions.map((v) => <Select.Option key={v} value={v}>{v}</Select.Option>)}
-            </Select>
+          <Button style={{ marginBottom: 12 }} onClick={() => createForm.setFieldsValue({ versions: taskOptions.versions, customerTypes: taskOptions.customerTypes })}>一键全选</Button>
+          <Form.Item name="versions" label="版本" rules={[{ required: true, message: '请选择版本' }]}>
+            <Select mode="multiple" placeholder="可多选" options={taskOptions.versions.map((value) => ({ value, label: value }))} />
           </Form.Item>
           <Form.Item name="opsPatchVersion" label="运维补丁版本号">
             <Input placeholder="可选" />
@@ -429,17 +403,8 @@ function TaskManagement() {
           <Form.Item name="suggestUpdateTime" label="建议更新时间" rules={[{ required: true, message: '请选择建议更新时间' }]}>
             <DatePicker style={{ width: '100%' }} placeholder="选择或输入日期，如 2026-07-01" />
           </Form.Item>
-          <Form.Item name="targetUserIds" label="推送对象" rules={[{ required: true, message: '请选择推送对象' }]}>
-            <TreeSelect
-              treeData={convertTree(treeData)}
-              treeCheckable
-              showCheckedStrategy={TreeSelect.SHOW_CHILD}
-              placeholder="选择部门或人员"
-              style={{ width: '100%' }}
-              treeDefaultExpandAll
-              maxTagCount={10}
-              allowClear
-            />
+          <Form.Item name="customerTypes" label="客户机构类型" rules={[{ required: true, message: '请选择客户机构类型' }]}>
+            <Select mode="multiple" placeholder="可多选" options={taskOptions.customerTypes.map((value) => ({ value, label: value }))} />
           </Form.Item>
         </Form>
       </Modal>
@@ -457,8 +422,9 @@ function TaskManagement() {
           <>
             <Descriptions size="small" bordered column={3} style={{ marginBottom: 16 }}>
               <Descriptions.Item label="产品模块">{currentTask.productModule}</Descriptions.Item>
+              <Descriptions.Item label="客户机构类型">{(currentTask.customerTypes || []).join('、') || '-'}</Descriptions.Item>
               <Descriptions.Item label="补丁版本编号">{currentTask.patchVersion}</Descriptions.Item>
-              <Descriptions.Item label="版本">{currentTask.version}</Descriptions.Item>
+              <Descriptions.Item label="版本">{(currentTask.versions || []).join('、') || '-'}</Descriptions.Item>
               <Descriptions.Item label="运维补丁版本号">{currentTask.opsPatchVersion}</Descriptions.Item>
               <Descriptions.Item label="状态">
                 <Tag color={statusColor[currentTask.status] || 'default'}>{currentTask.status}</Tag>
@@ -470,10 +436,10 @@ function TaskManagement() {
             <Space wrap style={{ marginBottom: 8 }}>
               <Button
                 type="primary"
-                onClick={handleConfirmInDetail}
+                onClick={handleDispatchInDetail}
                 disabled={!detailSelectedKeys.length}
               >
-                确认选中 {detailSelectedKeys.length > 0 && `(${detailSelectedKeys.length})`}
+                下发 {detailSelectedKeys.length > 0 && `(${detailSelectedKeys.length})`}
               </Button>
               <ColumnFreezeControl
                 options={detailFreezeOptions}
@@ -494,7 +460,7 @@ function TaskManagement() {
               rowSelection={{
                 selectedRowKeys: detailSelectedKeys,
                 onChange: setDetailSelectedKeys,
-                getCheckboxProps: (r) => ({ disabled: r.status === '已确认' }),
+                getCheckboxProps: (r) => ({ disabled: r.status !== '未下发' }),
               }}
               pagination={{
                 current: detailPage, pageSize: detailSize, total: detailTotal,
@@ -525,6 +491,9 @@ function MyTasks() {
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
   const [filters, setFilters] = useState<MyTaskFilterState>(initialMyTaskFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [discardReason, setDiscardReason] = useState('');
+  const [discarding, setDiscarding] = useState(false);
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
     setLoading(true);
@@ -549,21 +518,66 @@ function MyTasks() {
     setSearchParams({});
   };
 
-  const handleConfirm = () => {
-    if (!selectedRowKeys.length) { message.warning('请先选择要确认的记录'); return; }
+  const hasNonPendingSelection = () => {
+    const selected = new Set(selectedRowKeys);
+    return dataSource.some((row) => selected.has(row.id) && row.status !== '未下发');
+  };
+
+  const handleDispatch = () => {
+    if (!selectedRowKeys.length) { message.warning('请先选择要下发的记录'); return; }
+    if (hasNonPendingSelection()) { message.warning('下发只能选择未下发记录'); return; }
     const ids = selectedRowKeys as number[];
     modal.confirm({
-      title: '确认操作',
-      content: `确认选中的 ${ids.length} 条代办？确认后数据将流转到补丁信息。`,
-      okText: '确认', cancelText: '取消',
+      title: '确认下发',
+      content: `确认下发选中的 ${ids.length} 条代办？下发后数据将流转到补丁信息。`,
+      okText: '下发', cancelText: '取消',
       onOk() {
-        return confirmPatchTaskDetails(ids).then((res) => {
-          message.success(res.msg || '确认成功');
+        return dispatchPatchTaskDetails(ids).then((res) => {
+          message.success(res.msg || '下发成功');
           setSelectedRowKeys([]);
           fetchData();
         });
       },
     });
+  };
+
+  const handleDelete = () => {
+    if (!selectedRowKeys.length) { message.warning('请先选择要删除的记录'); return; }
+    const ids = selectedRowKeys as number[];
+    modal.confirm({
+      title: '确认删除',
+      content: `确认删除选中的 ${ids.length} 条代办？`,
+      okText: '删除', okButtonProps: { danger: true }, cancelText: '取消',
+      onOk() {
+        return deletePatchTaskDetails(ids).then((res) => {
+          message.success(res.msg || `已删除 ${ids.length} 条记录`);
+          setSelectedRowKeys([]);
+          fetchData();
+        });
+      },
+    });
+  };
+
+  const openDiscard = () => {
+    if (!selectedRowKeys.length) { message.warning('请先选择要废弃的记录'); return; }
+    if (hasNonPendingSelection()) { message.warning('废弃只能选择未下发记录'); return; }
+    setDiscardReason('');
+    setDiscardOpen(true);
+  };
+
+  const handleDiscard = async () => {
+    const reason = discardReason.trim();
+    if (!reason) { message.warning('请输入废弃原因'); return; }
+    setDiscarding(true);
+    try {
+      const res = await discardPatchTaskDetails(selectedRowKeys as number[], reason);
+      message.success(res.msg || `已废弃 ${selectedRowKeys.length} 条记录`);
+      setDiscardOpen(false);
+      setSelectedRowKeys([]);
+      fetchData();
+    } finally {
+      setDiscarding(false);
+    }
   };
 
   const columns: ColumnsType<any> = [
@@ -578,9 +592,10 @@ function MyTasks() {
       render: (v: string) => <Tag color={statusColor[v] || 'default'}>{v}</Tag>,
     },
     {
-      title: '确认时间', dataIndex: 'confirmTime', width: 180,
+      title: '下发时间', dataIndex: 'confirmTime', width: 180,
       render: (v: string) => fmtDateTime(v),
     },
+    { title: '废弃原因', dataIndex: 'discardReason', width: 180 },
   ];
   const {
     freezeOptions,
@@ -600,7 +615,7 @@ function MyTasks() {
               showClear
               value={filters.status}
               onChange={(value) => setFilters((prev) => ({ ...prev, status: normalizeSemiValue(value) }))}
-              optionList={['待确认', '已确认'].map((value) => ({ label: value, value }))}
+              optionList={['已下发', '未下发', '废弃'].map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
           <SemiFilterItem label="客户名称">
@@ -617,8 +632,14 @@ function MyTasks() {
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
               <SemiButton theme="light" type="tertiary" onClick={handleReset}>重置</SemiButton>
-              <SemiButton theme="light" type="secondary" onClick={handleConfirm} disabled={!selectedRowKeys.length}>
-                确认 {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
+              <SemiButton theme="light" type="secondary" onClick={handleDispatch} disabled={!selectedRowKeys.length}>
+                下发 {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
+              </SemiButton>
+              <SemiButton theme="light" type="danger" icon={<IconDelete />} onClick={handleDelete} disabled={!selectedRowKeys.length}>
+                删除 {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
+              </SemiButton>
+              <SemiButton theme="light" type="warning" onClick={openDiscard} disabled={!selectedRowKeys.length}>
+                废弃 {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
               </SemiButton>
             </>
           }
@@ -647,9 +668,8 @@ function MyTasks() {
           rowSelection={{
             selectedRowKeys,
             onChange: setSelectedRowKeys,
-            getCheckboxProps: (r) => ({ disabled: r.status === '已确认' }),
           }}
-          scrollX={1100}
+          scrollX={1280}
           topOffset={searchBarH}
           compactBottomArea
           pagination={{
@@ -660,6 +680,26 @@ function MyTasks() {
           }}
         />
       </SemiTableCard>
+
+      <Modal
+        title="废弃代办"
+        open={discardOpen}
+        onOk={handleDiscard}
+        onCancel={() => setDiscardOpen(false)}
+        confirmLoading={discarding}
+        okText="废弃"
+        cancelText="取消"
+        destroyOnHidden
+      >
+        <Input.TextArea
+          rows={4}
+          maxLength={500}
+          showCount
+          value={discardReason}
+          onChange={(e: any) => setDiscardReason(e.target.value)}
+          placeholder="请输入废弃原因（必填）"
+        />
+      </Modal>
     </>
   );
 }

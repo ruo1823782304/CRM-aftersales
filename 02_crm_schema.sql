@@ -46,8 +46,20 @@ SET @crm_weekly_snapshot_exists := (SELECT COUNT(*) FROM information_schema.TABL
                                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_weekly_snapshot');
 SET @crm_patch_task_detail_exists := (SELECT COUNT(*) FROM information_schema.TABLES
                                       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_patch_task_detail');
+SET @crm_patch_task_exists := (SELECT COUNT(*) FROM information_schema.TABLES
+                               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_patch_task');
 SET @crm_forecast_data_exists := (SELECT COUNT(*) FROM information_schema.TABLES
                                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_forecast_data');
+SET @crm_customer_service_done_exists := (SELECT COUNT(*) FROM information_schema.TABLES
+                                          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_customer_service_done');
+
+-- crm_customer_service_done 关注标识持久化：非周五保留用户值，每周五按完成日期刷新
+SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_customer_service_done' AND COLUMN_NAME = 'focus');
+SET @ddl := IF(@crm_customer_service_done_exists > 0 AND @col_exists = 0,
+    'ALTER TABLE crm_customer_service_done ADD COLUMN focus VARCHAR(20) DEFAULT '''' COMMENT ''关注标识(非周五保留用户值，每周五按完成日期刷新)'' AFTER id',
+    'SELECT ''crm_customer_service_done.focus already exists'' AS msg');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- crm_weekly_snapshot 完整周报快照可能包含各模块原始数据，TEXT 容量不足，安全扩为 LONGTEXT
 SET @summary_json_type := (SELECT DATA_TYPE FROM information_schema.COLUMNS
@@ -199,6 +211,38 @@ SET @ddl := IF(@crm_patch_task_detail_exists > 0 AND @col_exists = 0,
     'ALTER TABLE crm_patch_task_detail ADD COLUMN suggest_update_time DATETIME DEFAULT NULL COMMENT ''建议更新时间'' AFTER ops_patch_version',
     'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
+-- 补丁代办改为未下发/已下发/废弃，并记录废弃原因
+SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_patch_task_detail' AND COLUMN_NAME = 'discard_reason');
+SET @ddl := IF(@crm_patch_task_detail_exists > 0 AND @col_exists = 0,
+    'ALTER TABLE crm_patch_task_detail ADD COLUMN discard_reason VARCHAR(500) DEFAULT '''' COMMENT ''废弃原因'' AFTER confirm_time',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 补丁任务按客户机构类型多选匹配，保存创建任务时的匹配条件
+SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_patch_task' AND COLUMN_NAME = 'customer_type_list');
+SET @ddl := IF(@crm_patch_task_exists > 0 AND @col_exists = 0,
+    'ALTER TABLE crm_patch_task ADD COLUMN customer_type_list VARCHAR(1000) NOT NULL DEFAULT '''' COMMENT ''客户机构类型列表(逗号分隔)'' AFTER suggest_update_time',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 补丁任务版本改为多选条件，沿用 version 列以逗号分隔保存
+SET @ddl := IF(@crm_patch_task_exists > 0,
+    'ALTER TABLE crm_patch_task MODIFY COLUMN version VARCHAR(1000) NOT NULL DEFAULT '''' COMMENT ''版本列表(逗号分隔)''',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl := IF(@crm_patch_task_exists > 0,
+    'ALTER TABLE crm_patch_task MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT ''未下发'' COMMENT ''状态(未下发/已下发)''',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_patch_task_detail_exists > 0,
+    'ALTER TABLE crm_patch_task_detail MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT ''未下发'' COMMENT ''状态(未下发/已下发/废弃)'', MODIFY COLUMN confirm_time DATETIME DEFAULT NULL COMMENT ''下发时间''',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_patch_task_detail_exists > 0,
+    'UPDATE crm_patch_task_detail SET status = CASE WHEN status = ''待确认'' THEN ''未下发'' WHEN status = ''已确认'' THEN ''已下发'' ELSE status END WHERE status IN (''待确认'', ''已确认'')',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_patch_task_exists > 0 AND @crm_patch_task_detail_exists > 0,
+    'UPDATE crm_patch_task t SET t.status = CASE WHEN EXISTS (SELECT 1 FROM crm_patch_task_detail d WHERE d.task_id = t.id AND d.status = ''未下发'') OR NOT EXISTS (SELECT 1 FROM crm_patch_task_detail d WHERE d.task_id = t.id AND d.status = ''已下发'') THEN ''未下发'' ELSE ''已下发'' END',
+    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
 -- crm_weekly_update_log 补齐「显式提交」相关列
 -- （旧库建表时无 submitted/submit_time，导致各页面「提交」insert 报 Unknown column）
 SET @col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -262,15 +306,12 @@ SET @ddl := IF(@crm_project_handover_exists > 0,
 SET @crm_mojiadi_exists := (SELECT COUNT(*) FROM information_schema.TABLES
                             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_mojiadi');
 SET @ddl := IF(@crm_mojiadi_exists > 0,
-    'ALTER TABLE crm_mojiadi MODIFY COLUMN focus_type VARCHAR(50) DEFAULT '''' COMMENT ''关注标识(本周新增/历史完成，每周一0点自动刷新)'', MODIFY COLUMN service_manager VARCHAR(50) DEFAULT '''' COMMENT ''客户经理'', MODIFY COLUMN responsible_user_id BIGINT DEFAULT NULL COMMENT ''客户经理用户ID''',
+    'ALTER TABLE crm_mojiadi MODIFY COLUMN focus_type VARCHAR(50) DEFAULT '''' COMMENT ''关注标识(导入原样保存，不自动刷新)'', MODIFY COLUMN service_manager VARCHAR(50) DEFAULT '''' COMMENT ''客户经理'', MODIFY COLUMN responsible_user_id BIGINT DEFAULT NULL COMMENT ''客户经理用户ID''',
     'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
--- 旧值只迁移一次到新口径；结项转售后不再周期转换，摸家底仍按每周一定时任务刷新。
+-- 结项转售后的旧值只迁移一次到新口径；摸家底关注标识不做任何转换。
 SET @ddl := IF(@crm_project_handover_exists > 0,
     'UPDATE crm_project_handover SET adjust_type = CASE WHEN adjust_type IN (''本周修改'', ''本周调整'') THEN ''本周新增'' WHEN adjust_type = ''历史调整'' THEN ''历史完成'' ELSE adjust_type END WHERE adjust_type IN (''本周修改'', ''本周调整'', ''历史调整'')',
-    'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
-SET @ddl := IF(@crm_mojiadi_exists > 0,
-    'UPDATE crm_mojiadi SET focus_type = CASE WHEN focus_type IN (''本周修改'', ''本周调整'') THEN ''本周新增'' WHEN focus_type = ''历史调整'' THEN ''历史完成'' ELSE focus_type END WHERE focus_type IN (''本周修改'', ''本周调整'', ''历史调整'')',
     'SELECT 1'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- crm_issue 留存字段改为持久化：仅首次补列时初始化存量数据，重复执行不得刷新。
@@ -291,6 +332,25 @@ PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 SET @ddl := IF(@crm_issue_exists > 0 AND (@had_retain_days = 0 OR @had_retain_nature = 0),
     'UPDATE crm_issue SET retain_days = CASE WHEN submit_time IS NULL THEN NULL ELSE DATEDIFF(DATE(CONVERT_TZ(UTC_TIMESTAMP(), ''+00:00'', ''+08:00'')), DATE(submit_time)) END, retain_nature = CASE WHEN submit_time IS NULL THEN NULL WHEN DATEDIFF(DATE(CONVERT_TZ(UTC_TIMESTAMP(), ''+00:00'', ''+08:00'')), DATE(submit_time)) > 7 THEN ''历史问题'' ELSE ''新增问题'' END',
     'SELECT ''crm_issue retention backfill skipped'' AS msg');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 线索跟进支持一个客户关系负责人字段对应多个系统用户；存量数据按负责人文本重新识别有效用户。
+SET @crm_business_lead_exists := (SELECT COUNT(*) FROM information_schema.TABLES
+                                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_business_lead');
+SET @crm_business_lead_owner_ids_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                                            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crm_business_lead'
+                                              AND COLUMN_NAME = 'responsible_user_ids');
+SET @ddl := IF(@crm_business_lead_exists > 0 AND @crm_business_lead_owner_ids_exists = 0,
+    'ALTER TABLE crm_business_lead ADD COLUMN responsible_user_ids VARCHAR(1000) DEFAULT NULL COMMENT ''客户关系负责人用户ID集合(逗号分隔)'' AFTER responsible_user_id',
+    'SELECT ''crm_business_lead.responsible_user_ids already exists'' AS msg');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_business_lead_exists > 0,
+    'UPDATE crm_business_lead bl SET responsible_user_ids = (SELECT GROUP_CONCAT(u.user_id ORDER BY u.user_id SEPARATOR '','') FROM (SELECT nick_name, MAX(user_id) AS user_id FROM sys_user WHERE status = ''0'' AND del_flag = ''0'' AND nick_name IS NOT NULL AND nick_name <> '''' GROUP BY nick_name) u WHERE FIND_IN_SET(u.nick_name COLLATE utf8mb4_general_ci, REGEXP_REPLACE(TRIM(CONVERT(bl.customer_relation_owner USING utf8mb4)), CONVERT(0x5B5B3A73706163653A5DEFBC8CE380813BEFBC9B2F7C5D2B USING utf8mb4), '','') COLLATE utf8mb4_general_ci) > 0)',
+    'SELECT ''crm_business_lead owner backfill skipped'' AS msg');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl := IF(@crm_business_lead_exists > 0,
+    'UPDATE crm_business_lead SET responsible_user_id = CASE WHEN responsible_user_ids IS NULL OR responsible_user_ids = '''' THEN NULL ELSE CAST(SUBSTRING_INDEX(responsible_user_ids, '','', 1) AS UNSIGNED) END',
+    'SELECT ''crm_business_lead primary owner backfill skipped'' AS msg');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 
@@ -569,10 +629,11 @@ CREATE TABLE IF NOT EXISTS `crm_patch_task` (
   `id`                BIGINT       AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
   `product_module`    VARCHAR(100) NOT NULL DEFAULT '' COMMENT '产品模块',
   `patch_version`     VARCHAR(100) NOT NULL DEFAULT '' COMMENT '补丁版本编号',
-  `version`           VARCHAR(20)  NOT NULL DEFAULT '' COMMENT '版本(UPRR/UPS/NUPS/SUPS/SUPRR/其他)',
+  `version`           VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '版本列表(逗号分隔)',
   `ops_patch_version` VARCHAR(100) DEFAULT '' COMMENT '运维补丁版本号',
   `suggest_update_time` DATETIME   DEFAULT NULL COMMENT '建议更新时间',
-  `status`            VARCHAR(20)  NOT NULL DEFAULT '已下发' COMMENT '状态(已下发/已完成)',
+  `customer_type_list` VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '客户机构类型列表(逗号分隔)',
+  `status`            VARCHAR(20)  NOT NULL DEFAULT '未下发' COMMENT '状态(未下发/已下发)',
   `create_by`         VARCHAR(64)  DEFAULT '' COMMENT '创建人',
   `create_time`       DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time`       DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -590,8 +651,9 @@ CREATE TABLE IF NOT EXISTS `crm_patch_task_detail` (
   `patch_version`     VARCHAR(100) DEFAULT '' COMMENT '补丁版本编号',
   `ops_patch_version` VARCHAR(100) DEFAULT '' COMMENT '运维补丁版本号',
   `suggest_update_time` DATETIME   DEFAULT NULL COMMENT '建议更新时间',
-  `status`            VARCHAR(20)  NOT NULL DEFAULT '待确认' COMMENT '状态(待确认/已确认)',
-  `confirm_time`      DATETIME     DEFAULT NULL COMMENT '确认时间',
+  `status`            VARCHAR(20)  NOT NULL DEFAULT '未下发' COMMENT '状态(未下发/已下发/废弃)',
+  `confirm_time`      DATETIME     DEFAULT NULL COMMENT '下发时间',
+  `discard_reason`    VARCHAR(500) DEFAULT '' COMMENT '废弃原因',
   `create_time`       DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time`       DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   INDEX `idx_task_id` (`task_id`),
@@ -686,9 +748,10 @@ CREATE TABLE IF NOT EXISTS `crm_customer_service_anomaly` (
   UNIQUE KEY `uk_service_type_deadline` (`service_id`, `service_type`, `deadline_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户服务异常';
 
--- 17. 客户服务已完成（含 visit_email_feedback_time 和 remaining_issues 字段）
+-- 17. 客户服务已完成（关注标识非周五保留用户值，每周五按完成日期刷新）
 CREATE TABLE IF NOT EXISTS `crm_customer_service_done` (
   `id`                        BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `focus`                     VARCHAR(20)  DEFAULT '' COMMENT '关注标识(非周五保留用户值，每周五按完成日期刷新)',
   `responsible`               VARCHAR(50)  DEFAULT '' COMMENT '客户经理',
   `responsible_user_id`       BIGINT       DEFAULT NULL COMMENT '负责人用户ID',
   `customer_name`             VARCHAR(100) NOT NULL DEFAULT '' COMMENT '客户名称',
@@ -742,10 +805,10 @@ CREATE TABLE IF NOT EXISTS `crm_project_handover_anomaly` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='结项转售后异常';
 
 -- 17.3 摸家底（清单）。两层表头「调整前/调整后」子字段以 before_/after_ 前缀拆分为独立列；
---      纯增量导入、无业务主键；每周一0点把「本周新增」自动刷新为「历史完成」。
+--      纯增量导入、无业务主键；关注标识按导入值原样保存，不自动刷新。
 CREATE TABLE IF NOT EXISTS `crm_mojiadi` (
   `id`                        BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `focus_type`                VARCHAR(50)  DEFAULT '' COMMENT '关注标识(本周新增/历史完成，每周一0点自动刷新)',
+  `focus_type`                VARCHAR(50)  DEFAULT '' COMMENT '关注标识(导入原样保存，不自动刷新)',
   `maintain_type`             VARCHAR(50)  DEFAULT '' COMMENT '摸家底维护类型(新增数据/历史数据修正/删除数据)',
   `adjust_content`            VARCHAR(50)  DEFAULT '' COMMENT '调整内容',
   `service_manager`           VARCHAR(50)  DEFAULT '' COMMENT '客户经理',
@@ -1057,3 +1120,144 @@ CREATE TABLE IF NOT EXISTS `crm_dispatch_alert_snooze` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_user_source` (`user_id`, `source`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='任务到期弹窗提醒设置';
+
+
+-- ============================================================
+-- 八、商务推广模块
+-- ============================================================
+
+-- 30. 商务推广主数据
+CREATE TABLE IF NOT EXISTS `crm_business_promotion` (
+  `id`                       BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `publication_name`         VARCHAR(200)  NOT NULL DEFAULT '' COMMENT '发文名称',
+  `service_manager`          VARCHAR(200)  NOT NULL DEFAULT '' COMMENT '客户经理',
+  `responsible_user_id`      BIGINT        DEFAULT NULL COMMENT '客户经理用户ID',
+  `customer_name`            VARCHAR(200)  NOT NULL DEFAULT '' COMMENT '客户名称',
+  `product_name`             VARCHAR(200)  NOT NULL DEFAULT '' COMMENT '产品名称',
+  `notification_date`        DATE          DEFAULT NULL COMMENT '通知时间',
+  `follow_status`            VARCHAR(30)   DEFAULT NULL COMMENT '跟进状态',
+  `is_business_customer`     VARCHAR(5)    DEFAULT NULL COMMENT '是否商务客户(是/否)',
+  `quotation`                DECIMAL(18,2) DEFAULT NULL COMMENT '报价(元)',
+  `deal_price`               DECIMAL(18,2) DEFAULT NULL COMMENT '成交价(元)',
+  `is_presale_signed`        VARCHAR(5)    DEFAULT NULL COMMENT '是否签署预售(是/否)',
+  `is_contract_signed`       VARCHAR(5)    DEFAULT NULL COMMENT '是否签署合同(是/否)',
+  `progress`                 VARCHAR(2000) DEFAULT NULL COMMENT '进度',
+  `create_by`                VARCHAR(64)   DEFAULT '' COMMENT '创建者',
+  `create_time`              DATETIME      DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by`                VARCHAR(64)   DEFAULT '' COMMENT '更新者',
+  `update_time`              DATETIME      DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_business_promotion_key` (`publication_name`, `customer_name`, `product_name`),
+  KEY `idx_business_promotion_manager` (`responsible_user_id`),
+  KEY `idx_business_promotion_follow` (`follow_status`),
+  KEY `idx_business_promotion_notice` (`notification_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商务推广主数据';
+
+-- 31. 商务推广发文任务
+CREATE TABLE IF NOT EXISTS `crm_business_promotion_task` (
+  `id`                 BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `publication_name`   VARCHAR(200)  NOT NULL DEFAULT '' COMMENT '发文名称',
+  `product_module`     VARCHAR(200)  NOT NULL DEFAULT '' COMMENT '产品模块',
+  `version_list`       VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '版本列表(逗号分隔)',
+  `customer_type_list` VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '客户机构类型列表(逗号分隔)',
+  `status`             VARCHAR(20)   NOT NULL DEFAULT '未下发' COMMENT '状态(未下发/已下发)',
+  `create_by`          VARCHAR(64)   DEFAULT '' COMMENT '创建者',
+  `create_time`        DATETIME      DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by`          VARCHAR(64)   DEFAULT '' COMMENT '更新者',
+  `update_time`        DATETIME      DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_business_promotion_task_name` (`publication_name`),
+  KEY `idx_business_promotion_task_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商务推广发文任务';
+
+-- 32. 商务推广客户级待办
+CREATE TABLE IF NOT EXISTS `crm_business_promotion_task_detail` (
+  `id`                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `task_id`             BIGINT       NOT NULL COMMENT '任务ID',
+  `publication_name`    VARCHAR(200) NOT NULL DEFAULT '' COMMENT '发文名称',
+  `service_manager`     VARCHAR(200) NOT NULL DEFAULT '' COMMENT '客户经理',
+  `responsible_user_id` BIGINT       DEFAULT NULL COMMENT '客户经理用户ID',
+  `customer_name`       VARCHAR(200) NOT NULL DEFAULT '' COMMENT '客户名称',
+  `product_name`        VARCHAR(200) NOT NULL DEFAULT '' COMMENT '产品名称',
+  `version`             VARCHAR(100) DEFAULT '' COMMENT '版本',
+  `customer_type`       VARCHAR(100) DEFAULT '' COMMENT '客户机构类型',
+  `status`              VARCHAR(20)  NOT NULL DEFAULT '未下发' COMMENT '状态(未下发/已下发/废弃)',
+  `dispatch_time`       DATETIME     DEFAULT NULL COMMENT '实际下发时间',
+  `discard_reason`      VARCHAR(500) DEFAULT '' COMMENT '废弃原因',
+  `create_time`         DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time`         DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_business_promotion_task_detail` (`task_id`, `responsible_user_id`, `customer_name`, `product_name`),
+  KEY `idx_business_promotion_detail_manager` (`responsible_user_id`),
+  KEY `idx_business_promotion_detail_status` (`task_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商务推广任务待办';
+
+
+-- ============================================================
+-- 九、线索跟进模块
+-- ============================================================
+
+-- 33. 线索跟进主数据
+CREATE TABLE IF NOT EXISTS `crm_business_lead` (
+  `id`                          BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `customer_nature`             VARCHAR(50)   DEFAULT NULL COMMENT '客户性质',
+  `promotion_product`           VARCHAR(100)  DEFAULT NULL COMMENT '推广产品',
+  `expected_output_amount`      DECIMAL(18,2) DEFAULT NULL COMMENT '预计产出金额(万元)',
+  `expected_completion_date`    DATE          DEFAULT NULL COMMENT '应完成时间',
+  `cycle_days`                  INT           DEFAULT NULL COMMENT '时间周期(天)',
+  `need_change`                 VARCHAR(5)    DEFAULT NULL COMMENT '是否需要变更(是/否)',
+  `expected_change_date`        DATE          DEFAULT NULL COMMENT '预计变更时间',
+  `change_count`                INT           DEFAULT NULL COMMENT '变更次数',
+  `anomaly_reason`              VARCHAR(1000) DEFAULT NULL COMMENT '异常原因',
+  `current_stage`               VARCHAR(50)   DEFAULT NULL COMMENT '当前节点',
+  `stake_date`                  DATE          DEFAULT NULL COMMENT '打桩日期',
+  `stake_status`                VARCHAR(1000) DEFAULT NULL COMMENT '打桩情况',
+  `group_chat_returned`         VARCHAR(5)    DEFAULT NULL COMMENT '交流群是否回传',
+  `return_date`                 DATE          DEFAULT NULL COMMENT '回传日期',
+  `five_stake_execution`        VARCHAR(100)  DEFAULT NULL COMMENT '五个桩子执行情况',
+  `five_stake_date`             DATE          DEFAULT NULL COMMENT '五个桩子打桩日期',
+  `five_stake_review_date`      DATE          DEFAULT NULL COMMENT '五个桩子review日期',
+  `status_category`             VARCHAR(50)   DEFAULT NULL COMMENT '状态分类',
+  `follow_up_description`       TEXT          COMMENT '跟进情况说明',
+  `lead_status`                 VARCHAR(100)  DEFAULT NULL COMMENT '线索状态',
+  `lead_type`                   VARCHAR(100)  DEFAULT NULL COMMENT '线索类型',
+  `lead_category`               VARCHAR(100)  DEFAULT NULL COMMENT '线索分类',
+  `customer_name`               VARCHAR(200)  NOT NULL DEFAULT '' COMMENT '客户名称',
+  `lead_region`                 VARCHAR(100)  DEFAULT NULL COMMENT '线索区域',
+  `business_direction`          VARCHAR(100)  DEFAULT NULL COMMENT '业务方向',
+  `business_line`               VARCHAR(100)  DEFAULT NULL COMMENT '业务条线',
+  `lead_description`            TEXT          COMMENT '线索描述',
+  `product_info`                TEXT          COMMENT '产品信息',
+  `lead_name`                   VARCHAR(200)  DEFAULT NULL COMMENT '线索名称',
+  `registration_date`           DATE          DEFAULT NULL COMMENT '登记日期',
+  `our_participants`            VARCHAR(500)  DEFAULT NULL COMMENT '我方参与人',
+  `external_participants`       VARCHAR(500)  DEFAULT NULL COMMENT '外方参与人',
+  `external_participant_titles` VARCHAR(500)  DEFAULT NULL COMMENT '外方参与人职务',
+  `external_contact`            VARCHAR(500)  DEFAULT NULL COMMENT '外方参与联系方式',
+  `lead_confirmation_date`      DATE          DEFAULT NULL COMMENT '确认线索日期',
+  `discovery_scenario`          VARCHAR(500)  DEFAULT NULL COMMENT '发现场景',
+  `expected_project_director`   VARCHAR(200)  DEFAULT NULL COMMENT '预计项目总监',
+  `feedback_info`               TEXT          COMMENT '反馈信息',
+  `registrant`                  VARCHAR(200)  DEFAULT NULL COMMENT '登记人',
+  `project_approval_date`       DATE          DEFAULT NULL COMMENT '立项日期',
+  `business_owner`              VARCHAR(200)  DEFAULT NULL COMMENT '业务负责人',
+  `customer_relation_owner`     VARCHAR(200)  NOT NULL DEFAULT '' COMMENT '客户关系负责人',
+  `responsible_user_id`         BIGINT        DEFAULT NULL COMMENT '客户关系负责人用户ID',
+  `responsible_user_ids`        VARCHAR(1000) DEFAULT NULL COMMENT '客户关系负责人用户ID集合(逗号分隔)',
+  `bid_flag`                    VARCHAR(50)   DEFAULT NULL COMMENT '是否投标',
+  `current_stake_number`        VARCHAR(100)  DEFAULT NULL COMMENT '当前桩子编号',
+  `lead_number`                 VARCHAR(100)  NOT NULL COMMENT '线索编号',
+  `freeze_deadline`             DATE          DEFAULT NULL COMMENT '冻结截止日期',
+  `feedback_frequency`          VARCHAR(100)  DEFAULT NULL COMMENT '反馈频度',
+  `follow_up_plan`              TEXT          COMMENT '后续计划说明',
+  `create_by`                   VARCHAR(64)   DEFAULT '' COMMENT '创建者',
+  `create_time`                 DATETIME      DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by`                   VARCHAR(64)   DEFAULT '' COMMENT '更新者',
+  `update_time`                 DATETIME      DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_business_lead_number` (`lead_number`),
+  KEY `idx_business_lead_owner` (`responsible_user_id`),
+  KEY `idx_business_lead_customer` (`customer_name`),
+  KEY `idx_business_lead_status` (`status_category`),
+  KEY `idx_business_lead_stage` (`current_stage`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='线索跟进主数据';

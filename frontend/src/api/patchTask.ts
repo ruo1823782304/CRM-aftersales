@@ -26,11 +26,14 @@ export const getPatchTask = (id: number) =>
 export const createPatchTask = (data: {
   productModule: string;
   patchVersion: string;
-  version: string;
+  versions: string[];
   opsPatchVersion?: string;
   suggestUpdateTime: string;
-  targetUserIds: number[];
+  customerTypes: string[];
 }) => request.post<any, { msg: string }>('/crm/patchTask', data);
+
+export const getPatchTaskOptions = () =>
+  request.get<any, { data: { productModules: string[]; versions: string[]; customerTypes: string[] } }>('/crm/patchTask/options');
 
 export const getPatchTaskDetails = (taskId: number, params?: { pageNum?: number; pageSize?: number }) =>
   request.get<any, { rows: any[]; total: number }>(`/crm/patchTask/details/${taskId}`, { params });
@@ -38,11 +41,14 @@ export const getPatchTaskDetails = (taskId: number, params?: { pageNum?: number;
 export const getMyPatchTasks = (params?: PatchTaskDetailQuery) =>
   request.get<any, { rows: any[]; total: number }>('/crm/patchTask/myTasks', { params });
 
-export const confirmPatchTaskDetails = (detailIds: number[]) =>
-  request.put<any, { msg: string }>('/crm/patchTask/confirm', { detailIds });
+export const dispatchPatchTaskDetails = (detailIds: number[]) =>
+  request.put<any, { msg: string }>('/crm/patchTask/dispatch', { detailIds });
+
+export const deletePatchTaskDetails = (ids: number[]) =>
+  request.delete<any, { msg: string }>(`/crm/patchTask/details/${ids.join(',')}`);
+
+export const discardPatchTaskDetails = (detailIds: number[], reason: string) =>
+  request.put<any, { msg: string }>('/crm/patchTask/discard', { detailIds, reason });
 
 export const deletePatchTasks = (ids: number[]) =>
   request.delete(`/crm/patchTask/${ids.join(',')}`);
-
-export const getDeptUserTree = () =>
-  request.get<any, { data: any[] }>('/crm/patchTask/deptUserTree');

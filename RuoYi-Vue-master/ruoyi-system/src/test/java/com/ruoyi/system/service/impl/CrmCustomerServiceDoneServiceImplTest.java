@@ -2,6 +2,8 @@ package com.ruoyi.system.service.impl;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -17,8 +19,73 @@ public class CrmCustomerServiceDoneServiceImplTest
 {
     public static void main(String[] args) throws Exception
     {
+        fridayFocusUsesCalendarWeek();
+        futureCompletionTimeIsRejected();
+        weeklyRefreshUsesMondayAsStart();
         updateKeepsOriginalResponsible();
         insertSynchronizesMatchingDispatchTask();
+    }
+
+    private static void fridayFocusUsesCalendarWeek()
+    {
+        LocalDate friday = LocalDate.of(2026, 8, 7);
+        assertFocus("本周新增", LocalDate.of(2026, 8, 3), friday);
+        assertFocus("本周新增", friday, friday);
+        assertFocus("历史完成", LocalDate.of(2026, 8, 2), friday);
+    }
+
+    private static void futureCompletionTimeIsRejected()
+    {
+        LocalDate today = LocalDate.of(2026, 8, 3);
+        try
+        {
+            CrmCustomerServiceDoneServiceImpl.validateCompletionTime(toDate(today.plusDays(1)), today);
+            throw new AssertionError("完成时间晚于今天时应拒绝保存");
+        }
+        catch (IllegalArgumentException expected)
+        {
+            if (!"完成时间不能晚于今天".equals(expected.getMessage()))
+            {
+                throw new AssertionError("未来完成时间的错误提示不正确");
+            }
+        }
+    }
+
+    private static void weeklyRefreshUsesMondayAsStart() throws Exception
+    {
+        CrmCustomerServiceDoneServiceImpl service = new CrmCustomerServiceDoneServiceImpl();
+        FakeMapper mapper = new FakeMapper();
+        setMapper(service, mapper);
+
+        service.refreshFocusForFriday(LocalDate.of(2026, 8, 7));
+
+        if (!LocalDate.of(2026, 8, 3).equals(toLocalDate(mapper.weekStart)))
+        {
+            throw new AssertionError("周五刷新时本周起点应为本周一");
+        }
+        if (!LocalDate.of(2026, 8, 7).equals(toLocalDate(mapper.refreshToday)))
+        {
+            throw new AssertionError("周五刷新截止日应为周五当天");
+        }
+    }
+
+    private static void assertFocus(String expected, LocalDate completionDate, LocalDate friday)
+    {
+        String actual = CrmCustomerServiceDoneServiceImpl.calculateFridayFocus(toDate(completionDate), friday);
+        if (!expected.equals(actual))
+        {
+            throw new AssertionError(completionDate + " 的关注标识应为" + expected + "，实际为" + actual);
+        }
+    }
+
+    private static Date toDate(LocalDate date)
+    {
+        return Date.from(date.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant());
+    }
+
+    private static LocalDate toLocalDate(Date date)
+    {
+        return date.toInstant().atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();
     }
 
     private static void insertSynchronizesMatchingDispatchTask() throws Exception
@@ -106,6 +173,8 @@ public class CrmCustomerServiceDoneServiceImplTest
     {
         private CrmCustomerServiceDone existing;
         private CrmCustomerServiceDone updated;
+        private Date weekStart;
+        private Date refreshToday;
 
         @Override
         public List<CrmCustomerServiceDone> selectList(CrmCustomerServiceDone query)
@@ -135,6 +204,14 @@ public class CrmCustomerServiceDoneServiceImplTest
         public int updateDone(CrmCustomerServiceDone done)
         {
             updated = done;
+            return 1;
+        }
+
+        @Override
+        public int refreshFocusWeekly(Date weekStart, Date today)
+        {
+            this.weekStart = weekStart;
+            this.refreshToday = today;
             return 1;
         }
 

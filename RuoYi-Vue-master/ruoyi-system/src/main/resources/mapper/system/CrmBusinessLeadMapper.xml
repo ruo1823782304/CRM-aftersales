@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmBusinessLeadMapper">
+    <resultMap id="BusinessLeadResult" type="com.ruoyi.system.domain.CrmBusinessLead">
+        <result property="id" column="id"/>
+        <result property="customerNature" column="customer_nature"/>
+        <result property="promotionProduct" column="promotion_product"/>
+        <result property="expectedOutputAmount" column="expected_output_amount"/>
+        <result property="expectedCompletionDate" column="expected_completion_date"/>
+        <result property="cycleDays" column="cycle_days"/>
+        <result property="needChange" column="need_change"/>
+        <result property="expectedChangeDate" column="expected_change_date"/>
+        <result property="changeCount" column="change_count"/>
+        <result property="anomalyReason" column="anomaly_reason"/>
+        <result property="currentStage" column="current_stage"/>
+        <result property="stakeDate" column="stake_date"/>
+        <result property="stakeStatus" column="stake_status"/>
+        <result property="groupChatReturned" column="group_chat_returned"/>
+        <result property="returnDate" column="return_date"/>
+        <result property="fiveStakeExecution" column="five_stake_execution"/>
+        <result property="fiveStakeDate" column="five_stake_date"/>
+        <result property="fiveStakeReviewDate" column="five_stake_review_date"/>
+        <result property="statusCategory" column="status_category"/>
+        <result property="followUpDescription" column="follow_up_description"/>
+        <result property="leadStatus" column="lead_status"/>
+        <result property="leadType" column="lead_type"/>
+        <result property="leadCategory" column="lead_category"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="leadRegion" column="lead_region"/>
+        <result property="businessDirection" column="business_direction"/>
+        <result property="businessLine" column="business_line"/>
+        <result property="leadDescription" column="lead_description"/>
+        <result property="productInfo" column="product_info"/>
+        <result property="leadName" column="lead_name"/>
+        <result property="registrationDate" column="registration_date"/>
+        <result property="ourParticipants" column="our_participants"/>
+        <result property="externalParticipants" column="external_participants"/>
+        <result property="externalParticipantTitles" column="external_participant_titles"/>
+        <result property="externalContact" column="external_contact"/>
+        <result property="leadConfirmationDate" column="lead_confirmation_date"/>
+        <result property="discoveryScenario" column="discovery_scenario"/>
+        <result property="expectedProjectDirector" column="expected_project_director"/>
+        <result property="feedbackInfo" column="feedback_info"/>
+        <result property="registrant" column="registrant"/>
+        <result property="projectApprovalDate" column="project_approval_date"/>
+        <result property="businessOwner" column="business_owner"/>
+        <result property="customerRelationOwner" column="customer_relation_owner"/>
+        <result property="responsibleUserId" column="responsible_user_id"/>
+        <result property="responsibleUserIds" column="responsible_user_ids"/>
+        <result property="bidFlag" column="bid_flag"/>
+        <result property="currentStakeNumber" column="current_stake_number"/>
+        <result property="leadNumber" column="lead_number"/>
+        <result property="freezeDeadline" column="freeze_deadline"/>
+        <result property="feedbackFrequency" column="feedback_frequency"/>
+        <result property="followUpPlan" column="follow_up_plan"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <sql id="selectColumns">
+        select id, customer_nature, promotion_product, expected_output_amount, expected_completion_date,
+               cycle_days, need_change, expected_change_date, change_count, anomaly_reason, current_stage,
+               stake_date, stake_status, group_chat_returned, return_date, five_stake_execution,
+               five_stake_date, five_stake_review_date, status_category, follow_up_description,
+               lead_status, lead_type, lead_category, customer_name, lead_region, business_direction,
+               business_line, lead_description, product_info, lead_name, registration_date,
+               our_participants, external_participants, external_participant_titles, external_contact,
+               lead_confirmation_date, discovery_scenario, expected_project_director, feedback_info,
+               registrant, project_approval_date, business_owner, customer_relation_owner,
+               responsible_user_id, responsible_user_ids, bid_flag, current_stake_number, lead_number, freeze_deadline,
+               feedback_frequency, follow_up_plan, create_by, create_time, update_by, update_time
+        from crm_business_lead
+    </sql>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmBusinessLead" resultMap="BusinessLeadResult">
+        <include refid="selectColumns"/>
+        <where>
+            <if test="customerName != null and customerName != ''">and customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="customerRelationOwner != null and customerRelationOwner != ''">and customer_relation_owner like concat('%', #{customerRelationOwner}, '%')</if>
+            <if test="leadNumber != null and leadNumber != ''">and lead_number like concat('%', #{leadNumber}, '%')</if>
+            <if test="statusCategory != null and statusCategory != ''">and status_category = #{statusCategory}</if>
+            <if test="params != null and params.ids != null">
+                and id in <foreach collection="params.ids" item="_id" open="(" separator="," close=")">#{_id}</foreach>
+            </if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and (
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" separator=" or ">
+                        find_in_set(cast(#{_uid} as char), responsible_user_ids) &gt; 0
+                    </foreach>
+                    or ((responsible_user_ids is null or responsible_user_ids = '') and responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>)
+                    <if test="params.responsibleScope != null">
+                        or ((responsible_user_ids is null or responsible_user_ids = '') and responsible_user_id is null and customer_relation_owner in
+                        <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>)
+                    </if>
+                )
+            </if>
+        </where>
+        order by registration_date desc, id desc
+    </select>
+
+    <select id="selectById" parameterType="Long" resultMap="BusinessLeadResult">
+        <include refid="selectColumns"/> where id = #{id}
+    </select>
+    <select id="selectByIds" resultMap="BusinessLeadResult">
+        <include refid="selectColumns"/> where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="selectByLeadNumber" parameterType="String" resultMap="BusinessLeadResult">
+        <include refid="selectColumns"/> where lead_number = #{leadNumber} limit 1
+    </select>
+    <select id="selectCalculationRows" resultMap="BusinessLeadResult">
+        select id, current_stage, stake_date, expected_completion_date, cycle_days, need_change
+        from crm_business_lead
+    </select>
+
+    <insert id="insert" parameterType="com.ruoyi.system.domain.CrmBusinessLead" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_business_lead
+        (customer_nature, promotion_product, expected_output_amount, expected_completion_date, cycle_days,
+         need_change, expected_change_date, change_count, anomaly_reason, current_stage, stake_date,
+         stake_status, group_chat_returned, return_date, five_stake_execution, five_stake_date,
+         five_stake_review_date, status_category, follow_up_description, lead_status, lead_type,
+         lead_category, customer_name, lead_region, business_direction, business_line, lead_description,
+         product_info, lead_name, registration_date, our_participants, external_participants,
+         external_participant_titles, external_contact, lead_confirmation_date, discovery_scenario,
+         expected_project_director, feedback_info, registrant, project_approval_date, business_owner,
+         customer_relation_owner, responsible_user_id, responsible_user_ids, bid_flag, current_stake_number, lead_number,
+         freeze_deadline, feedback_frequency, follow_up_plan, create_by, create_time, update_by, update_time)
+        values
+        (#{customerNature}, #{promotionProduct}, #{expectedOutputAmount}, #{expectedCompletionDate}, #{cycleDays},
+         #{needChange}, #{expectedChangeDate}, #{changeCount}, #{anomalyReason}, #{currentStage}, #{stakeDate},
+         #{stakeStatus}, #{groupChatReturned}, #{returnDate}, #{fiveStakeExecution}, #{fiveStakeDate},
+         #{fiveStakeReviewDate}, #{statusCategory}, #{followUpDescription}, #{leadStatus}, #{leadType},
+         #{leadCategory}, #{customerName}, #{leadRegion}, #{businessDirection}, #{businessLine}, #{leadDescription},
+         #{productInfo}, #{leadName}, #{registrationDate}, #{ourParticipants}, #{externalParticipants},
+         #{externalParticipantTitles}, #{externalContact}, #{leadConfirmationDate}, #{discoveryScenario},
+         #{expectedProjectDirector}, #{feedbackInfo}, #{registrant}, #{projectApprovalDate}, #{businessOwner},
+         #{customerRelationOwner}, #{responsibleUserId}, #{responsibleUserIds}, #{bidFlag}, #{currentStakeNumber}, #{leadNumber},
+         #{freezeDeadline}, #{feedbackFrequency}, #{followUpPlan}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateAll" parameterType="com.ruoyi.system.domain.CrmBusinessLead">
+        update crm_business_lead set
+          customer_nature=#{customerNature}, promotion_product=#{promotionProduct}, expected_output_amount=#{expectedOutputAmount},
+          expected_completion_date=#{expectedCompletionDate}, cycle_days=#{cycleDays}, need_change=#{needChange},
+          expected_change_date=#{expectedChangeDate}, change_count=#{changeCount}, anomaly_reason=#{anomalyReason},
+          current_stage=#{currentStage}, stake_date=#{stakeDate}, stake_status=#{stakeStatus},
+          group_chat_returned=#{groupChatReturned}, return_date=#{returnDate}, five_stake_execution=#{fiveStakeExecution},
+          five_stake_date=#{fiveStakeDate}, five_stake_review_date=#{fiveStakeReviewDate}, status_category=#{statusCategory},
+          follow_up_description=#{followUpDescription}, lead_status=#{leadStatus}, lead_type=#{leadType},
+          lead_category=#{leadCategory}, customer_name=#{customerName}, lead_region=#{leadRegion},
+          business_direction=#{businessDirection}, business_line=#{businessLine}, lead_description=#{leadDescription},
+          product_info=#{productInfo}, lead_name=#{leadName}, registration_date=#{registrationDate},
+          our_participants=#{ourParticipants}, external_participants=#{externalParticipants},
+          external_participant_titles=#{externalParticipantTitles}, external_contact=#{externalContact},
+          lead_confirmation_date=#{leadConfirmationDate}, discovery_scenario=#{discoveryScenario},
+          expected_project_director=#{expectedProjectDirector}, feedback_info=#{feedbackInfo}, registrant=#{registrant},
+          project_approval_date=#{projectApprovalDate}, business_owner=#{businessOwner},
+          customer_relation_owner=#{customerRelationOwner}, responsible_user_id=#{responsibleUserId},
+          responsible_user_ids=#{responsibleUserIds},
+          bid_flag=#{bidFlag}, current_stake_number=#{currentStakeNumber}, lead_number=#{leadNumber},
+          freeze_deadline=#{freezeDeadline}, feedback_frequency=#{feedbackFrequency}, follow_up_plan=#{followUpPlan},
+          update_by=#{updateBy}, update_time=#{updateTime}
+        where id=#{id}
+    </update>
+
+    <update id="updateEditable" parameterType="com.ruoyi.system.domain.CrmBusinessLead">
+        update crm_business_lead set
+          customer_nature=#{customerNature}, promotion_product=#{promotionProduct}, expected_output_amount=#{expectedOutputAmount},
+          expected_completion_date=#{expectedCompletionDate}, cycle_days=#{cycleDays}, need_change=#{needChange},
+          expected_change_date=#{expectedChangeDate}, change_count=#{changeCount}, anomaly_reason=#{anomalyReason},
+          current_stage=#{currentStage}, stake_date=#{stakeDate}, stake_status=#{stakeStatus},
+          group_chat_returned=#{groupChatReturned}, return_date=#{returnDate}, five_stake_execution=#{fiveStakeExecution},
+          five_stake_date=#{fiveStakeDate}, five_stake_review_date=#{fiveStakeReviewDate}, status_category=#{statusCategory},
+          follow_up_description=#{followUpDescription}, lead_status=#{leadStatus}, lead_type=#{leadType},
+          lead_category=#{leadCategory}, customer_name=#{customerName}, lead_region=#{leadRegion},
+          business_direction=#{businessDirection}, business_line=#{businessLine}, lead_description=#{leadDescription},
+          product_info=#{productInfo}, lead_name=#{leadName}, registration_date=#{registrationDate},
+          our_participants=#{ourParticipants}, external_participants=#{externalParticipants},
+          external_participant_titles=#{externalParticipantTitles}, external_contact=#{externalContact},
+          lead_confirmation_date=#{leadConfirmationDate}, discovery_scenario=#{discoveryScenario},
+          expected_project_director=#{expectedProjectDirector}, feedback_info=#{feedbackInfo}, registrant=#{registrant},
+          project_approval_date=#{projectApprovalDate}, business_owner=#{businessOwner},
+          customer_relation_owner=#{customerRelationOwner}, responsible_user_id=#{responsibleUserId},
+          responsible_user_ids=#{responsibleUserIds}, bid_flag=#{bidFlag},
+          current_stake_number=#{currentStakeNumber}, freeze_deadline=#{freezeDeadline},
+          feedback_frequency=#{feedbackFrequency}, follow_up_plan=#{followUpPlan},
+          update_by=#{updateBy}, update_time=#{updateTime}
+        where id=#{id}
+    </update>
+
+    <update id="updateCalculatedFields" parameterType="com.ruoyi.system.domain.CrmBusinessLead">
+        update crm_business_lead set expected_completion_date=#{expectedCompletionDate}, cycle_days=#{cycleDays},
+          need_change=#{needChange}, update_by='system', update_time=update_time
+        where id=#{id}
+    </update>
+
+    <delete id="deleteByIds">
+        delete from crm_business_lead where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <select id="countTotal" resultType="int">select count(*) from crm_business_lead</select>
+    <select id="countCreatedBetween" resultType="int">
+        select count(*) from crm_business_lead where create_time &gt;= #{start} and create_time &lt; #{end}
+    </select>
+    <select id="countChangedBetween" resultType="int">
+        select count(*) from crm_business_lead
+        where update_time &gt;= #{start} and update_time &lt; #{end} and update_time &gt; create_time
+    </select>
+</mapper>

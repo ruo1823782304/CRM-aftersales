@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmBusinessPromotionTaskMapper">
+    <resultMap id="TaskResult" type="com.ruoyi.system.domain.CrmBusinessPromotionTask">
+        <result property="id" column="id"/>
+        <result property="publicationName" column="publication_name"/>
+        <result property="productModule" column="product_module"/>
+        <result property="versionList" column="version_list"/>
+        <result property="customerTypeList" column="customer_type_list"/>
+        <result property="status" column="status"/>
+        <result property="totalCount" column="total_count"/>
+        <result property="dispatchedCount" column="dispatched_count"/>
+        <result property="pendingCount" column="pending_count"/>
+        <result property="discardedCount" column="discarded_count"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmBusinessPromotionTask" resultMap="TaskResult">
+        select t.*,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id) total_count,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id and d.status='已下发') dispatched_count,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id and d.status='未下发') pending_count,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id and d.status='废弃') discarded_count
+        from crm_business_promotion_task t
+        <where>
+            <if test="publicationName != null and publicationName != ''">and t.publication_name like concat('%', #{publicationName}, '%')</if>
+            <if test="status != null and status != ''">and t.status = #{status}</if>
+        </where>
+        order by t.create_time desc, t.id desc
+    </select>
+
+    <select id="selectById" parameterType="Long" resultMap="TaskResult">
+        select t.*,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id) total_count,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id and d.status='已下发') dispatched_count,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id and d.status='未下发') pending_count,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id and d.status='废弃') discarded_count
+        from crm_business_promotion_task t where t.id=#{id}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" parameterType="com.ruoyi.system.domain.CrmBusinessPromotionTask">
+        insert into crm_business_promotion_task
+        (publication_name, product_module, version_list, customer_type_list, status, create_by, create_time, update_time)
+        values (#{publicationName}, #{productModule}, #{versionList}, #{customerTypeList}, #{status}, #{createBy}, #{createTime}, #{updateTime})
+    </insert>
+
+    <update id="updateStatus" parameterType="com.ruoyi.system.domain.CrmBusinessPromotionTask">
+        update crm_business_promotion_task set status=#{status}, update_by=#{updateBy}, update_time=#{updateTime} where id=#{id}
+    </update>
+</mapper>

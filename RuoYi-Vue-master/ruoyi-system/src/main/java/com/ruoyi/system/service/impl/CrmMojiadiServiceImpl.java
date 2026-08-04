@@ -3,9 +3,9 @@ package com.ruoyi.system.service.impl;
 import java.util.List;
 import com.ruoyi.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import com.ruoyi.system.domain.CrmMojiadi;
+import com.ruoyi.system.mapper.CrmCustomerMapper;
 import com.ruoyi.system.mapper.CrmMojiadiMapper;
 import com.ruoyi.system.service.ICrmMojiadiService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
@@ -18,11 +18,11 @@ import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 @Service
 public class CrmMojiadiServiceImpl implements ICrmMojiadiService
 {
-    /** 导入空值时使用的关注标识默认值。 */
-    private static final String FOCUS_THIS_WEEK = "本周新增";
-
     @Autowired
     private CrmMojiadiMapper mojiadiMapper;
+
+    @Autowired
+    private CrmCustomerMapper customerMapper;
 
     @Autowired
     private ICrmWeeklyReportService weeklyReportService;
@@ -51,6 +51,7 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
         fillResponsibleUserId(mojiadi);
         mojiadi.setCreateTime(DateUtils.getNowDate());
         int rows = mojiadiMapper.insertMojiadi(mojiadi);
+        syncCustomerVersion(mojiadi, rows);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "mojiadi", rows); } catch (Exception ignored) {}
         return rows;
     }
@@ -61,6 +62,7 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
         fillResponsibleUserId(mojiadi);
         mojiadi.setUpdateTime(DateUtils.getNowDate());
         int rows = mojiadiMapper.updateMojiadi(mojiadi);
+        syncCustomerVersion(mojiadi, rows);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "mojiadi", rows); } catch (Exception ignored) {}
         return rows;
     }
@@ -77,26 +79,52 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
     public int importInsert(CrmMojiadi mojiadi)
     {
         fillResponsibleUserId(mojiadi);
-        fillDefaultFocus(mojiadi);
         mojiadi.setCreateTime(DateUtils.getNowDate());
         int rows = mojiadiMapper.insertMojiadi(mojiadi);
+        syncCustomerVersion(mojiadi, rows);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "mojiadi", rows); } catch (Exception ignored) {}
         return rows;
     }
 
-    private void fillDefaultFocus(CrmMojiadi mojiadi)
+    /**
+     * 摸家底保存成功且调整内容为「版本调整」时，同步客户管理中的版本信息。
+     * 匹配键优先使用调整后客户/产品；未填写时回退到调整前值。大版本、小版本独立更新，
+     * 任一字段为空时保留客户管理中的原值。
+     */
+    private void syncCustomerVersion(CrmMojiadi mojiadi, int savedRows)
     {
-        if (mojiadi != null && (mojiadi.getFocusType() == null || mojiadi.getFocusType().trim().isEmpty()))
+        if (savedRows <= 0 || mojiadi == null || !"版本调整".equals(trimToNull(mojiadi.getAdjustContent())))
         {
-            mojiadi.setFocusType(FOCUS_THIS_WEEK);
+            return;
         }
+
+        String customerName = firstNotBlank(mojiadi.getAfterCustomerName(), mojiadi.getBeforeCustomerName());
+        String productName = firstNotBlank(mojiadi.getAfterProductName(), mojiadi.getBeforeProductName());
+        String majorVersion = trimToNull(mojiadi.getAfterMajorVersion());
+        String minorVersion = trimToNull(mojiadi.getAfterMinorVersion());
+        if (customerName == null || productName == null || (majorVersion == null && minorVersion == null))
+        {
+            return;
+        }
+
+        customerMapper.updateVersionAndPatchByCustomerAndProduct(
+                customerName, productName, majorVersion, minorVersion);
     }
 
-    /** 每周一 0:00 把所有「本周新增」刷新为「历史完成」。 */
-    @Scheduled(cron = "0 0 0 ? * MON")
-    public void rollFocusToHistory()
+    private String firstNotBlank(String preferred, String fallback)
     {
-        mojiadiMapper.updateFocusToHistory();
+        String value = trimToNull(preferred);
+        return value != null ? value : trimToNull(fallback);
+    }
+
+    private String trimToNull(String value)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private void fillResponsibleUserId(CrmMojiadi mojiadi)

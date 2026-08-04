@@ -16,6 +16,25 @@ export interface ForecastFilterParams {
   deptIds?: number[];
 }
 
+export type ForecastMetricKey = 'predicted' | 'done' | 'pending' | 'cannot' | 'diff' | 'outsideDone' | 'totalDone';
+export type ForecastSummaryMetricKey = 'estimatedAmount' | 'invoiceAmount' | 'payableAmount' | 'income';
+export type ForecastDiffMetricKey = 'monthForecast' | 'lastYearCompleted' | 'diff';
+
+export interface ForecastProgressDetail {
+  id: string;
+  source: string;
+  completeStatus: string;
+  customerName?: string;
+  category?: string;
+  productOrPaymentType?: string;
+  contractNo?: string;
+  paymentRound?: string;
+  responsible?: string;
+  predictedAmount?: number | null;
+  actualAmount?: number | null;
+  amount?: number | null;
+}
+
 const withFilters = (params: Record<string, any>, filters?: ForecastFilterParams) => {
   const next = { ...params };
   if (filters?.managerUserIds?.length) next.managerUserIds = filters.managerUserIds.join(',');
@@ -69,13 +88,45 @@ export const getForecastFilterOptions = () =>
 export const getForecastOverview = (month: string, filters?: ForecastFilterParams) =>
   request.get<any, { data: any }>('/crm/forecast/analysis/overview', { params: withFilters({ month }, filters) });
 
+/** 预测进度金额下钻明细 */
+export const getForecastProgressDetails = (
+  month: string,
+  groupKey: string,
+  categoryKey: string | undefined,
+  metricKey: ForecastMetricKey,
+  filters?: ForecastFilterParams,
+) => request.get<any, { data: ForecastProgressDetail[] }>('/crm/forecast/analysis/detail', {
+  params: withFilters({ month, groupKey, categoryKey, metricKey }, filters),
+});
+
 /** 汇总 */
 export const getForecastSummary = (month: string, filters?: ForecastFilterParams) =>
   request.get<any, { data: any }>('/crm/forecast/analysis/summary', { params: withFilters({ month }, filters) });
 
+/** 汇总表金额下钻明细 */
+export const getForecastSummaryDetails = (
+  month: string,
+  sheetType: string,
+  category: string | undefined,
+  metricKey: ForecastSummaryMetricKey,
+  filters?: ForecastFilterParams,
+) => request.get<any, { data: ForecastProgressDetail[] }>('/crm/forecast/analysis/summary/detail', {
+  params: withFilters({ month, sheetType, category, metricKey }, filters),
+});
+
 /** 差异 */
 export const getForecastDiff = (month: string, filters?: ForecastFilterParams) =>
   request.get<any, { data: any }>('/crm/forecast/analysis/diff', { params: withFilters({ month }, filters) });
+
+/** 新签同期差异金额下钻明细 */
+export const getForecastDiffDetails = (
+  month: string,
+  category: string | undefined,
+  metricKey: ForecastDiffMetricKey,
+  filters?: ForecastFilterParams,
+) => request.get<any, { data: ForecastProgressDetail[] }>('/crm/forecast/analysis/diff/detail', {
+  params: withFilters({ month, category, metricKey }, filters),
+});
 
 /** 透视数据 */
 export const getForecastPivotData = (month: string, sheetType: string, filters?: ForecastFilterParams) =>

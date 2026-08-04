@@ -32,7 +32,6 @@ import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.system.domain.CrmPayment;
 import com.ruoyi.system.service.ICrmPaymentService;
 import com.ruoyi.common.utils.poi.ExcelUtil;
-import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
@@ -294,7 +293,7 @@ public class CrmPaymentController extends BaseController
             }
         }
         // 关注标识仅 admin 可修改：非 admin 提交值若与原值不同则拒绝（保持原值不变则放行）
-        if (cur != null && !SecurityUtils.getLoginUser().getUser().isAdmin()
+        if (cur != null && !CrmRoleLevelUtils.isAdmin()
                 && !java.util.Objects.equals(crmPayment.getFocus(), cur.getFocus())) {
             return AjaxResult.error("关注标识仅管理员可修改");
         }

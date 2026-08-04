@@ -103,6 +103,9 @@ public class ExcelUtil<T>
 
     private static final String EXPORT_DATE_FORMAT = "yyyy/m/d";
 
+    /** 当前导出实例使用的日期格式，默认保持系统原有格式。 */
+    private String exportDateFormat = EXPORT_DATE_FORMAT;
+
     /**
      * 用于dictType属性数据存储，避免重复查缓存
      */
@@ -211,6 +214,14 @@ public class ExcelUtil<T>
     public ExcelUtil(Class<T> clazz)
     {
         this.clazz = clazz;
+    }
+
+    public void setExportDateFormat(String exportDateFormat)
+    {
+        if (StringUtils.isNotEmpty(exportDateFormat))
+        {
+            this.exportDateFormat = exportDateFormat;
+        }
     }
 
     /**
@@ -1165,10 +1176,10 @@ public class ExcelUtil<T>
                 String dictType = attr.dictType();
                 if (StringUtils.isNotEmpty(dateFormat) && StringUtils.isNotNull(value))
                 {
-                    cell.setCellStyle(createCellStyle(cell.getCellStyle(), EXPORT_DATE_FORMAT));
+                    cell.setCellStyle(createCellStyle(cell.getCellStyle(), exportDateFormat));
                     if (!setDateCellValue(cell, value))
                     {
-                        cell.setCellValue(parseDateToStr(EXPORT_DATE_FORMAT, value));
+                        cell.setCellValue(parseDateToStr(exportDateFormat, value));
                     }
                 }
                 else if (StringUtils.isNotEmpty(readConverterExp) && StringUtils.isNotNull(value))

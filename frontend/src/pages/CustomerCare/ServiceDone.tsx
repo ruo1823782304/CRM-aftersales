@@ -4,6 +4,7 @@ import { IconSearch, IconExport, IconImport, IconDownload, IconDelete, IconPlus 
 import { Button as SemiButton, DatePicker as SemiDatePicker, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import {
   listServiceDone, addServiceDone, updateServiceDone, deleteServiceDone,
   exportServiceDone, downloadDoneTemplate, importServiceDone,
@@ -29,7 +30,7 @@ type DoneRecord = any;
 
 const SERVICE_TYPES = ['回访', '巡检', '问题追踪记录表', '服务报告'];
 const METHODS = ['现场', '远程'];
-const FOCUS_OPTIONS = ['本周完成', '历史完成', '未完成'];
+const FOCUS_OPTIONS = ['本周新增', '历史完成'];
 
 const defaultWidths: Record<string, number> = {
   focus: 100, responsible: 100, customerName: 180, serviceType: 130,
@@ -378,6 +379,11 @@ export default function ServiceDone() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
+              <Form.Item name="focus" label="关注标识" style={{ marginBottom: 0, width: 180 }}>
+                <Select placeholder="请选择" allowClear>
+                  {FOCUS_OPTIONS.map(f => <Select.Option key={f} value={f}>{f}</Select.Option>)}
+                </Select>
+              </Form.Item>
               <Form.Item name="serviceType" label="服务类型" style={{ marginBottom: 0, width: 180 }}>
                 <Select placeholder="请选择">
                   {SERVICE_TYPES.map(t => <Select.Option key={t} value={t}>{t}</Select.Option>)}
@@ -391,7 +397,10 @@ export default function ServiceDone() {
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="completionTime" label="完成时间" style={{ marginBottom: 0, width: 200 }}>
-                <DatePicker style={{ width: '100%' }} />
+                <DatePicker
+                  style={{ width: '100%' }}
+                  disabledDate={(current: Dayjs) => current.startOf('day').isAfter(dayjs().startOf('day'))}
+                />
               </Form.Item>
               <Form.Item name="contact" label="客户对接人" style={{ marginBottom: 0, width: 200 }}>
                 <Input />

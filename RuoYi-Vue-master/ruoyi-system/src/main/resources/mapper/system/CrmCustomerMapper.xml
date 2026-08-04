@@ -81,6 +81,37 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by customer_name
     </select>
 
+    <select id="selectTaskDispatchCandidates" resultMap="CrmCustomerResult">
+        <include refid="selectCrmCustomerVo"/>
+        where product_module = #{productModule}
+          and version in
+          <foreach collection="versions" item="version" open="(" separator="," close=")">#{version}</foreach>
+          and customer_type in
+          <foreach collection="customerTypes" item="customerType" open="(" separator="," close=")">#{customerType}</foreach>
+          and customer_manager is not null and trim(customer_manager) != ''
+          and customer_name is not null and trim(customer_name) != ''
+          and (status is null or status = '' or status = '0')
+        order by customer_manager, customer_name
+    </select>
+
+    <select id="selectActiveProductModules" resultType="String">
+        select distinct product_module from crm_customer
+        where product_module is not null and trim(product_module) != '' and (status is null or status = '' or status = '0')
+        order by product_module
+    </select>
+
+    <select id="selectActiveVersions" resultType="String">
+        select distinct version from crm_customer
+        where version is not null and trim(version) != '' and (status is null or status = '' or status = '0')
+        order by version
+    </select>
+
+    <select id="selectActiveCustomerTypes" resultType="String">
+        select distinct customer_type from crm_customer
+        where customer_type is not null and trim(customer_type) != '' and (status is null or status = '' or status = '0')
+        order by customer_type
+    </select>
+
     <insert id="insertCrmCustomer" parameterType="CrmCustomer" useGeneratedKeys="true" keyProperty="id">
         insert into crm_customer
         <trim prefix="(" suffix=")" suffixOverrides=",">
@@ -176,6 +207,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="remark != null">remark = #{remark},</if>
         </trim>
         where id = #{id}
+    </update>
+
+    <update id="updateVersionAndPatchByCustomerAndProduct">
+        update crm_customer
+        <set>
+            <if test="version != null and version != ''">version = #{version},</if>
+            <if test="currentPatch != null and currentPatch != ''">current_patch = #{currentPatch},</if>
+            update_time = now()
+        </set>
+        where customer_name = #{customerName}
+          and product_module = #{productModule}
     </update>
 
     <delete id="deleteCrmCustomerById" parameterType="Long">

@@ -62,13 +62,21 @@ public class CrmPatchTaskController extends BaseController
         return success(patchTaskService.selectCrmPatchTaskById(id));
     }
 
-    /** 创建并下发补丁任务 */
+    /** 创建补丁任务 */
     @PreAuthorize("@ss.hasAnyPermi('system:patchTask:add,system:patch:list')")
     @PostMapping
     public AjaxResult add(@RequestBody CrmPatchTask task)
     {
-        int count = patchTaskService.createAndDispatch(task);
-        return success("已下发，共生成 " + count + " 条代办明细");
+        int count = patchTaskService.createTask(task);
+        return success("已创建，共生成 " + count + " 条未下发代办");
+    }
+
+    /** 获取有效客户档案中的任务匹配选项。 */
+    @PreAuthorize("@ss.hasAnyPermi('system:patchTask:list,system:patch:list')")
+    @GetMapping("/options")
+    public AjaxResult options()
+    {
+        return success(patchTaskService.getOptions());
     }
 
     /** 查询任务的明细列表 */
@@ -92,20 +100,50 @@ public class CrmPatchTaskController extends BaseController
         return getDataTable(list);
     }
 
-    /** 确认代办明细 */
+    /** 下发代办明细 */
     @PreAuthorize("@ss.hasAnyPermi('system:patchTask:edit,system:patch:list')")
-    @PutMapping("/confirm")
-    public AjaxResult confirm(@RequestBody Map<String, Object> params)
+    @PutMapping("/dispatch")
+    public AjaxResult dispatch(@RequestBody Map<String, Object> params)
     {
         @SuppressWarnings("unchecked")
         List<Number> idList = (List<Number>) params.get("detailIds");
         if (idList == null || idList.isEmpty())
         {
-            return error("请选择要确认的明细");
+            return error("请选择要下发的明细");
         }
         Long[] ids = idList.stream().map(Number::longValue).toArray(Long[]::new);
-        int count = patchTaskService.confirmDetails(ids, getAllowedServiceManagers());
-        return success("已确认 " + count + " 条记录，数据已流转到补丁信息");
+        int count = patchTaskService.dispatchDetails(ids, getAllowedServiceManagers());
+        return success("已下发 " + count + " 条记录，数据已流转到补丁信息");
+    }
+
+    /** 删除选中的代办明细 */
+    @PreAuthorize("@ss.hasAnyPermi('system:patchTask:edit,system:patch:list')")
+    @DeleteMapping("/details/{ids}")
+    public AjaxResult removeDetails(@PathVariable Long[] ids)
+    {
+        int count = patchTaskService.deleteDetails(ids, getAllowedServiceManagers());
+        return success("已删除 " + count + " 条记录");
+    }
+
+    /** 废弃未下发的代办明细 */
+    @PreAuthorize("@ss.hasAnyPermi('system:patchTask:edit,system:patch:list')")
+    @PutMapping("/discard")
+    public AjaxResult discard(@RequestBody Map<String, Object> params)
+    {
+        @SuppressWarnings("unchecked")
+        List<Number> idList = (List<Number>) params.get("detailIds");
+        String reason = params.get("reason") == null ? "" : params.get("reason").toString().trim();
+        if (idList == null || idList.isEmpty())
+        {
+            return error("请选择要废弃的明细");
+        }
+        if (reason.isEmpty())
+        {
+            return error("请输入废弃原因");
+        }
+        Long[] ids = idList.stream().map(Number::longValue).toArray(Long[]::new);
+        int count = patchTaskService.discardDetails(ids, reason, getAllowedServiceManagers());
+        return success("已废弃 " + count + " 条记录");
     }
 
     /** 删除补丁任务 */

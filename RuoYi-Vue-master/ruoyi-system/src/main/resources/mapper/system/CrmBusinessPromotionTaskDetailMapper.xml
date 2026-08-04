@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmBusinessPromotionTaskDetailMapper">
+    <resultMap id="DetailResult" type="com.ruoyi.system.domain.CrmBusinessPromotionTaskDetail">
+        <result property="id" column="id"/>
+        <result property="taskId" column="task_id"/>
+        <result property="publicationName" column="publication_name"/>
+        <result property="serviceManager" column="service_manager"/>
+        <result property="responsibleUserId" column="responsible_user_id"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="productName" column="product_name"/>
+        <result property="version" column="version"/>
+        <result property="customerType" column="customer_type"/>
+        <result property="status" column="status"/>
+        <result property="dispatchTime" column="dispatch_time"/>
+        <result property="discardReason" column="discard_reason"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+    <sql id="columns">select * from crm_business_promotion_task_detail</sql>
+    <select id="selectById" parameterType="Long" resultMap="DetailResult"><include refid="columns"/> where id=#{id}</select>
+    <select id="selectByTaskId" parameterType="Long" resultMap="DetailResult">
+        <include refid="columns"/> where task_id=#{taskId} order by service_manager, customer_name, id
+    </select>
+    <select id="selectMyTasks" parameterType="com.ruoyi.system.domain.CrmBusinessPromotionTaskDetail" resultMap="DetailResult">
+        <include refid="columns"/>
+        <where>
+            <if test="status != null and status != ''">and status=#{status}</if>
+            <if test="status == null or status == ''">and status != '废弃'</if>
+            <if test="serviceManager != null and serviceManager != ''">and service_manager like concat('%', #{serviceManager}, '%')</if>
+            <if test="customerName != null and customerName != ''">and customer_name like concat('%', #{customerName}, '%')</if>
+        </where>
+        order by create_time desc, id desc
+    </select>
+    <insert id="batchInsert">
+        insert into crm_business_promotion_task_detail
+        (task_id, publication_name, service_manager, responsible_user_id, customer_name, product_name,
+         version, customer_type, status, create_time, update_time) values
+        <foreach collection="list" item="d" separator=",">
+          (#{d.taskId},#{d.publicationName},#{d.serviceManager},#{d.responsibleUserId},#{d.customerName},#{d.productName},
+           #{d.version},#{d.customerType},#{d.status},#{d.createTime},#{d.updateTime})
+        </foreach>
+    </insert>
+    <update id="update" parameterType="com.ruoyi.system.domain.CrmBusinessPromotionTaskDetail">
+        update crm_business_promotion_task_detail set status=#{status}, dispatch_time=#{dispatchTime},
+          discard_reason=#{discardReason}, update_time=#{updateTime} where id=#{id}
+    </update>
+    <delete id="deleteByIds">delete from crm_business_promotion_task_detail where id in
+      <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+    <select id="countByTaskIdAndStatus" resultType="int">
+        select count(*) from crm_business_promotion_task_detail where task_id=#{taskId} and status=#{status}
+    </select>
+</mapper>

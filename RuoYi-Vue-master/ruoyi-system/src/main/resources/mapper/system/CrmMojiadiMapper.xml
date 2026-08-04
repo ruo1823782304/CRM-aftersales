@@ -183,8 +183,4 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </delete>
 
-    <update id="updateFocusToHistory">
-        update crm_mojiadi set focus_type = '历史完成' where focus_type = '本周新增'
-    </update>
-
 </mapper>

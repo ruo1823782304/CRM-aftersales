@@ -30,7 +30,7 @@ import com.ruoyi.system.utils.CrmDataScopeUtils;
 public class CrmCustomerServiceDoneController extends BaseController
 {
     private static final String[] IMPORT_HEADERS = {
-        "客户经理", "客户名称", "服务类型", "完成方式", "完成时间", "客户对接人",
+        "关注标识", "客户经理", "客户名称", "服务类型", "完成方式", "完成时间", "客户对接人",
         "回访邮件反馈时间", "遗留事项"
     };
 
@@ -146,7 +146,7 @@ public class CrmCustomerServiceDoneController extends BaseController
         headerStyle.setFont(headerFont);
         headerStyle.setAlignment(HorizontalAlignment.CENTER);
 
-        int[] colWidths = { 3000, 5000, 3500, 3000, 4000, 4000, 4500, 10000 };
+        int[] colWidths = { 3000, 3000, 5000, 3500, 3000, 4000, 4000, 4500, 10000 };
 
         Row headerRow = sheet.createRow(0);
         for (int i = 0; i < IMPORT_HEADERS.length; i++) {
@@ -157,9 +157,11 @@ public class CrmCustomerServiceDoneController extends BaseController
         }
 
         XSSFDataValidationHelper dvHelper = new XSSFDataValidationHelper(sheet);
-        addDropdown(sheet, dvHelper, new String[]{"回访", "巡检", "问题追踪记录表", "服务报告"}, 1, 1000, 2, 2);
-        addDropdown(sheet, dvHelper, new String[]{"现场", "远程"}, 1, 1000, 3, 3);
-        addDateValidation(sheet, dvHelper, 1, 1000, 6, 6);
+        addDropdown(sheet, dvHelper, new String[]{"本周新增", "历史完成"}, 1, 1000, 0, 0);
+        addDropdown(sheet, dvHelper, new String[]{"回访", "巡检", "问题追踪记录表", "服务报告"}, 1, 1000, 3, 3);
+        addDropdown(sheet, dvHelper, new String[]{"现场", "远程"}, 1, 1000, 4, 4);
+        addCompletionDateValidation(sheet, dvHelper, 1, 1000, 5, 5);
+        addDateValidation(sheet, dvHelper, 1, 1000, 7, 7);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
@@ -219,6 +221,7 @@ public class CrmCustomerServiceDoneController extends BaseController
 
             try {
                 CrmCustomerServiceDone done = new CrmCustomerServiceDone();
+                done.setFocus(getByHeaders(row, hMap, "关注标识"));
                 done.setResponsible(getByHeaders(row, hMap, "客户经理"));
                 // 客户经理须在当前用户可写范围内，否则跳过（不允许导入他人/员工数据）
                 if (writableUserIds != null) {
@@ -289,6 +292,20 @@ public class CrmCustomerServiceDoneController extends BaseController
         validation.setShowErrorBox(true);
         validation.setErrorStyle(DataValidation.ErrorStyle.STOP);
         validation.createErrorBox("输入错误", "请填写日期格式 yyyy-MM-dd");
+        sheet.addValidationData(validation);
+    }
+
+    private void addCompletionDateValidation(XSSFSheet sheet, XSSFDataValidationHelper dvHelper,
+            int firstRow, int lastRow, int firstCol, int lastCol)
+    {
+        XSSFDataValidationConstraint constraint = (XSSFDataValidationConstraint)
+                dvHelper.createDateConstraint(DataValidationConstraint.OperatorType.BETWEEN,
+                        "DATE(1900,1,1)", "TODAY()", "yyyy-MM-dd");
+        CellRangeAddressList range = new CellRangeAddressList(firstRow, lastRow, firstCol, lastCol);
+        XSSFDataValidation validation = (XSSFDataValidation) dvHelper.createValidation(constraint, range);
+        validation.setShowErrorBox(true);
+        validation.setErrorStyle(DataValidation.ErrorStyle.STOP);
+        validation.createErrorBox("输入错误", "完成时间不能晚于今天");
         sheet.addValidationData(validation);
     }
 

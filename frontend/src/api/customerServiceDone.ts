@@ -4,6 +4,7 @@ export interface ServiceDoneQuery {
   customerName?: string;
   responsible?: string;
   serviceType?: string;
+  focus?: string;
   beginCompletionTime?: string;
   endCompletionTime?: string;
   pageNum?: number;

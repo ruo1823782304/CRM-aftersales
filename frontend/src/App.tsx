@@ -36,6 +36,8 @@ const CareServiceDone = lazy(() => import('./pages/CustomerCare/ServiceDone'));
 const HandoverList = lazy(() => import('./pages/ProjectHandover/List'));
 const HandoverAnomaly = lazy(() => import('./pages/ProjectHandover/Anomaly'));
 const MojiadiList = lazy(() => import('./pages/Mojiadi/List'));
+const BusinessLeadList = lazy(() => import('./pages/BusinessLead/List'));
+const BusinessPromotionList = lazy(() => import('./pages/BusinessPromotion/List'));
 
 const UserManagement = lazy(() => import('./pages/Settings/UserManagement'));
 const OperationLog = lazy(() => import('./pages/Settings/OperationLog'));
@@ -103,6 +105,8 @@ export default function App() {
           <Route path="handover/list" element={<HandoverList />} />
           <Route path="handover/anomaly" element={<HandoverAnomaly />} />
           <Route path="mojiadi/list" element={<MojiadiList />} />
+          <Route path="business-promotion/list" element={<BusinessPromotionList />} />
+          <Route path="business-promotion/lead-follow-up" element={<BusinessLeadList />} />
 
           <Route path="settings/users" element={<RequirePermission allow={(p) => p.canViewUserSettings}><UserManagement /></RequirePermission>} />
           <Route path="settings/logs" element={<RequirePermission allow={(p) => p.canSystemSettings}><OperationLog /></RequirePermission>} />

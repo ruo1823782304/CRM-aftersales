@@ -93,15 +93,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         update crm_inspection
         <trim prefix="SET" suffixOverrides=",">
             <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
-            <if test="city != null">city = #{city},</if>
-            <if test="frequency != null">frequency = #{frequency},</if>
-            <if test="visitMethod != null">visit_method = #{visitMethod},</if>
-            <if test="visitDate != null">visit_date = #{visitDate},</if>
-            <if test="contact != null">contact = #{contact},</if>
-            <if test="customerSatisfied != null">customer_satisfied = #{customerSatisfied},</if>
-            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="city != null or _parameter.isFieldCleared('city')">city = #{city},</if>
+            <if test="frequency != null or _parameter.isFieldCleared('frequency')">frequency = #{frequency},</if>
+            <if test="visitMethod != null or _parameter.isFieldCleared('visitMethod')">visit_method = #{visitMethod},</if>
+            <if test="visitDate != null or _parameter.isFieldCleared('visitDate')">visit_date = #{visitDate},</if>
+            <if test="contact != null or _parameter.isFieldCleared('contact')">contact = #{contact},</if>
+            <if test="customerSatisfied != null or _parameter.isFieldCleared('customerSatisfied')">customer_satisfied = #{customerSatisfied},</if>
+            <if test="responsible != null or _parameter.isFieldCleared('responsible')">responsible = #{responsible},</if>
             <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
-            <if test="weeklyStatus != null">weekly_status = #{weeklyStatus},</if>
+            <if test="weeklyStatus != null or _parameter.isFieldCleared('weeklyStatus')">weekly_status = #{weeklyStatus},</if>
             <if test="createTime != null">create_time = #{createTime},</if>
             <if test="updateTime != null">update_time = #{updateTime},</if>
         </trim>

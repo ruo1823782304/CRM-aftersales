@@ -31,6 +31,8 @@ public class CrmDispatchServiceImplTest
         zeroFrequencyKeepsCompletedTaskAndRemovesPendingTasks();
         reimportRecreatesUnprocessedTaskAsPendingDispatch();
         completedDataMarksMatchingServiceTaskAsCompleted();
+        plannedCompletionOnlyMarksItsOwnPeriod();
+        processingMyTaskFillsExistingEmptyPlan();
     }
 
     private static void zeroFrequencyKeepsCompletedTaskAndRemovesPendingTasks() throws Exception
@@ -45,10 +47,10 @@ public class CrmDispatchServiceImplTest
         int generated = service.regenerateServiceNodes(2026, Collections.singleton(7L));
 
         assertEquals(0, generated, "频率为 0 时不应生成新任务");
-        assertTrue(tasks.byId.containsKey(11L), "已处理任务必须保留");
-        assertFalse(tasks.byId.containsKey(12L), "未处理任务必须删除");
-        assertFalse(tasks.byId.containsKey(13L), "未下发任务必须删除");
-        assertEquals(1, tasks.byId.size(), "频率为 0 时只应保留已处理任务");
+        assertTrue(tasks.byId.containsKey(11L), "历史已处理任务必须保留归档");
+        assertTrue(tasks.byId.containsKey(12L), "旧通用链路停止后不得改写历史未处理任务");
+        assertTrue(tasks.byId.containsKey(13L), "旧通用链路停止后不得改写历史待下发任务");
+        assertEquals(3, tasks.byId.size(), "旧通用客户服务任务应原样归档");
     }
 
     private static void reimportRecreatesUnprocessedTaskAsPendingDispatch() throws Exception
@@ -61,13 +63,9 @@ public class CrmDispatchServiceImplTest
 
         int generated = service.regenerateServiceNodes(2026, Collections.singleton(7L));
 
-        assertEquals(1, generated, "重导后应按最新频率补回一个未完成任务");
+        assertEquals(0, generated, "客户服务重导不得再生成通用任务");
         assertTrue(tasks.byId.containsKey(11L), "已处理任务必须保留");
-        assertFalse(tasks.byId.containsKey(12L), "旧的未处理任务必须先删除");
-        CrmDispatchTask recreated = tasks.findByNode("巡检#2");
-        assertTrue(recreated != null, "应重新生成巡检#2");
-        assertEquals("待下发", recreated.getStatus(), "重新生成的任务必须等待再次下发");
-        assertFalse(Long.valueOf(12L).equals(recreated.getId()), "重新生成的任务不应沿用旧任务记录");
+        assertTrue(tasks.byId.containsKey(12L), "历史未处理任务只归档，不重建不删除");
     }
 
     private static void completedDataMarksMatchingServiceTaskAsCompleted() throws Exception
@@ -87,11 +85,93 @@ public class CrmDispatchServiceImplTest
         int synced = service.syncCompletedServiceTask(done);
 
         CrmDispatchTask completed = tasks.byId.get(21L);
-        assertEquals(1, synced, "一条已完成数据应匹配一条客户服务任务");
-        assertEquals("已处理", completed.getStatus(), "匹配任务应进入已完成状态");
-        assertEquals(completionTime, completed.getProcessTime(), "任务处理时间应读取已完成数据的完成时间");
+        assertEquals(0, synced, "客户关怀完成数据不再同步通用任务");
+        assertEquals("待处理", completed.getStatus(), "历史通用任务状态不得被新链路改写");
+        assertEquals(null, completed.getProcessTime(), "历史通用任务处理时间不得被新链路改写");
         assertEquals("巡检 2 次/年", completed.getProductMode(), "任务台账应保留客户服务任务内容");
         assertEquals("完成巡检", completed.getTaskDesc(), "任务台账应保留客户服务任务描述");
+    }
+
+    private static void plannedCompletionOnlyMarksItsOwnPeriod() throws Exception
+    {
+        Date completionTime = date(2026, Calendar.SEPTEMBER, 15);
+        CrmDispatchTask firstHalf = serviceTask(31L, 7L, "巡检#1", "待处理");
+        CrmDispatchTask secondHalf = serviceTask(32L, 7L, "巡检#2", "待处理");
+        TaskMapperHandler tasks = new TaskMapperHandler(firstHalf, secondHalf);
+        CrmDispatchServiceImpl service = createService(serviceRow(7L, 2), tasks, completionTime);
+
+        CrmCustomerServiceDone done = new CrmCustomerServiceDone();
+        done.setCustomerName("测试客户");
+        done.setServiceType("巡检");
+        done.setCompletionTime(completionTime);
+        done.setServiceRequirementId(7L);
+        done.setPlanYear(2026);
+        done.setPlanSequence(2);
+
+        int synced = service.syncCompletedServiceTask(done);
+
+        assertEquals(0, synced, "新链路不得处理历史通用客户服务期次");
+        assertEquals("待处理", tasks.byId.get(31L).getStatus(), "不应误完成上一期任务");
+        assertEquals("待处理", tasks.byId.get(32L).getStatus(), "对应历史任务也应保持归档状态");
+        assertEquals(null, tasks.byId.get(32L).getProcessTime(), "对应历史任务不得同步完成时间");
+    }
+
+    private static void processingMyTaskFillsExistingEmptyPlan() throws Exception
+    {
+        Date completionTime = date(2026, Calendar.AUGUST, 8);
+        CrmDispatchTask original = serviceTask(41L, 7L, "巡检#2", "待处理");
+        original.setResponsible("测试客服");
+        original.setResponsibleUserId(101L);
+        original.setAmountOrFreq("频率 2");
+        TaskMapperHandler tasks = new TaskMapperHandler(original);
+
+        CrmCustomerServiceDone emptyPlan = new CrmCustomerServiceDone();
+        emptyPlan.setId(55L);
+        emptyPlan.setResponsible("测试客服");
+        emptyPlan.setResponsibleUserId(101L);
+        emptyPlan.setCustomerName("测试客户");
+        emptyPlan.setServiceType("巡检");
+        emptyPlan.setServiceRequirementId(7L);
+        emptyPlan.setPlanYear(2026);
+        emptyPlan.setPlanMonth(12);
+        emptyPlan.setPlanSequence(2);
+        emptyPlan.setSystemTaskKey("7:巡检:2026:2");
+
+
+        java.util.concurrent.atomic.AtomicReference<CrmCustomerServiceDone> completed =
+            new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger inserted = new java.util.concurrent.atomic.AtomicInteger();
+        CrmCustomerServiceDoneMapper doneMapper = proxy(CrmCustomerServiceDoneMapper.class,
+            (proxy, method, args) -> {
+                if ("selectBySystemTaskKey".equals(method.getName())) return emptyPlan;
+                if ("completeSystemTask".equals(method.getName()))
+                {
+                    completed.set((CrmCustomerServiceDone) args[0]);
+                    return 1;
+                }
+                if ("insertDone".equals(method.getName())) return inserted.incrementAndGet();
+                return defaultValue(method.getReturnType());
+            });
+        CrmCustomerServiceTaskService taskService = new CrmCustomerServiceTaskService();
+        setField(taskService, "doneMapper", doneMapper);
+
+        CrmDispatchServiceImpl service = new CrmDispatchServiceImpl();
+        setField(service, "taskMapper", proxy(CrmDispatchTaskMapper.class, tasks));
+        setField(service, "doneMapper", doneMapper);
+
+
+        CrmDispatchTask input = new CrmDispatchTask();
+        input.setId(41L);
+        input.setCompletionMethod("现场");
+        input.setCompletionTime(completionTime);
+        input.setContact("客户对接人");
+
+        int rows = service.processTask(input, null);
+
+        assertEquals(0, rows, "我的任务接口必须拒绝历史客户服务任务");
+        assertEquals("待处理", tasks.byId.get(41L).getStatus(), "历史客户服务任务应保持归档状态");
+        assertEquals(0, inserted.get(), "有空计划时不应另外新增完成记录");
+        assertEquals(null, completed.get(), "通用任务处理不得回填客户关怀计划任务");
     }
 
     private static CrmDispatchServiceImpl createService(CrmCustomerService serviceRow,
@@ -224,6 +304,8 @@ public class CrmDispatchServiceImplTest
                     return new ArrayList<>(byId.values());
                 case "selectByUk":
                     return findByUk(String.valueOf(args[0]), String.valueOf(args[1]), String.valueOf(args[2]));
+                case "selectByIdForUpdate":
+                    return byId.get((Long) args[0]);
                 case "selectServiceTasksForReconcile":
                     return selectForReconcile(String.valueOf(args[0]), String.valueOf(args[1]), (Integer) args[2]);
                 case "deleteByIds":

@@ -1,8 +1,8 @@
 /**
  * 统一的时间口径与日期范围标签工具
- * 口径定义（与 PRD「时间口径统一」一致）：
+ * 口径定义：
  *   本周 = 自然周（周一至周日）
- *   双周 = 当前周之前的两个完整自然周（上上周一到上周日）
+ *   双周 = 最近周五之前14天（周五至周四，每周五滚动）
  *   本月 = 自然月
  *   本年 = 自然年
  * 标签格式：如「本周（6.23-6.29）」，消除歧义。
@@ -35,13 +35,19 @@ export function getWeekRange(now: Date = new Date()): string {
   return `${md(mon)}-${md(sun)}`;
 }
 
-/** 双周日期范围：当前周之前两个完整自然周，如 2026-07-06 取「2026.6.22-2026.7.5」 */
+/** 双周与首页共用周五口径，如 2026-12-14 取「2026.11.27-2026.12.10」。 */
 export function getBiWeekRange(now: Date = new Date()): string {
-  const mon = mondayOf(now);
-  const start = new Date(mon);
-  start.setDate(mon.getDate() - 14);
-  const end = new Date(mon);
-  end.setDate(mon.getDate() - 1);
+  return getDashboardBiWeekRange(now);
+}
+
+/** 首页双周：最近周五之前14天，周五切换；2026-12-14 取 11.27-12.10。 */
+export function getDashboardBiWeekRange(now: Date = new Date()): string {
+  const friday = new Date(`${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now)}T00:00:00`);
+  friday.setDate(friday.getDate() - (friday.getDay() + 2) % 7);
+  const start = new Date(friday);
+  start.setDate(start.getDate() - 14);
+  const end = new Date(friday);
+  end.setDate(end.getDate() - 1);
   return `${ymd(start)}-${ymd(end)}`;
 }
 
@@ -57,19 +63,17 @@ export function getYearLabel(now: Date = new Date()): string {
   return `${now.getFullYear()}年`;
 }
 
-/** 判断某日期是否落在「双周」（当前周之前两个完整自然周）内 */
+/** 判断某日期是否落在最近周五之前14天内，含首尾两天。 */
 export function isInBiWeek(date: Date, now: Date = new Date()): boolean {
-  const mon = mondayOf(now);
-  const start = new Date(mon);
-  start.setDate(mon.getDate() - 14);
-  const end = new Date(mon);
-  end.setDate(mon.getDate() - 1);
-  end.setHours(23, 59, 59, 999);
-  return date >= start && date <= end;
+  const friday = new Date(`${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now)}T00:00:00`);
+  friday.setDate(friday.getDate() - (friday.getDay() + 2) % 7);
+  const start = new Date(friday);
+  start.setDate(start.getDate() - 14);
+  return date >= start && date < friday;
 }
 
 /** 上周五（相对今天）：本周一往前推 3 天 = 上一周的周五，如今天 6.29(周一) → 6.26 */
-function lastFridayOf(now: Date): Date {
+export function lastFridayOf(now: Date): Date {
   const mon = mondayOf(now);
   const fri = new Date(mon);
   fri.setDate(mon.getDate() - 3);

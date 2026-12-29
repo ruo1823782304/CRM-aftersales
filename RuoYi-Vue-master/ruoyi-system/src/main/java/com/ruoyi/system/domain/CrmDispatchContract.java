@@ -48,12 +48,12 @@ public class CrmDispatchContract extends BaseEntity
     @Excel(name = "预计签署时间", sort = 7, width = 30, dateFormat = "yyyy-MM-dd")
     private Date signDate;
 
-    /** 预计维护金额 */
-    @Excel(name = "预计维护金额", sort = 8)
+    /** 预测维护金额 */
+    @Excel(name = "预测维护金额", sort = 8)
     private BigDecimal estimatedAmount;
 
-    /** 实际签署金额 */
-    @Excel(name = "实际签署金额", sort = 9)
+    /** 预计/实际签署金额 */
+    @Excel(name = "预计/实际签署金额", sort = 9)
     private BigDecimal actualAmount;
 
     /** 差异金额 */

@@ -20,6 +20,11 @@ public interface ICrmCompletedService
     /** 获取上传记录列表 */
     public List<CrmCompletedUpload> getUploadList(Long userId, Long deptId);
 
+    /** 用于跨已完成填报重导识别同一合同项的业务键。 */
+    record LeadContract(String contractNo, String customer, String product) {}
+
+    List<LeadContract> findLeadContracts(String keyword, boolean visibleOnly);
+
     /** 获取某上传记录下某sheet的数据 */
     public List<CrmCompletedData> getSheetData(Long uploadId, String sheetType);
 
@@ -37,4 +42,9 @@ public interface ICrmCompletedService
 
     /** 获取全局最新的当前已完成上传记录（排除历史导入） */
     public CrmCompletedUpload getLatestCurrentUpload();
+
+    /** 优先读取指定历史快照，未归档年度从当前快照按业务日期取数。 */
+    CrmCompletedUpload getUploadForYear(int year);
+
+    List<CrmCompletedData> getYearData(int year, String sheetType);
 }

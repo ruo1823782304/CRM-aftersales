@@ -1,5 +1,9 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+import com.ruoyi.system.utils.CrmDataScopeUtils;
+
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.net.URLEncoder;
 import java.util.*;
 import jakarta.servlet.http.HttpServletResponse;
@@ -31,7 +35,8 @@ public class CrmCustomerController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmCustomer crmCustomer)
     {
-        startPage();
+        CrmDataScopeUtils.setResponsibleScope(crmCustomer);
+        CrmRecordSort.startPage("customer");
         List<CrmCustomer> list = crmCustomerService.selectCrmCustomerList(crmCustomer);
         return getDataTable(list);
     }
@@ -42,6 +47,7 @@ public class CrmCustomerController extends BaseController
     public void export(HttpServletResponse response, CrmCustomer crmCustomer,
                        @RequestParam(required = false) String ids)
     {
+        CrmDataScopeUtils.setResponsibleScope(crmCustomer);
         List<CrmCustomer> list;
         if (ids != null && !ids.isEmpty()) {
             Long[] idArr = Arrays.stream(ids.split(","))
@@ -49,9 +55,14 @@ public class CrmCustomerController extends BaseController
                     .toArray(Long[]::new);
             list = crmCustomerService.selectCrmCustomerByIds(idArr);
         } else {
+            CrmRecordSort.startExport("customer");
             list = crmCustomerService.selectCrmCustomerList(crmCustomer);
         }
+        for (CrmCustomer row : list)
+            if (!CrmRoleLevelUtils.isAdmin() && !CrmDataScopeUtils.canCurrentUserViewResponsible(CrmNamedDataExemption.ownerId(null, row.getCustomerManager())))
+                throw new com.ruoyi.common.exception.ServiceException("无权导出该客户的数据");
         ExcelUtil<CrmCustomer> util = new ExcelUtil<>(CrmCustomer.class);
+        util.setExportDateFormat(com.ruoyi.common.utils.poi.CrmExcelDates.EXCEL_FORMAT);
         util.exportExcel(response, list, "客户管理数据");
     }
 
@@ -59,7 +70,9 @@ public class CrmCustomerController extends BaseController
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
-        return success(crmCustomerService.selectCrmCustomerById(id));
+        CrmCustomer row = crmCustomerService.selectCrmCustomerById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(null, row.getCustomerManager()));
+        return success(row);
     }
 
     /** 获取所有客户名称列表（用于下拉选择） */
@@ -111,9 +124,9 @@ public class CrmCustomerController extends BaseController
         headerStyle.setFont(headerFont);
         headerStyle.setAlignment(HorizontalAlignment.CENTER);
 
-        String[] headers = { "客户经理", "客户名称", "客户机构类型", "客户级别", "客户地区",
+        String[] headers = { "客户经理", "客户名称", "客户简称", "客户机构类型", "客户级别", "客户地区",
                 "产品模块", "版本", "是否收费模块", "目前补丁", "维护开始时间", "维护结束时间", "维护金额", "备注" };
-        int[] colWidths = { 3000, 6000, 3500, 3000, 4000,
+        int[] colWidths = { 3000, 6000, 4000, 3500, 3000, 4000,
                 4000, 3000, 3500, 4000, 4000, 4000, 3500, 5000 };
 
         Row headerRow = sheet.createRow(0);
@@ -127,7 +140,9 @@ public class CrmCustomerController extends BaseController
         // 下拉验证
         XSSFDataValidationHelper dvHelper = new XSSFDataValidationHelper(sheet);
         int maxRows = 1000;
-        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 7, 7);
+        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 8, 8);
+        com.ruoyi.common.utils.poi.CrmExcelDates.styleColumn(sheet, 10, 0);
+        com.ruoyi.common.utils.poi.CrmExcelDates.styleColumn(sheet, 11, 0);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
@@ -143,6 +158,7 @@ public class CrmCustomerController extends BaseController
     public AjaxResult importData(MultipartFile file) throws Exception
     {
         Workbook wb = WorkbookFactory.create(file.getInputStream());
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wb);
         Sheet sheet = wb.getSheetAt(0);
 
         Row headerRow = sheet.getRow(0);
@@ -159,7 +175,7 @@ public class CrmCustomerController extends BaseController
             }
         }
 
-        String[] requiredHeaders = { "客户经理", "客户名称", "客户机构类型", "客户级别", "客户地区",
+        String[] requiredHeaders = { "客户经理", "客户名称", "客户简称", "客户机构类型", "客户级别", "客户地区",
                 "产品模块", "版本", "是否收费模块", "目前补丁", "维护开始时间", "维护结束时间", "维护金额", "备注" };
         for (String rh : requiredHeaders) {
             if (!hMap.containsKey(rh)) {
@@ -168,7 +184,6 @@ public class CrmCustomerController extends BaseController
             }
         }
 
-        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd");
 
         int successCount = 0;
         List<Map<String, Object>> failDetails = new ArrayList<>();
@@ -190,6 +205,7 @@ public class CrmCustomerController extends BaseController
                 CrmCustomer c = new CrmCustomer();
                 c.setCustomerManager(getCellStr(row, hMap.get("客户经理")));
                 c.setCustomerName(customerName);
+                c.setCustomerShortName(getCellStr(row, hMap.get("客户简称")));
                 c.setCustomerType(getCellStr(row, hMap.get("客户机构类型")));
                 c.setCustomerLevel(getCellStr(row, hMap.get("客户级别")));
                 c.setCustomerArea(getCellStr(row, hMap.get("客户地区")));
@@ -197,18 +213,9 @@ public class CrmCustomerController extends BaseController
                 c.setVersion(getCellStr(row, hMap.get("版本")));
                 c.setIsPaidModule(getCellStr(row, hMap.get("是否收费模块")));
                 c.setCurrentPatch(getCellStr(row, hMap.get("目前补丁")));
-                String maintainStartStr = getCellStr(row, hMap.get("维护开始时间"));
-                if (maintainStartStr != null && !maintainStartStr.isEmpty()) {
-                    c.setMaintainStart(sdf.parse(maintainStartStr));
-                }
-                String maintainEndStr = getCellStr(row, hMap.get("维护结束时间"));
-                if (maintainEndStr != null && !maintainEndStr.isEmpty()) {
-                    c.setMaintainEnd(sdf.parse(maintainEndStr));
-                }
-                String amountStr = getCellStr(row, hMap.get("维护金额"));
-                if (amountStr != null && !amountStr.isEmpty()) {
-                    c.setMaintainAmount(new java.math.BigDecimal(amountStr));
-                }
+                c.setMaintainStart(CrmImportUtils.cellDate(row.getCell(hMap.get("维护开始时间")), "维护开始时间"));
+                c.setMaintainEnd(CrmImportUtils.cellDate(row.getCell(hMap.get("维护结束时间")), "维护结束时间"));
+                c.setMaintainAmount(CrmImportUtils.cellDecimal(row.getCell(hMap.get("维护金额")), "维护金额"));
                 c.setRemark(getCellStr(row, hMap.get("备注")));
                 c.setStatus("0");
                 batch.add(c);
@@ -240,39 +247,7 @@ public class CrmCustomerController extends BaseController
     }
 
     private String getCellStr(Row row, Integer colIdx) {
-        if (colIdx == null) return null;
-        Cell cell = row.getCell(colIdx);
-        if (cell == null) return null;
-        switch (cell.getCellType()) {
-            case STRING:
-                return cell.getStringCellValue().trim();
-            case NUMERIC:
-                if (DateUtil.isCellDateFormatted(cell)) {
-                    return new java.text.SimpleDateFormat("yyyy-MM-dd").format(cell.getDateCellValue());
-                }
-                double d = cell.getNumericCellValue();
-                if (d == Math.floor(d) && !Double.isInfinite(d)) {
-                    return String.valueOf((long) d);
-                }
-                return String.valueOf(d);
-            case BOOLEAN:
-                return String.valueOf(cell.getBooleanCellValue());
-            case FORMULA:
-                try {
-                    if (DateUtil.isCellDateFormatted(cell)) {
-                        return new java.text.SimpleDateFormat("yyyy-MM-dd").format(cell.getDateCellValue());
-                    }
-                    double dv = cell.getNumericCellValue();
-                    if (dv == Math.floor(dv) && !Double.isInfinite(dv)) {
-                        return String.valueOf((long) dv);
-                    }
-                    return String.valueOf(dv);
-                } catch (Exception e) {
-                    return cell.getStringCellValue().trim();
-                }
-            default:
-                return null;
-        }
+        return row == null || colIdx == null ? null : CrmImportUtils.cellText(row.getCell(colIdx), null);
     }
 
     private void addDropdown(XSSFSheet sheet, XSSFDataValidationHelper dvHelper,

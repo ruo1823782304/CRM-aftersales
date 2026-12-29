@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { ConfigProvider, App as AntdApp } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import UserApp from './App';
+import TablePresentation from './components/TablePresentation';
 import './global.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -41,6 +42,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       }}
     >
       <AntdApp>
+        <TablePresentation />
         <BrowserRouter>
           <UserApp />
         </BrowserRouter>

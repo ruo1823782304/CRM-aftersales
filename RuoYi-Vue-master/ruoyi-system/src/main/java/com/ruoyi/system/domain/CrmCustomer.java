@@ -24,47 +24,55 @@ public class CrmCustomer extends BaseEntity
     @Excel(name = "客户名称", sort = 2)
     private String customerName;
 
+    /** 客户简称 */
+    @Excel(name = "客户简称", sort = 3)
+    private String customerShortName;
+
     /** 客户机构类型 */
-    @Excel(name = "客户机构类型", sort = 3)
+    @Excel(name = "客户机构类型", sort = 4)
     private String customerType;
 
     /** 客户级别 */
-    @Excel(name = "客户级别", sort = 4)
+    @Excel(name = "客户级别", sort = 5)
     private String customerLevel;
 
     /** 客户地区 */
-    @Excel(name = "客户地区", sort = 5)
+    @Excel(name = "客户地区", sort = 6)
     private String customerArea;
 
     /** 产品模块 */
-    @Excel(name = "产品模块", sort = 6)
+    @Excel(name = "产品模块", sort = 7)
     private String productModule;
 
     /** 版本 */
-    @Excel(name = "版本", sort = 7)
+    @Excel(name = "版本", sort = 8)
     private String version;
 
     /** 是否收费模块 */
-    @Excel(name = "是否收费模块", sort = 8)
+    @Excel(name = "是否收费模块", sort = 9)
     private String isPaidModule;
 
     /** 目前补丁 */
-    @Excel(name = "目前补丁", sort = 9)
+    @Excel(name = "目前补丁", sort = 10)
     private String currentPatch;
 
     /** 维护开始时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "维护开始时间", sort = 10, dateFormat = "yyyy-MM-dd")
+    @Excel(name = "维护开始时间", sort = 11, dateFormat = "yyyy-MM-dd")
     private Date maintainStart;
 
     /** 维护结束时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "维护结束时间", sort = 11, dateFormat = "yyyy-MM-dd")
+    @Excel(name = "维护结束时间", sort = 12, dateFormat = "yyyy-MM-dd")
     private Date maintainEnd;
 
     /** 维护金额 */
-    @Excel(name = "维护金额", sort = 12)
+    @Excel(name = "维护金额", sort = 13)
     private BigDecimal maintainAmount;
+
+    /** 备注（覆盖 BaseEntity.remark 以参与客户导入导出） */
+    @Excel(name = "备注", sort = 14)
+    private String remark;
 
     /** 状态（0正常 1停用） */
     private String status;
@@ -77,6 +85,9 @@ public class CrmCustomer extends BaseEntity
 
     public void setCustomerName(String customerName) { this.customerName = customerName; }
     public String getCustomerName() { return customerName; }
+
+    public void setCustomerShortName(String customerShortName) { this.customerShortName = customerShortName; }
+    public String getCustomerShortName() { return customerShortName; }
 
     public void setCustomerType(String customerType) { this.customerType = customerType; }
     public String getCustomerType() { return customerType; }
@@ -107,6 +118,11 @@ public class CrmCustomer extends BaseEntity
 
     public void setMaintainAmount(BigDecimal maintainAmount) { this.maintainAmount = maintainAmount; }
     public BigDecimal getMaintainAmount() { return maintainAmount; }
+
+    @Override
+    public void setRemark(String remark) { this.remark = remark; }
+    @Override
+    public String getRemark() { return remark; }
 
     public void setStatus(String status) { this.status = status; }
     public String getStatus() { return status; }

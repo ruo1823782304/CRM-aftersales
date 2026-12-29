@@ -1,10 +1,12 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface PaymentQuery {
+export interface PaymentQuery extends SortQuery {
   customerName?: string;
   paymentType?: string;
   needChange?: string;
   focus?: string;
+  expectedPaymentTime?: string;
   responsible?: string;
   pageNum?: number;
   pageSize?: number;
@@ -15,6 +17,9 @@ export const listPayments = (params: PaymentQuery) =>
 
 export const getPayment = (id: number) =>
   request.get<any, { data: any }>(`/crm/payment/${id}`);
+
+export const addPayment = (data: any) =>
+  request.post('/crm/payment', data);
 
 export const updatePayment = (data: any) =>
   request.put('/crm/payment', data);

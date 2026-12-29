@@ -1,5 +1,6 @@
 package com.ruoyi.system.service;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import com.ruoyi.system.domain.CrmIssue;
@@ -15,13 +16,19 @@ public interface ICrmIssueService
 
     public List<CrmIssue> selectIssueByIds(Long[] ids);
 
+    public int insertIssue(CrmIssue issue);
+
     public int updateIssue(CrmIssue issue);
+
+    public int updateStar(Long id, Integer starred);
 
     public int deleteByIds(Long[] ids);
 
-    /** 导入：先删除非异常问题，再批量插入；命中已保留异常行 issue_no 的行跳过不插。
-     *  返回 {inserted: 实际插入条数, skipped: 被跳过的 issue_no 列表} */
-    public Map<String, Object> importIssues(List<CrmIssue> list);
+    /** admin 替换全系统，data_entry 部门管理员替换本部门，其他账号增量导入。 */
+    public boolean isFullImportUser();
+
+    /** 导入问题；importDate 为开始读取 Excel 时的上海日期。 */
+    public Map<String, Object> importIssues(List<CrmIssue> list, LocalDate importDate);
 
     public List<String> selectDistinctProductSolutions();
 

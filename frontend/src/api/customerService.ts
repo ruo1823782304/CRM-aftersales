@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface CustomerServiceQuery {
+export interface CustomerServiceQuery extends SortQuery {
   customerName?: string;
   responsible?: string;
   customerGrade?: string;
@@ -38,3 +39,32 @@ export const importCustomerServices = (formData: FormData) =>
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 300000,
   });
+
+export interface CustomerServiceTaskPreview {
+  requirementCount?: number;
+  desiredTaskCount: number;
+  newTaskCount: number;
+  linkableCount: number;
+  unmatchedCount: number;
+  legacyCount: number;
+  linkMissingCount?: number;
+  replaceExistingCount?: number;
+  unmatchedNoPlanCount?: number;
+  unmatchedExcessCount?: number;
+  unmatchedOccupiedCount?: number;
+  createdCount?: number;
+  linkedCount?: number;
+  replacedTaskCount?: number;
+  alreadyLinkedCount?: number;
+  pendingTaskCount?: number;
+  futureTaskCount?: number;
+  unableToLinkCount?: number;
+  confirmedRequirementCount?: number;
+  focusRecalculatedCount?: number;
+}
+
+export const previewCustomerServiceTasks = (year: number) =>
+  request.get<any, { data: CustomerServiceTaskPreview }>('/crm/customerService/taskPreview', { params: { year } });
+
+export const generateCustomerServiceTasks = (year: number) =>
+  request.post<any, { data: CustomerServiceTaskPreview }>('/crm/customerService/generateTasks', null, { params: { year } });

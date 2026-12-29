@@ -7,21 +7,22 @@ public interface ICrmPaymentChangeService
 {
     public List<CrmPaymentChange> selectChangeList(CrmPaymentChange query);
     public CrmPaymentChange selectChangeById(Long id);
+    public int saveDraft(CrmPaymentChange change);
     public int submitChange(CrmPaymentChange change);
-    public int approveAndDispatch(Long id, String approvalResult);
+    public int approveAndDispatch(Long id, String approvalConclusion, String approvalResult);
 
-    /** 触发生成一条变更：该笔无未完结记录时新建(待提交, 次数=max+1, 原因继承上次)；已有未完结返回0。 */
+    /** 按回款笔次幂等生成：允许多条已完结历史，但同时只保留一条待提交/待审批记录。 */
     public int triggerChange(Long paymentId);
 
-    /** 清理该笔"待提交且未触动"的空变更（源单据改为不需要变更时调用）。 */
+    /** 源数据改为不生成或被删除时，仅清理该笔待提交草稿。 */
     public int cleanupAbandoned(Long paymentId);
 
-    /** 按 id 批量删除变更记录（仅删除待提交状态记录）。 */
+    /** 按 id 批量删除变更记录（admin/sysadmin 可删任意状态）。 */
     public int deleteChanges(Long[] ids);
 
     /** 导入历史变更铺底：逐条回填 payment_id + upsert(uk_change)，返回成功条数。 */
     public int importChanges(List<CrmPaymentChange> rows);
 
     /** 手动"生成变更"按钮：对所有需要变更的回款逐笔触发（去重由 triggerChange 保证）。 */
-    public void generateChanges();
+    public int generateChanges();
 }

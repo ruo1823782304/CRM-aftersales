@@ -1,5 +1,10 @@
 import axios from 'axios';
 import { Toast } from '@douyinfe/semi-ui';
+import { fieldRuleRequestState } from './fieldRuleState';
+import { listFilterParams } from './listFilters';
+import { isValidationRequest, showImportValidationResult, showValidationFailure, validationNoticePage } from './dataValidationNotice';
+
+const noticePages = new WeakMap<object, number>();
 
 const request = axios.create({
   baseURL: '/api',
@@ -17,9 +22,26 @@ function friendlyError(msg?: string): string {
 
 // 请求拦截：自动附带 token
 request.interceptors.request.use((config) => {
+  if (isValidationRequest(config.url)) noticePages.set(config, validationNoticePage());
+  if (/^\/crm\/.+\/(list|export|myTasks|ledger)$/.test(config.url || '') && config.params) {
+    config.params = listFilterParams(config.params, fieldRuleRequestState(config.url)?.enumFields);
+  }
   const token = localStorage.getItem('token');
   if (token) {
     config.headers['Authorization'] = `Bearer ${token}`;
+  }
+  const fieldRules = fieldRuleRequestState(config.url);
+  // Select/InputNumber 清空返回 undefined；JSON 会丢弃它，编辑时应明确发送 null。
+  if (config.method === 'put' && config.url?.startsWith('/crm/') && config.data
+      && typeof config.data === 'object' && !Array.isArray(config.data) && !(config.data instanceof FormData)) {
+    config.data = Object.fromEntries(Object.entries(config.data).map(([key, value]) => [key, value === undefined ? null : value]));
+  }
+  if (fieldRules && ['post', 'put', 'patch'].includes(config.method || '')) {
+    config.headers['X-Crm-Field-Version'] = String(fieldRules.version);
+    if (config.data && typeof config.data === 'object' && !(config.data instanceof FormData)) {
+      const error = fieldRules.validate(config.data);
+      if (error) { Toast.warning(error); return Promise.reject(new Error(error)); }
+    }
   }
   return config;
 });
@@ -29,42 +51,58 @@ request.interceptors.response.use(
   async (response) => {
     const data = response.data;
 
-    // blob 响应时，检查是否实际上是 JSON 错误（如 RuoYi 返回 HTTP 200 + {code:401} 的情况）
-    if (data instanceof Blob && data.type.includes('json')) {
-      const text = await data.text();
-      try {
-        const json = JSON.parse(text);
-        if (json.code !== undefined && json.code !== 200) {
-          Toast.error(friendlyError(json.msg));
+    // 导出异常可能沿用 Excel Content-Type，不能只凭 MIME 把错误响应保存为 .xlsx。
+    if (data instanceof Blob) {
+      const prefix = await data.slice(0, 128).text();
+      let failure = data.size === 0 ? '导出失败，服务器返回了空文件，请重试或联系管理员' : '';
+      if (data.type.includes('json') || /^\s*[{[]/.test(prefix)) {
+        let json;
+        try { json = JSON.parse(await data.text()); } catch { failure = '导出失败，服务器返回了无效文件，请重试或联系管理员'; }
+        if (json?.code !== undefined && json.code !== 200) {
+          failure = friendlyError(json.msg);
           if (json.code === 401) {
             localStorage.removeItem('token');
             window.location.href = '/login';
           }
-          return Promise.reject(new Error(friendlyError(json.msg)));
         }
-      } catch { /* 不是 JSON，按正常 blob 处理 */ }
-      return new Blob([text], { type: data.type });
+      } else if (/^\s*<(?:!doctype|html)\b/i.test(prefix)) {
+        failure = '导出失败，服务器返回了网页，请重试或联系管理员';
+      }
+      if (!failure && data.type.includes('spreadsheetml') && !prefix.startsWith('PK\x03\x04')) {
+        failure = '导出失败，服务器返回了无效 Excel 文件，请重试或联系管理员';
+      }
+      if (failure) { Toast.error(failure); return Promise.reject(new Error(failure)); }
+      return data;
     }
 
     // 普通 JSON 响应
     if (data.code !== undefined && data.code !== 200) {
-      Toast.error(friendlyError(data.msg));
+      if (data.code === 409 && String(data.msg || '').startsWith('字段规则')) {
+        window.dispatchEvent(new Event('crm-field-rules-changed'));
+      }
+      const handled = ![401, 403].includes(data.code) && showValidationFailure(response.config.url, String(data.msg || ''), data.data, noticePages.get(response.config));
+      if (!handled) Toast.error(friendlyError(data.msg));
       if (data.code === 401) {
         localStorage.removeItem('token');
         window.location.href = '/login';
       }
-      return Promise.reject(new Error(friendlyError(data.msg)));
+      return Promise.reject(Object.assign(new Error(friendlyError(data.msg)), { dataNoticeHandled: handled }));
     }
+    const importResult = data.data || data;
+    if (showImportValidationResult(response.config.url, importResult, noticePages.get(response.config))) importResult.dataNoticeHandled = true;
     return data;
   },
   (error) => {
+    if (axios.isCancel(error)) return Promise.reject(error);
     if (error.response?.status === 401) {
       localStorage.removeItem('token');
       window.location.href = '/login';
     } else {
       const raw = error.response?.data?.msg;
       if (raw) {
-        Toast.error(friendlyError(raw));
+        const handled = error.response?.status !== 403 && showValidationFailure(error.config?.url, String(raw), error.response?.data?.data, noticePages.get(error.config || {}));
+        if (handled) error.dataNoticeHandled = true;
+        else Toast.error(friendlyError(raw));
       } else if (error.code === 'ECONNABORTED') {
         Toast.error('请求超时，请稍后重试');
       } else if (!error.response) {

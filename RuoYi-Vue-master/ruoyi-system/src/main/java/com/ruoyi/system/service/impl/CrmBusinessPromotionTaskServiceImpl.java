@@ -29,6 +29,9 @@ import com.ruoyi.system.mapper.CrmCustomerMapper;
 import com.ruoyi.system.service.ICrmBusinessPromotionService;
 import com.ruoyi.system.service.ICrmBusinessPromotionTaskService;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
+import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmRoleLevelUtils;
+import com.ruoyi.system.utils.CrmNamedDataExemption;
 
 @Service
 public class CrmBusinessPromotionTaskServiceImpl implements ICrmBusinessPromotionTaskService
@@ -43,6 +46,7 @@ public class CrmBusinessPromotionTaskServiceImpl implements ICrmBusinessPromotio
     @Override
     public List<CrmBusinessPromotionTask> selectList(CrmBusinessPromotionTask query)
     {
+        CrmDataScopeUtils.setResponsibleScope(query);
         List<CrmBusinessPromotionTask> rows = taskMapper.selectList(query);
         for (CrmBusinessPromotionTask row : rows) hydrateLists(row);
         return rows;
@@ -52,6 +56,22 @@ public class CrmBusinessPromotionTaskServiceImpl implements ICrmBusinessPromotio
     public CrmBusinessPromotionTask selectById(Long id)
     {
         CrmBusinessPromotionTask row = taskMapper.selectById(id);
+        if (row != null)
+        {
+            CrmBusinessPromotionTaskDetail query = new CrmBusinessPromotionTaskDetail(); query.setTaskId(id);
+            query.getParams().put("includeDiscarded", true);
+            CrmDataScopeUtils.setResponsibleScope(query);
+            List<CrmBusinessPromotionTaskDetail> details = detailMapper.selectMyTasks(query);
+            if (details.isEmpty())
+            {
+                var owner = com.ruoyi.common.utils.spring.SpringUtils.getBean(com.ruoyi.system.mapper.SysUserMapper.class).selectUserByUserName(row.getCreateBy());
+                CrmNamedDataExemption.checkRead(owner == null ? null : owner.getUserId());
+            }
+            row.setTotalCount(details.size());
+            row.setDispatchedCount((int)details.stream().filter(d -> "已下发".equals(d.getStatus())).count());
+            row.setPendingCount((int)details.stream().filter(d -> "未下发".equals(d.getStatus())).count());
+            row.setDiscardedCount((int)details.stream().filter(d -> "废弃".equals(d.getStatus())).count());
+        }
         hydrateLists(row);
         return row;
     }
@@ -71,6 +91,7 @@ public class CrmBusinessPromotionTaskServiceImpl implements ICrmBusinessPromotio
 
         List<CrmCustomer> candidates = customerMapper.selectTaskDispatchCandidates(productModule, versions, customerTypes);
         if (candidates == null) candidates = Collections.emptyList();
+        Set<Long> allowed = CrmDataScopeUtils.getOperableUserIds();
         Map<String, CrmBusinessPromotionTaskDetail> deduplicated = new LinkedHashMap<>();
         for (CrmCustomer customer : candidates)
         {
@@ -78,7 +99,7 @@ public class CrmBusinessPromotionTaskServiceImpl implements ICrmBusinessPromotio
             String customerName = trim(customer.getCustomerName());
             if (manager == null || customerName == null) continue;
             Long managerId = CrmResponsibleUserUtils.resolveUserIdByNickName(manager);
-            if (managerId == null) continue;
+            if (managerId == null || allowed != null && !allowed.contains(managerId)) continue;
             String key = managerId + "|" + customerName + "|" + productModule;
             if (deduplicated.containsKey(key)) continue;
             CrmBusinessPromotionTaskDetail detail = new CrmBusinessPromotionTaskDetail();
@@ -114,7 +135,11 @@ public class CrmBusinessPromotionTaskServiceImpl implements ICrmBusinessPromotio
         return details.size();
     }
 
-    @Override public List<CrmBusinessPromotionTaskDetail> selectDetails(Long taskId) { return detailMapper.selectByTaskId(taskId); }
+    @Override public List<CrmBusinessPromotionTaskDetail> selectDetails(Long taskId) {
+        CrmBusinessPromotionTaskDetail query = new CrmBusinessPromotionTaskDetail(); query.setTaskId(taskId);
+        CrmDataScopeUtils.setResponsibleScope(query);
+        return detailMapper.selectMyTasks(query);
+    }
     @Override public List<CrmBusinessPromotionTaskDetail> selectMyTasks(CrmBusinessPromotionTaskDetail query) { return detailMapper.selectMyTasks(query); }
 
     @Override
@@ -129,6 +154,7 @@ public class CrmBusinessPromotionTaskServiceImpl implements ICrmBusinessPromotio
         for (Long id : ids)
         {
             CrmBusinessPromotionTaskDetail detail = detailMapper.selectById(id);
+            if (detail != null) CrmNamedDataExemption.checkWrite(detail.getResponsibleUserId());
             if (detail == null || !"未下发".equals(detail.getStatus())) continue;
             CrmBusinessPromotion row = new CrmBusinessPromotion();
             row.setPublicationName(detail.getPublicationName());
@@ -161,6 +187,7 @@ public class CrmBusinessPromotionTaskServiceImpl implements ICrmBusinessPromotio
         for (Long id : ids)
         {
             CrmBusinessPromotionTaskDetail detail = detailMapper.selectById(id);
+            if (detail != null) CrmNamedDataExemption.checkWrite(detail.getResponsibleUserId());
             if (detail == null) continue;
             existingIds.add(id);
             taskIds.add(detail.getTaskId());
@@ -183,6 +210,7 @@ public class CrmBusinessPromotionTaskServiceImpl implements ICrmBusinessPromotio
         for (Long id : ids)
         {
             CrmBusinessPromotionTaskDetail detail = detailMapper.selectById(id);
+            if (detail != null) CrmNamedDataExemption.checkWrite(detail.getResponsibleUserId());
             if (detail == null || !"未下发".equals(detail.getStatus())) continue;
             detail.setStatus("废弃");
             detail.setDiscardReason(cleanReason);

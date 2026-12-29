@@ -33,8 +33,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="closeTime"            column="close_time"           />
         <result property="resolveTime"          column="resolve_time"         />
         <result property="estimatedHours"       column="estimated_hours"      />
+        <result property="registrant"           column="registrant"           />
+        <result property="registrantUserId"     column="registrant_user_id"   />
         <result property="leaderNote"           column="leader_note"          />
         <result property="submitStatus"         column="submit_status"        />
+        <result property="starred"              column="is_starred"           />
         <result property="createTime"           column="create_time"          />
         <result property="updateTime"           column="update_time"          />
     </resultMap>
@@ -46,25 +49,61 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                issue_no, title, submit_time, description, assigner,
                customer_name, product_solution, contract_name, issue_type,
                current_status, submitter, assigner_solution,
-               register_time, close_time, resolve_time, estimated_hours,
-               leader_note, submit_status, create_time, update_time
+               register_time, close_time, resolve_time, estimated_hours, registrant, registrant_user_id,
+               leader_note, submit_status, is_starred, create_time, update_time
         from crm_issue
+    </sql>
+
+    <!-- 部门全量导入范围：沿用问题列表的首要责任人/登记人归属，包含停用、软删除账号的历史记录。
+         无 ID 的旧数据按唯一昵称兜底；重名归属不明时不跨部门猜测。 -->
+    <sql id="issueImportDeptScope">
+        <if test="params != null and params.issueImportDeptId != null">
+            and exists (
+                select 1 from sys_user import_user
+                inner join sys_dept import_dept on import_dept.dept_id = import_user.dept_id
+                where (import_dept.dept_id = #{params.issueImportDeptId}
+                    or find_in_set(#{params.issueImportDeptId}, import_dept.ancestors))
+                and (
+                    import_user.user_id = crm_issue.primary_responsible_user_id
+                    or import_user.user_id = crm_issue.registrant_user_id
+                    or ((crm_issue.primary_responsible_user_id is null and binary crm_issue.primary_responsible = binary import_user.nick_name
+                        or crm_issue.registrant_user_id is null and binary crm_issue.registrant = binary import_user.nick_name)
+                        and import_user.nick_name != ''
+                        and not exists (select 1 from sys_user same_name
+                            where binary same_name.nick_name = binary import_user.nick_name and same_name.user_id != import_user.user_id))
+                )
+            )
+        </if>
+    </sql>
+
+    <!-- 所有角色默认隐藏关闭问题；全量导入读取旧记录时显式保留，避免丢失星标及流转信息。 -->
+    <sql id="issueStatusFilter">
+        <choose>
+            <when test="issueStatus != null and issueStatus != ''">and issue_status = #{issueStatus}</when>
+            <otherwise>
+                <if test="(params == null or params.includeClosed != true) and !@com.ruoyi.system.utils.CrmRecordSort@hasColumnFilter('issue', 'issueStatus')">and COALESCE(issue_status, '') != '关闭'</if>
+            </otherwise>
+        </choose>
     </sql>
 
     <!-- 问题清单列表 -->
     <select id="selectIssueList" parameterType="com.ruoyi.system.domain.CrmIssue" resultMap="CrmIssueResult">
         <include refid="selectIssueVo"/>
         <where>
+            <include refid="issueImportDeptScope"/>
             <if test="issueNo != null and issueNo != ''"> and issue_no like concat('%', #{issueNo}, '%')</if>
             <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
             <if test="productSolution != null and productSolution != ''"> and product_solution like concat('%', #{productSolution}, '%')</if>
             <if test="currentStatus != null and currentStatus != ''"> and current_status = #{currentStatus}</if>
-            <if test="issueStatus != null and issueStatus != ''"> and issue_status = #{issueStatus}</if>
+            <include refid="issueStatusFilter"/>
             <if test="anomalySituation != null and anomalySituation != ''"> and FIND_IN_SET(anomaly_situation, #{anomalySituation})</if>
             <if test="primaryResponsible != null and primaryResponsible != ''"> and primary_responsible like concat('%', #{primaryResponsible}, '%')</if>
+            <if test="starred != null"> and is_starred = #{starred}</if>
             <if test="params != null and params.responsibleUserIdScope != null">
                 and (
                     primary_responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    or registrant_user_id in
                     <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
                     <if test="params.responsibleScope != null">
                         or (
@@ -72,11 +111,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                             and primary_responsible in
                             <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
                         )
+                        or (
+                            registrant_user_id is null
+                            and registrant in
+                            <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                        )
                     </if>
                 )
             </if>
         </where>
-        order by create_time desc
+        order by submit_time is null, submit_time desc, id desc
     </select>
 
     <select id="selectIssueById" parameterType="Long" resultMap="CrmIssueResult">
@@ -102,6 +146,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectAnomalyList" parameterType="com.ruoyi.system.domain.CrmIssue" resultMap="CrmIssueResult">
         <include refid="selectIssueVo"/>
         <where>
+            <include refid="issueStatusFilter"/>
             and (anomaly_situation is null or trim(anomaly_situation) != '无问题')
             <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
             <if test="productSolution != null and productSolution != ''"> and product_solution like concat('%', #{productSolution}, '%')</if>
@@ -154,8 +199,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="closeTime != null">close_time,</if>
             <if test="resolveTime != null">resolve_time,</if>
             <if test="estimatedHours != null">estimated_hours,</if>
+            <if test="registrant != null">registrant,</if>
+            <if test="registrantUserId != null">registrant_user_id,</if>
             <if test="leaderNote != null">leader_note,</if>
             <if test="submitStatus != null">submit_status,</if>
+            <if test="starred != null">is_starred,</if>
             create_time,
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
@@ -186,8 +234,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="closeTime != null">#{closeTime},</if>
             <if test="resolveTime != null">#{resolveTime},</if>
             <if test="estimatedHours != null">#{estimatedHours},</if>
+            <if test="registrant != null">#{registrant},</if>
+            <if test="registrantUserId != null">#{registrantUserId},</if>
             <if test="leaderNote != null">#{leaderNote},</if>
             <if test="submitStatus != null">#{submitStatus},</if>
+            <if test="starred != null">#{starred},</if>
             NOW(),
         </trim>
     </insert>
@@ -201,8 +252,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             issue_no, title, submit_time, description, assigner,
             customer_name, product_solution, contract_name, issue_type,
             current_status, submitter, assigner_solution,
-            register_time, close_time, resolve_time, estimated_hours,
-            create_time
+            register_time, close_time, resolve_time, estimated_hours, registrant, registrant_user_id, is_starred,
+            leader_note, submit_status, create_time
         ) values
         <foreach collection="list" item="item" separator=",">
             (
@@ -213,6 +264,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 #{item.customerName}, #{item.productSolution}, #{item.contractName}, #{item.issueType},
                 #{item.currentStatus}, #{item.submitter}, #{item.assignerSolution},
                 #{item.registerTime}, #{item.closeTime}, #{item.resolveTime}, #{item.estimatedHours},
+                #{item.registrant}, #{item.registrantUserId}, #{item.starred},
+                #{item.leaderNote}, #{item.submitStatus},
                 NOW()
             )
         </foreach>
@@ -221,19 +274,28 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateIssue" parameterType="com.ruoyi.system.domain.CrmIssue">
         update crm_issue
         <trim prefix="SET" suffixOverrides=",">
-            <if test="anomalySituation != null">anomaly_situation = #{anomalySituation},</if>
-            <if test="cause != null">cause = #{cause},</if>
-            <if test="followUpPlan != null">follow_up_plan = #{followUpPlan},</if>
-            <if test="issueCategory != null">issue_category = #{issueCategory},</if>
-            <if test="followResponsibility != null">follow_responsibility = #{followResponsibility},</if>
-            <if test="issueStatus != null">issue_status = #{issueStatus},</if>
-            <if test="currentProgress != null">current_progress = #{currentProgress},</if>
-            <if test="primaryResponsible != null">primary_responsible = #{primaryResponsible},</if>
+            <if test="anomalySituation != null or _parameter.isFieldCleared('anomalySituation')">anomaly_situation = #{anomalySituation},</if>
+            <if test="cause != null or _parameter.isFieldCleared('cause')">cause = #{cause},</if>
+            <if test="followUpPlan != null or _parameter.isFieldCleared('followUpPlan')">follow_up_plan = #{followUpPlan},</if>
+            <if test="issueCategory != null or _parameter.isFieldCleared('issueCategory')">issue_category = #{issueCategory},</if>
+            <if test="followResponsibility != null or _parameter.isFieldCleared('followResponsibility')">follow_responsibility = #{followResponsibility},</if>
+            <if test="issueStatus != null or _parameter.isFieldCleared('issueStatus')">issue_status = #{issueStatus},</if>
+            <if test="currentProgress != null or _parameter.isFieldCleared('currentProgress')">current_progress = #{currentProgress},</if>
+            <if test="primaryResponsible != null or _parameter.isFieldCleared('primaryResponsible')">primary_responsible = #{primaryResponsible},</if>
             <if test="primaryResponsibleUserId != null">primary_responsible_user_id = #{primaryResponsibleUserId},</if>
-            <if test="leaderNote != null">leader_note = #{leaderNote},</if>
+            <if test="registrant != null or _parameter.isFieldCleared('registrant')">registrant = #{registrant},</if>
+            <if test="registrantUserId != null">registrant_user_id = #{registrantUserId},</if>
+            <if test="leaderNote != null or _parameter.isFieldCleared('leaderNote')">leader_note = #{leaderNote},</if>
             <if test="submitStatus != null">submit_status = #{submitStatus},</if>
+            <if test="starred != null">is_starred = #{starred},</if>
             update_time = NOW(),
         </trim>
+        where id = #{id}
+    </update>
+
+    <update id="updateStar" parameterType="com.ruoyi.system.domain.CrmIssue">
+        update crm_issue
+        set is_starred = #{starred}, update_time = now()
         where id = #{id}
     </update>
 
@@ -243,18 +305,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where id = #{id}
     </update>
 
+    <!-- 先按原留存性质处理更新时间，避免历史问题的自动刷新新增周报变更记录。 -->
     <update id="refreshRetentionFields">
         update crm_issue
-        set retain_days = case
-                when submit_time is null then null
-                else datediff(date(convert_tz(utc_timestamp(), '+00:00', '+08:00')), date(submit_time))
-            end,
+        set update_time = case when retain_nature = '历史问题' then update_time else NOW() end,
+            retain_days = datediff(#{today}, submit_time),
             retain_nature = case
                 when submit_time is null then null
-                when datediff(date(convert_tz(utc_timestamp(), '+00:00', '+08:00')), date(submit_time)) &gt; 7 then '历史问题'
+                when retain_days &gt; 7 then '历史问题'
                 else '新增问题'
-            end,
-            update_time = NOW()
+            end
     </update>
 
     <delete id="deleteByIds" parameterType="String">
@@ -269,15 +329,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="generateAnomalies">
         update crm_issue
         set submit_status = '待提交', update_time = NOW()
-        where (anomaly_situation is null or trim(anomaly_situation) != '无问题')
+        where COALESCE(TRIM(anomaly_situation), '') NOT IN ('无', '无问题')
+          and close_time is null
           and (submit_status is null or submit_status = '')
+          <if test="issueId != null">and id = #{issueId}</if>
+          <include refid="issueImportDeptScope"/>
     </update>
 
-    <!-- 导入刷新：按当前登录人的数据权限范围，清空全部问题（不区分是否异常），导入后由 Excel 全量重插。
-         params 含 responsibleUserIdScope 时只删范围内责任人的数据；缺失（管理员/全部权限）时删全部 -->
+    <!-- 导入刷新：issueImportDeptId 限定部门及下属组；无部门限制的 admin 清空全系统。
+         不区分是否异常；保留既有 responsibleUserIdScope 过滤兼容。 -->
     <delete id="deleteIssuesInScope" parameterType="com.ruoyi.system.domain.CrmIssue">
         delete from crm_issue
         <where>
+            <include refid="issueImportDeptScope"/>
             <if test="params != null and params.responsibleUserIdScope != null">
                 and (
                     primary_responsible_user_id in

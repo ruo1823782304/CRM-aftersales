@@ -146,32 +146,32 @@ public interface SysUserMapper
     public SysUser checkEmailUnique(String email);
 
     /**
-     * 查询指定部门下所有有效用户的姓名（nick_name）
+     * 查询指定部门下所有未删除用户的姓名（含停用账号，供历史数据权限使用）
      */
     public List<String> selectNickNamesByDeptId(Long deptId);
 
     /**
-     * 查询指定部门及其所有子部门下有效用户的姓名（nick_name）
+     * 查询指定部门及其所有子部门下未删除用户的姓名（含停用账号）
      */
     public List<String> selectNickNamesByDeptIdAndChildren(Long deptId);
 
     /**
-     * 查询指定部门下所有有效用户的 user_id
+     * 查询指定部门下所有未删除用户的 user_id（含停用账号）
      */
     public List<Long> selectUserIdsByDeptId(Long deptId);
 
     /**
-     * 查询指定部门及其所有子部门下有效用户的 user_id
+     * 查询指定部门及其所有子部门下未删除用户的 user_id（含停用账号）
      */
     public List<Long> selectUserIdsByDeptIdAndChildren(Long deptId);
 
     /**
-     * 查询多个部门下所有有效用户的 user_id
+     * 查询多个部门下所有未删除用户的 user_id（含停用账号）
      */
     public List<Long> selectUserIdsByDeptIds(@Param("deptIds") List<Long> deptIds);
 
     /**
-     * 根据用户ID列表查询有效用户姓名（nick_name）
+     * 根据用户ID列表查询未删除用户姓名（含停用账号）
      */
     public List<String> selectNickNamesByUserIds(@Param("userIds") List<Long> userIds);
 
@@ -181,12 +181,25 @@ public interface SysUserMapper
     public SysUser selectUserByNickName(String nickName);
 
     /**
+     * 根据昵称查找未删除用户（含停用账号，供业务数据归属与导入使用）
+     */
+    public SysUser selectRetainedUserByNickName(String nickName);
+
+    /**
      * 查询所有有效用户的 [userId, nickName] 列表
      */
     public List<java.util.Map<String, Object>> selectAllActiveUserBriefs();
 
+    /** 客户经理筛选：仅有效经理、组长、员工，按角色排序；null 表示全部候选人。 */
+    public List<java.util.Map<String, Object>> selectManagerFilterOptions(@Param("userIds") List<Long> userIds);
+
     /**
-     * 根据用户ID列表查询 [userId, nickName] 列表
+     * 查询所有未删除用户的 [userId, nickName] 列表（含停用账号）
+     */
+    public List<java.util.Map<String, Object>> selectAllRetainedUserBriefs();
+
+    /**
+     * 根据用户ID列表查询未删除用户的 [userId, nickName] 列表（含停用账号）
      */
     public List<java.util.Map<String, Object>> selectUserBriefsByUserIds(@Param("userIds") List<Long> userIds);
 
@@ -194,4 +207,9 @@ public interface SysUserMapper
      * 查询拥有指定角色 role_key 的全部在职用户 user_id（用于角色分层写入门禁）
      */
     public List<Long> selectActiveUserIdsByRoleKeys(@Param("roleKeys") List<String> roleKeys);
+
+    /**
+     * 查询拥有指定角色 role_key 的全部未删除用户 user_id（含停用账号）
+     */
+    public List<Long> selectRetainedUserIdsByRoleKeys(@Param("roleKeys") List<String> roleKeys);
 }

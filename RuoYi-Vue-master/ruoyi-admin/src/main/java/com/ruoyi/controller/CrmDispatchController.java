@@ -1,8 +1,8 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
-import java.text.SimpleDateFormat;
 import java.util.*;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.ss.usermodel.*;
@@ -42,7 +42,7 @@ public class CrmDispatchController extends BaseController
 
     private static final String[] CONTRACT_HEADERS = {
         "任务名称", "关注标识", "客户经理", "客户名称", "产品模块", "是否能正常签署",
-        "预计签署时间", "预计维护金额", "实际签署金额", "差异金额", "维护开始时间", "维护结束时间",
+        "预计签署时间", "预测维护金额", "预计/实际签署金额", "差异金额", "维护开始时间", "维护结束时间",
         "90D 任务是否完成", "60D 任务是否完成", "30D 任务是否完成", "0D 任务是否完成", "目前进度", "合同编号"
     };
 
@@ -86,12 +86,13 @@ public class CrmDispatchController extends BaseController
     public AjaxResult importContract(MultipartFile file) throws Exception
     {
         Workbook wbk = WorkbookFactory.create(file.getInputStream());
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wbk);
         Sheet sheet = wbk.getSheetAt(0);
         Map<String, Integer> hMap = readHeader(sheet);
         if (hMap == null || !headersOk(hMap, CONTRACT_HEADERS))
         {
             wbk.close();
-            return AjaxResult.error("模板有误，请重新下载导入模板后重试");
+            return AjaxResult.error("模板有误，请重新下载新签任务导入模板后重试（仅支持新表头）");
         }
 
         Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
@@ -129,8 +130,8 @@ public class CrmDispatchController extends BaseController
             c.setProductMode(getStr(row, hMap, "产品模块"));
             c.setCanSign(getStr(row, hMap, "是否能正常签署"));
             c.setSignDate(getDate(row, hMap, "预计签署时间"));
-            c.setEstimatedAmount(getDecimal(row, hMap, "预计维护金额"));
-            c.setActualAmount(getDecimal(row, hMap, "实际签署金额"));
+            c.setEstimatedAmount(getDecimal(row, hMap, "预测维护金额"));
+            c.setActualAmount(getDecimal(row, hMap, "预计/实际签署金额"));
             c.setDiffAmount(getDecimal(row, hMap, "差异金额"));
             c.setMaintainStart(getDate(row, hMap, "维护开始时间"));
             c.setMaintainEnd(getDate(row, hMap, "维护结束时间"));
@@ -162,6 +163,7 @@ public class CrmDispatchController extends BaseController
     public AjaxResult importService(MultipartFile file) throws Exception
     {
         Workbook wbk = WorkbookFactory.create(file.getInputStream());
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wbk);
         Sheet sheet = wbk.getSheetAt(0);
         Map<String, Integer> hMap = readHeader(sheet);
         if (hMap == null || !headersOk(hMap, SERVICE_HEADERS))
@@ -264,11 +266,11 @@ public class CrmDispatchController extends BaseController
     {
         CrmDataScopeUtils.setResponsibleScope(query);
         Set<String> allowedStatuses = new HashSet<>(Arrays.asList("已超期", "即将到期", "待处理", "未触发", "已完成"));
-        if (query.getBusinessStatus() == null || !allowedStatuses.contains(query.getBusinessStatus()))
+        if (query.getBusinessStatus() != null && !query.getBusinessStatus().isBlank() && !allowedStatuses.contains(query.getBusinessStatus()))
         {
-            query.setBusinessStatus("ACTIVE");
+            throw new com.ruoyi.common.exception.ServiceException("任务状态筛选无效");
         }
-        startPage();
+        CrmRecordSort.startPage("dispatchTask");
         List<CrmDispatchTask> list = dispatchService.selectMyTasks(query);
         return getDataTable(list);
     }
@@ -279,7 +281,7 @@ public class CrmDispatchController extends BaseController
     {
         CrmDataScopeUtils.setResponsibleScope(query);
         query.setBusinessStatus("已完成");
-        startPage();
+        CrmRecordSort.startPage("dispatchTask");
         List<CrmDispatchTask> list = dispatchService.selectMyTasks(query);
         return getDataTable(list);
     }
@@ -382,6 +384,11 @@ public class CrmDispatchController extends BaseController
             cell.setCellValue(headers[i]);
             cell.setCellStyle(headerStyle);
             sheet.setColumnWidth(i, 4500);
+            if (Set.of("预计签署时间", "维护开始时间", "维护结束时间").contains(headers[i]))
+                com.ruoyi.common.utils.poi.CrmExcelDates.styleColumn(sheet, i, 0);
+            else if (headers[i].contains("金额") || !isContract && i >= 3)
+                com.ruoyi.common.utils.poi.ExcelUtil.styleColumn(sheet, i, 0, com.ruoyi.common.utils.poi.ExcelUtil.numberFormat(headers[i]));
+            else com.ruoyi.common.utils.poi.ExcelUtil.styleTextColumn(sheet, i, 0);
         }
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition", "attachment;filename=" + URLEncoder.encode(fileName, "UTF-8"));
@@ -455,42 +462,12 @@ public class CrmDispatchController extends BaseController
 
     private Date getDate(Row row, Map<String, Integer> hMap, String header)
     {
-        Integer col = hMap.get(header);
-        if (col == null) return null;
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        try
-        {
-            if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell))
-            {
-                return cell.getDateCellValue();
-            }
-            String s = getCellStr(row, col);
-            if (s == null || s.isEmpty()) return null;
-            s = s.trim().replace("/", "-");
-            return new SimpleDateFormat("yyyy-MM-dd").parse(s);
-        }
-        catch (Exception ignored) {}
-        return null;
+        Integer column = hMap.get(header);
+        return column == null ? null : CrmImportUtils.cellDate(row.getCell(column), header);
     }
 
     private String getCellStr(Row row, int col)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        switch (cell.getCellType())
-        {
-            case STRING:  return cell.getStringCellValue().trim();
-            case NUMERIC:
-                if (DateUtil.isCellDateFormatted(cell))
-                {
-                    return new SimpleDateFormat("yyyy-MM-dd").format(cell.getDateCellValue());
-                }
-                double d = cell.getNumericCellValue();
-                if (d == Math.floor(d)) return String.valueOf((long) d);
-                return String.valueOf(d);
-            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
-            default:      return null;
-        }
+        return row == null ? null : CrmImportUtils.cellText(row.getCell(col), null);
     }
 }

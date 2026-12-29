@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { FieldRuleContext } from '../contexts/FieldRuleContext';
 import { Table } from '@douyinfe/semi-ui';
+import { formatBusinessDate, isBusinessDateField } from '../utils/businessDates';
 import { getColumnKey } from './ColumnFreezeControl';
 import type { ColumnOption } from './ColumnFreezeControl';
 import type { ColumnsType } from './SemiAntCompat';
+import type { RecordSort } from '../hooks/useRecordSort';
 
 type TableProps<T extends Record<string, any>> = {
   columns?: ColumnsType<T>;
@@ -36,6 +39,7 @@ type TableProps<T extends Record<string, any>> = {
 };
 
 type FreezableTableProps<T extends Record<string, any>> = TableProps<T> & {
+  recordSort?: RecordSort;
   columns: ColumnsType<T>;
   freezeOptions: ColumnOption[];
   frozenColumnKeys: string[];
@@ -45,6 +49,7 @@ type FreezableTableProps<T extends Record<string, any>> = TableProps<T> & {
   fillViewport?: boolean;
   bodyHeight?: number | string;
   compactBottomArea?: boolean;
+  columnLayoutKey?: React.Key;
 };
 
 type ResizableColumn<T extends Record<string, any>> = T & {
@@ -53,7 +58,7 @@ type ResizableColumn<T extends Record<string, any>> = T & {
 
 const SemiTable = Table as unknown as React.ComponentType<any>;
 
-const LAYOUT_HEADER_HEIGHT = 64;
+const LAYOUT_HEADER_HEIGHT = 48;
 const LAYOUT_CONTENT_VERTICAL_PADDING = 40;
 const DATA_TABLE_TOP_SCROLL_HEIGHT = 12;
 const DATA_TABLE_HEADER_HEIGHT = 44;
@@ -82,13 +87,14 @@ const arrangeFrozenColumns = <T extends Record<string, any>>(
   const frozenSet = new Set(frozenColumnKeys);
   const frozenOrder = new Map(freezeOptions.map((option, index) => [option.value, index]));
   const cloned = columns.map((column: any) => ({ ...column }));
+  const leadingColumns = cloned.filter(column => column.lockPosition);
   const frozenColumns = cloned
-    .filter((column) => frozenSet.has(getColumnKey(column)))
+    .filter((column) => !column.lockPosition && frozenSet.has(getColumnKey(column)))
     .sort((a, b) => (frozenOrder.get(getColumnKey(a)) ?? 0) - (frozenOrder.get(getColumnKey(b)) ?? 0))
     .map((column) => ({ ...column, fixed: 'left' }));
   const rightFixedColumns = cloned.filter((column) => !frozenSet.has(getColumnKey(column)) && column.fixed === 'right');
   const normalColumns = cloned
-    .filter((column) => !frozenSet.has(getColumnKey(column)) && column.fixed !== 'right')
+    .filter((column) => !column.lockPosition && !frozenSet.has(getColumnKey(column)) && column.fixed !== 'right')
     .map((column) => {
       if (column.fixed === 'left') {
         const { fixed, ...rest } = column;
@@ -97,7 +103,7 @@ const arrangeFrozenColumns = <T extends Record<string, any>>(
       return column;
     });
 
-  return [...frozenColumns, ...normalColumns, ...rightFixedColumns] as ColumnsType<T>;
+  return [...leadingColumns, ...frozenColumns, ...normalColumns, ...rightFixedColumns] as ColumnsType<T>;
 };
 
 const normalizeColumnsForSemi = <T extends Record<string, any>>(columns: ColumnsType<T>): ColumnsType<T> =>
@@ -149,11 +155,12 @@ const mapPaginationForSemi = (pagination: any, options?: { compactBottomArea?: b
     pageSize: pageSize ?? defaultPageSize,
     pageSizeOpts,
     showTotal: Boolean(showTotal),
-    onChange,
+    ...(typeof onChange === 'function' ? { onChange } : {}),
   };
 };
 
 export default function FreezableTable<T extends Record<string, any>>({
+  recordSort,
   columns,
   freezeOptions,
   frozenColumnKeys,
@@ -163,6 +170,7 @@ export default function FreezableTable<T extends Record<string, any>>({
   fillViewport,
   bodyHeight,
   compactBottomArea = false,
+  columnLayoutKey,
   rowSelection,
   className,
   components: _components,
@@ -173,14 +181,37 @@ export default function FreezableTable<T extends Record<string, any>>({
   bordered,
   ...tableProps
 }: FreezableTableProps<T>) {
+  const { fields } = useContext(FieldRuleContext);
+  const labeledColumns = useMemo(() => {
+    const labelColumns = (items: ColumnsType<T>, groupTitle?: React.ReactNode): ColumnsType<T> => items.map((column: any) => {
+      const field = fields[String(column.dataIndex ?? column.key)];
+      const label = field?.label ?? column.title;
+      const date = field?.storage === 'DATE' || field?.type === 'DATE' || column.type === 'date'
+        || isBusinessDateField(column.dataIndex ?? column.key);
+      return {
+        ...column,
+        title: typeof label === 'string' && typeof groupTitle === 'string' && label.startsWith(`${groupTitle}_`)
+          ? label.slice(groupTitle.length + 1) : label,
+        ...(date ? { render: (value: any, ...args: any[]) => {
+          const rendered = column.render ? column.render(formatBusinessDate(value), ...args) : value;
+          return formatBusinessDate(rendered);
+        } } : {}),
+        ...(Array.isArray(column.children) ? { children: labelColumns(column.children,
+          React.isValidElement(label) ? (label.props as { children?: React.ReactNode }).children : label) } : {}),
+      };
+    });
+    return labelColumns(columns);
+  }, [columns, fields]);
   const topScrollRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
+  const [measuredBodyHeight, setMeasuredBodyHeight] = useState<number>();
   const tableColumns = useMemo(
-    () => normalizeColumnsForSemi(arrangeFrozenColumns(columns, frozenColumnKeys, freezeOptions)),
-    [columns, frozenColumnKeys, freezeOptions]
+    () => normalizeColumnsForSemi(arrangeFrozenColumns(recordSort ? recordSort.columns(labeledColumns) : labeledColumns, frozenColumnKeys, freezeOptions)),
+    [labeledColumns, frozenColumnKeys, freezeOptions, recordSort]
   );
+  useEffect(() => { recordSort?.ensureVisible(columns); }, [columns, recordSort?.ensureVisible]);
   const shouldFillViewport = fillViewport ?? Boolean(sticky);
-  const resolvedBodyHeight = bodyHeight ?? (
+  const resolvedBodyHeight = measuredBodyHeight ?? bodyHeight ?? (
     shouldFillViewport
       ? getViewportBodyHeight(topOffset, compactBottomArea)
       : undefined
@@ -201,10 +232,10 @@ export default function FreezableTable<T extends Record<string, any>>({
     if (!rowSelection) return rowSelection;
     return {
       ...(rowSelection as object),
-      fixed: frozenColumnKeys.length > 0,
+      fixed: frozenColumnKeys.length > 0 || columns.some(column => column.lockPosition),
       width: (rowSelection as any).width ?? 48,
     };
-  }, [rowSelection, frozenColumnKeys.length]);
+  }, [rowSelection, frozenColumnKeys.length, columns]);
   const semiOnRow = useMemo(() => {
     if (!rowClassName && !onRow) return undefined;
     return (record: T, index: number) => {
@@ -221,40 +252,45 @@ export default function FreezableTable<T extends Record<string, any>>({
 
   useEffect(() => {
     const topScroll = topScrollRef.current;
-    if (!topScroll) return;
-    let cleanup: (() => void) | null = null;
-    const timer = window.setTimeout(() => {
-      const tableWrap = tableWrapRef.current;
-      if (!tableWrap) return;
-      const tableBody = (
-        tableWrap.querySelector('.semi-table-body') ||
-        tableWrap.querySelector('.ant-table-body') ||
-        tableWrap.querySelector('.ant-table-content')
-      ) as HTMLElement | null;
-      if (!tableBody) return;
-      let syncing = false;
-      const onTop = () => {
-        if (syncing) return;
-        syncing = true;
-        tableBody.scrollLeft = topScroll.scrollLeft;
-        syncing = false;
-      };
-      const onTable = () => {
-        if (syncing) return;
-        syncing = true;
-        topScroll.scrollLeft = tableBody.scrollLeft;
-        syncing = false;
-      };
-      topScroll.addEventListener('scroll', onTop);
-      tableBody.addEventListener('scroll', onTable);
-      cleanup = () => {
-        topScroll.removeEventListener('scroll', onTop);
-        tableBody.removeEventListener('scroll', onTable);
-      };
-    }, 100);
+    const tableWrap = tableWrapRef.current;
+    if (!topScroll || !tableWrap) return;
+    const tableViewport = tableWrap.parentElement ?? tableWrap;
+    const tableBody = tableWrap.querySelector<HTMLElement>('.semi-table-body');
+    const header = tableWrap.querySelector<HTMLElement>('.semi-table-header');
+    const paginationElement = tableWrap.querySelector<HTMLElement>('.semi-table-pagination-outer');
+    const track = topScroll.firstElementChild as HTMLElement | null;
+    if (!tableBody || !track) return;
+    const fitContainer = Boolean(tableWrap.closest('.crm-record-workspace, .crm-drilldown-drawer'));
+    const measure = () => {
+      // Hidden tabs have no viewport; keep their previous size until they become visible.
+      if (!tableBody.clientWidth) return;
+      topScroll.hidden = tableBody.scrollWidth <= tableBody.clientWidth + 1;
+      topScroll.style.width = `${tableBody.clientWidth}px`;
+      track.style.width = `${tableBody.scrollWidth}px`;
+      topScroll.scrollLeft = tableBody.scrollLeft;
+      // Measure the allocated outer viewport, so a stale inner body height cannot feed back into its next size.
+      const availableHeight = tableViewport.clientHeight - (tableViewport === tableWrap || topScroll.hidden ? 0 : topScroll.offsetHeight);
+      if (fitContainer && availableHeight > 0) {
+        setMeasuredBodyHeight(Math.max(1, availableHeight - (header?.offsetHeight ?? 0) - (paginationElement?.offsetHeight ?? 0)));
+      } else if (!fitContainer) {
+        setMeasuredBodyHeight(undefined);
+      }
+    };
+    const onTop = () => {
+      if (Math.abs(tableBody.scrollLeft - topScroll.scrollLeft) > 1) tableBody.scrollLeft = topScroll.scrollLeft;
+    };
+    const onTable = () => {
+      if (Math.abs(topScroll.scrollLeft - tableBody.scrollLeft) > 1) topScroll.scrollLeft = tableBody.scrollLeft;
+    };
+    const observer = new ResizeObserver(measure);
+    [tableViewport, tableWrap, tableBody, header, paginationElement].forEach(element => { if (element) observer.observe(element); });
+    measure();
+    topScroll.addEventListener('scroll', onTop);
+    tableBody.addEventListener('scroll', onTable);
     return () => {
-      window.clearTimeout(timer);
-      cleanup?.();
+      observer.disconnect();
+      topScroll.removeEventListener('scroll', onTop);
+      tableBody.removeEventListener('scroll', onTable);
     };
   });
 
@@ -268,6 +304,7 @@ export default function FreezableTable<T extends Record<string, any>>({
       <div
         ref={topScrollRef}
         className="crm-freezable-top-scroll"
+        hidden
       >
         <div style={{ width: scrollX, height: 1 }} />
       </div>
@@ -277,10 +314,11 @@ export default function FreezableTable<T extends Record<string, any>>({
         className={['semi-contract-table-wrap', stickyHeader ? 'freezable-table-sticky' : undefined].filter(Boolean).join(' ')}
         style={{
           '--crm-data-body-height': resolvedBodyHeight ?? 'none',
-          '--semi-contract-body-height': resolvedBodyHeight ?? 'none',
+          '--semi-contract-body-height': typeof resolvedBodyHeight === 'number' ? `${resolvedBodyHeight}px` : resolvedBodyHeight ?? 'none',
         } as React.CSSProperties}
       >
         <SemiTable
+          key={columnLayoutKey}
           {...tableProps}
           bordered={bordered ?? true}
           rowSelection={semiRowSelection}

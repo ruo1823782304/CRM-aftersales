@@ -1,6 +1,9 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import dayjs from 'dayjs';
+import { EXPECTED_DATE_FIELDS, isPastBusinessDate } from '../utils/businessDates';
 import type { Dayjs } from 'dayjs';
+import { watchWeeklyRequiredFields } from '../api/fieldMaintenance';
+import { FieldRuleContext, RuleField, configuredFieldError, useRefreshFieldRules } from '../contexts/FieldRuleContext';
 import {
   Button as SemiButton,
   Card,
@@ -22,7 +25,7 @@ import {
 
 type Listener = () => void;
 type FieldRule = { required?: boolean; message?: string };
-type FieldMeta = { label?: React.ReactNode; rules?: FieldRule[] };
+type FieldMeta = { label?: React.ReactNode; rules?: FieldRule[]; validate?: (value: unknown) => string | undefined };
 type FormValues = Record<string, any>;
 
 type CompatColumn<T extends Record<string, any> = any> = {
@@ -115,6 +118,8 @@ const createFormInstance = (): CompatFormInstance => {
           Toast.warning(message);
           throw { [name]: message };
         }
+        const configuredError = meta.validate?.(values[name]);
+        if (configuredError) { Toast.warning(configuredError); throw { [name]: configuredError }; }
       }
       return { ...values };
     },
@@ -135,6 +140,7 @@ const createFormInstance = (): CompatFormInstance => {
 };
 
 const FormContext = createContext<CompatFormInstance | null>(null);
+const WeeklyRequiredContext = createContext<Set<string>>(new Set());
 
 const extractValue = (args: any[]) => {
   const [first] = args;
@@ -142,9 +148,13 @@ const extractValue = (args: any[]) => {
   return first;
 };
 
-function FormComponent({ form, children, style, className, onSubmit, ...rest }: any) {
+function FormComponent({ form, record, children, style, className, onSubmit, ...rest }: any) {
   const fallbackForm = useMemo(() => createFormInstance(), []);
   const formInstance = form || fallbackForm;
+  const { tableKey } = useContext(FieldRuleContext);
+  const [weeklyRequired, setWeeklyRequired] = useState<Set<string>>(new Set());
+  const recordKey = JSON.stringify(record);
+  useEffect(() => watchWeeklyRequiredFields(tableKey, formInstance, record, setWeeklyRequired), [tableKey, formInstance, recordKey]);
 
   return (
     <form
@@ -156,39 +166,61 @@ function FormComponent({ form, children, style, className, onSubmit, ...rest }: 
         onSubmit?.(event);
       }}
     >
-      <FormContext.Provider value={formInstance}>{children}</FormContext.Provider>
+      <FormContext.Provider value={formInstance}><WeeklyRequiredContext.Provider value={weeklyRequired}>{children}</WeeklyRequiredContext.Provider></FormContext.Provider>
     </form>
   );
 }
 
 function FormItem({ name, label, rules, children, style }: any) {
   const form = useContext(FormContext);
+  const { fields } = useContext(FieldRuleContext);
+  const field = fields[name];
+  const weeklyRequired = useContext(WeeklyRequiredContext);
   const [, forceUpdate] = useState(0);
+  const readOnly = React.isValidElement(children) && !!((children.props as any).disabled || (children.props as any).readOnly || (children.props as any).readonly);
+  const required = !readOnly && (weeklyRequired.has(name) || (field?.configured?.required ?? rules?.some((rule: any) =>
+    (typeof rule === 'function' && form ? rule(form) : typeof rule === 'object' ? rule : undefined)?.required)));
+  const value = form && name ? form.__getValue(name) : React.isValidElement(children) ? (children.props as any).value : undefined;
+  const expectedDate = EXPECTED_DATE_FIELDS.has(name) && !readOnly;
+  const empty = isEmptyValue(value) || typeof value === 'string' && !value.trim();
 
   useEffect(() => {
     if (!form || !name) return undefined;
-    return form.__registerField(name, { label, rules });
-  }, [form, label, name, rules]);
+    const validate = (value: unknown) => expectedDate && isPastBusinessDate(value)
+      ? `${field?.label ?? label}不能早于当天（当天可选）` : field?.configured ? configuredFieldError(field, value) : undefined;
+    if (!field?.configured) return form.__registerField(name, { label, rules, validate });
+    const maintainedRules = (rules || []).map((rule: any) => rule && typeof rule === 'object' && 'required' in rule
+      ? { ...rule, required: field.configured!.required } : rule);
+    return form.__registerField(name, {
+      label, rules: [...maintainedRules, { required: field.configured.required }],
+      validate,
+    });
+  }, [form, label, name, rules, field, expectedDate]);
 
   useEffect(() => {
     if (!form) return undefined;
     return form.__subscribe(() => forceUpdate((value) => value + 1));
   }, [form]);
 
-  const child = React.isValidElement(children) && form && name
+  const child = React.isValidElement(children) && ((form && name) || readOnly)
     ? React.cloneElement(children as React.ReactElement<any>, {
-      value: form.__getValue(name),
-      onChange: (...args: any[]) => {
-        form.__setValue(name, extractValue(args));
-        (children as React.ReactElement<any>).props.onChange?.(...args);
-      },
+      ...(form && name ? {
+        value: form.__getValue(name),
+        'aria-required': required || undefined,
+        onChange: (...args: any[]) => {
+          form.__setValue(name, extractValue(args));
+          (children as React.ReactElement<any>).props.onChange?.(...args);
+        },
+      } : {}),
+      ...(expectedDate ? { disabledDate: (current: Dayjs) => isPastBusinessDate(current) || !!(children.props as any).disabledDate?.(current) } : {}),
+      ...(readOnly ? { disabled: true } : {}),
     })
     : children;
 
   return (
-    <div className="semi-compat-form-item" style={style}>
-      {label && <div className="semi-compat-form-label">{label}</div>}
-      {child}
+    <div className="semi-compat-form-item" data-required={required ? 'true' : undefined} data-empty={empty ? 'true' : undefined} data-readonly={readOnly ? 'true' : undefined} style={style}>
+      {label && <div className="semi-compat-form-label">{required && <span className="crm-form-required" aria-hidden="true">* </span>}{field?.label ?? label}</div>}
+      {field?.configured && React.isValidElement(child) ? <RuleField name={name}>{child as React.ReactElement<any>}</RuleField> : child}
     </div>
   );
 }
@@ -258,12 +290,13 @@ type CompatSelectComponent = React.ForwardRefExoticComponent<
 };
 
 export const Select = Object.assign(
-  React.forwardRef<any, CompatSelectProps>(({ allowClear, filterOption, mode, showSearch, ...rest }, ref) => (
+  React.forwardRef<any, CompatSelectProps>(({ allowClear, filterOption, mode, showSearch, options, optionList, ...rest }, ref) => (
     <SemiSelect
       ref={ref}
       showClear={allowClear || rest.showClear}
       filter={showSearch || rest.filter || Boolean(filterOption)}
       multiple={mode === 'multiple' || rest.multiple}
+      optionList={optionList ?? options}
       {...rest}
     />
   )),
@@ -293,31 +326,36 @@ type CompatDatePickerProps = Record<string, any> & {
   showTime?: boolean;
   value?: any;
   onChange?: (value: any, dateString?: any) => void;
+  disabledDate?: (current: Dayjs, info?: any) => boolean;
 };
 
 const normalizeDateFormat = (format: any) => typeof format === 'string'
   ? format.replace(/YYYY/g, 'yyyy').replace(/YY/g, 'yy').replace(/DD/g, 'dd')
   : format;
 
-export const DatePicker = React.forwardRef<any, CompatDatePickerProps>(({ showTime, value, onChange, format, ...rest }, ref) => (
+export const DatePicker = React.forwardRef<any, CompatDatePickerProps>(({ showTime, value, onChange, format, disabledDate, ...rest }, ref) => (
   <SemiDatePicker
     ref={ref}
     type={showTime ? 'dateTime' : rest.type}
     value={normalizeDateValue(value)}
     format={normalizeDateFormat(format)}
     {...rest}
+    disabledDate={disabledDate
+      ? (current?: Date, info?: any) => current ? disabledDate(dayjs(current), info) : false
+      : undefined}
     onChange={(date, dateString) => onChange?.(normalizeDateChange(date), dateString)}
   />
 ));
 
 export const Modal = Object.assign(
-  ({ open, visible, destroyOnClose, destroyOnHidden, ...rest }: any) => (
-    <SemiModal
+  ({ open, visible, destroyOnClose, destroyOnHidden, ...rest }: any) => {
+    useRefreshFieldRules(!!(open ?? visible));
+    return <SemiModal
       visible={open ?? visible}
       keepDOM={!(destroyOnClose || destroyOnHidden)}
       {...rest}
-    />
-  ),
+    />;
+  },
   {
     confirm: (props: any) => SemiModal.confirm({
       ...props,
@@ -332,16 +370,18 @@ export const Modal = Object.assign(
   }
 );
 
+const appApi = {
+  modal: Modal,
+  message: {
+    success: (content: any) => Toast.success(content),
+    warning: (content: any) => Toast.warning(content),
+    error: (content: any) => Toast.error(content),
+    info: (content: any) => Toast.info(content),
+  },
+};
+
 export const App = {
-  useApp: () => ({
-    modal: Modal,
-    message: {
-      success: (content: any) => Toast.success(content),
-      warning: (content: any) => Toast.warning(content),
-      error: (content: any) => Toast.error(content),
-      info: (content: any) => Toast.info(content),
-    },
-  }),
+  useApp: () => appApi,
 };
 
 export const Upload = ({ beforeUpload, children, accept, disabled }: any) => {

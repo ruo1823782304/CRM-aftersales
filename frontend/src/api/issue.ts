@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface IssueQuery {
+export interface IssueQuery extends SortQuery {
   issueNo?: string;
   customerName?: string;
   productSolution?: string;
@@ -8,6 +9,7 @@ export interface IssueQuery {
   issueStatus?: string;
   anomalySituation?: string;
   primaryResponsible?: string;
+  starred?: number;
   pageNum?: number;
   pageSize?: number;
 }
@@ -20,8 +22,14 @@ export const listIssues = (params: IssueQuery) =>
 export const getIssue = (id: number) =>
   request.get<any, { data: any }>(`/crm/issue/${id}`);
 
+export const addIssue = (data: any) =>
+  request.post('/crm/issue', data);
+
 export const updateIssue = (data: any) =>
   request.put('/crm/issue', data);
+
+export const updateIssueStar = (id: number, starred: number) =>
+  request.put(`/crm/issue/${id}/star`, { starred });
 
 export const deleteIssues = (ids: number[]) =>
   request.delete(`/crm/issue/${ids.join(',')}`);

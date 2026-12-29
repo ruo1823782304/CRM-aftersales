@@ -1,3 +1,4 @@
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { App, Card, Form, Input, Select, Button, Tag, Space, Modal, Tabs, Descriptions, DatePicker } from '../../components/SemiAntCompat';
 import { IconPlus, IconDelete, IconSearch, IconEyeOpened } from '@douyinfe/semi-icons';
@@ -39,7 +40,7 @@ function fmtDate(v: string) {
 function fmtDateTime(v: string) {
   if (!v) return '';
   const d = dayjs(v);
-  return `${d.year()}年${d.month() + 1}月${d.date()}日 ${d.format('HH:mm')}`;
+  return d.format('YYYY-MM-DD');
 }
 
 type TaskManageFilterState = {
@@ -108,6 +109,7 @@ function TaskManagement() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [searchParams, setSearchParams] = useState<Record<string, any>>(() => buildDashboardTaskParams(urlParams));
   const [filters, setFilters] = useState<TaskManageFilterState>(() => buildDashboardTaskFilters(urlParams));
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
@@ -128,11 +130,13 @@ function TaskManagement() {
   }, []);
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listPatchTasks({ pageNum, pageSize, ...params })
-      .then((res) => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+    listPatchTasks({ ...sorting.query, pageNum, pageSize, ...params })
+      .then((res) => { if (!isCurrent()) return; setDataSource(res.rows); setTotal(res.total); })
+      .catch(() => {})
+      .finally(() => { if (isCurrent()) setLoading(false); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -145,7 +149,7 @@ function TaskManagement() {
     setSearchParams(params);
   };
 
-  const handleReset = () => {
+  const handleReset = () => { sorting.reset();
     setFilters(initialTaskManageFilters);
     setPageNum(1);
     setSearchParams({});
@@ -164,8 +168,9 @@ function TaskManagement() {
         productModule: values.productModule,
         patchVersion: values.patchVersion,
         versions: values.versions,
-        opsPatchVersion: values.opsPatchVersion || '',
-        suggestUpdateTime: dayjs(values.suggestUpdateTime).format('YYYY-MM-DD'),
+        suggestUpdateTime: values.suggestUpdateTime
+          ? dayjs(values.suggestUpdateTime).format('YYYY-MM-DD')
+          : null,
         customerTypes: values.customerTypes,
       });
       message.success(res.msg || '创建成功');
@@ -238,9 +243,8 @@ function TaskManagement() {
     { title: '客户机构类型', dataIndex: 'customerTypes', width: 180, render: (v) => (v || []).join('、') || '-' },
     { title: '补丁版本编号', dataIndex: 'patchVersion', width: 150 },
     { title: '版本', dataIndex: 'versions', width: 180, render: (v) => (v || []).join('、') || '-' },
-    { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 150 },
     {
-      title: '进度', width: 120,
+      title: '进度', key: 'progress', width: 120,
       render: (_, r) => `${r.confirmedCount ?? 0} / ${r.totalCount ?? 0}`,
     },
     {
@@ -277,7 +281,6 @@ function TaskManagement() {
     { title: '产品模块', dataIndex: 'productModule', width: 120 },
     { title: '版本', dataIndex: 'version', width: 80 },
     { title: '补丁版本编号', dataIndex: 'patchVersion', width: 140 },
-    { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 140 },
     {
       title: '状态', dataIndex: 'status', width: 90,
       render: (v: string) => <Tag color={statusColor[v] || 'default'}>{v}</Tag>,
@@ -299,7 +302,7 @@ function TaskManagement() {
     <>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="产品模块">
+          <SemiFilterItem label="产品模块" name="productModule" api="/crm/patchTask">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -309,7 +312,7 @@ function TaskManagement() {
               optionList={taskOptions.productModules.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="状态">
+          <SemiFilterItem label="状态" name="status" api="/crm/patchTask">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -318,7 +321,7 @@ function TaskManagement() {
               optionList={['已下发', '未下发'].map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="补丁版本编号">
+          <SemiFilterItem label="补丁版本编号" name="patchVersion" api="/crm/patchTask">
             <SemiInput
               placeholder="模糊搜索"
               showClear
@@ -351,7 +354,7 @@ function TaskManagement() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           size="small"
           rowKey="id"
           sticky={{ offsetHeader: searchBarH + 6 }}
@@ -395,16 +398,17 @@ function TaskManagement() {
           </Form.Item>
           <Button style={{ marginBottom: 12 }} onClick={() => createForm.setFieldsValue({ versions: taskOptions.versions, customerTypes: taskOptions.customerTypes })}>一键全选</Button>
           <Form.Item name="versions" label="版本" rules={[{ required: true, message: '请选择版本' }]}>
-            <Select mode="multiple" placeholder="可多选" options={taskOptions.versions.map((value) => ({ value, label: value }))} />
+            <Select mode="multiple" placeholder="可多选" showSearch>
+              {taskOptions.versions.map((value) => <Select.Option key={value} value={value}>{value}</Select.Option>)}
+            </Select>
           </Form.Item>
-          <Form.Item name="opsPatchVersion" label="运维补丁版本号">
-            <Input placeholder="可选" />
-          </Form.Item>
-          <Form.Item name="suggestUpdateTime" label="建议更新时间" rules={[{ required: true, message: '请选择建议更新时间' }]}>
+          <Form.Item name="suggestUpdateTime" label="建议更新时间">
             <DatePicker style={{ width: '100%' }} placeholder="选择或输入日期，如 2026-07-01" />
           </Form.Item>
           <Form.Item name="customerTypes" label="客户机构类型" rules={[{ required: true, message: '请选择客户机构类型' }]}>
-            <Select mode="multiple" placeholder="可多选" options={taskOptions.customerTypes.map((value) => ({ value, label: value }))} />
+            <Select mode="multiple" placeholder="可多选" showSearch>
+              {taskOptions.customerTypes.map((value) => <Select.Option key={value} value={value}>{value}</Select.Option>)}
+            </Select>
           </Form.Item>
         </Form>
       </Modal>
@@ -414,7 +418,7 @@ function TaskManagement() {
         title="任务详情"
         open={detailOpen}
         onCancel={() => setDetailOpen(false)}
-        width={1000}
+        width="80%"
         footer={null}
         destroyOnHidden
       >
@@ -425,7 +429,6 @@ function TaskManagement() {
               <Descriptions.Item label="客户机构类型">{(currentTask.customerTypes || []).join('、') || '-'}</Descriptions.Item>
               <Descriptions.Item label="补丁版本编号">{currentTask.patchVersion}</Descriptions.Item>
               <Descriptions.Item label="版本">{(currentTask.versions || []).join('、') || '-'}</Descriptions.Item>
-              <Descriptions.Item label="运维补丁版本号">{currentTask.opsPatchVersion}</Descriptions.Item>
               <Descriptions.Item label="状态">
                 <Tag color={statusColor[currentTask.status] || 'default'}>{currentTask.status}</Tag>
               </Descriptions.Item>
@@ -488,6 +491,7 @@ function MyTasks() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
   const [filters, setFilters] = useState<MyTaskFilterState>(initialMyTaskFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
@@ -496,11 +500,13 @@ function MyTasks() {
   const [discarding, setDiscarding] = useState(false);
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    getMyPatchTasks({ pageNum, pageSize, ...params })
-      .then((res) => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+    getMyPatchTasks({ ...sorting.query, pageNum, pageSize, ...params })
+      .then((res) => { if (!isCurrent()) return; setDataSource(res.rows); setTotal(res.total); })
+      .catch(() => {})
+      .finally(() => { if (isCurrent()) setLoading(false); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -512,7 +518,7 @@ function MyTasks() {
     setSearchParams(params);
   };
 
-  const handleReset = () => {
+  const handleReset = () => { sorting.reset();
     setFilters(initialMyTaskFilters);
     setPageNum(1);
     setSearchParams({});
@@ -586,7 +592,6 @@ function MyTasks() {
     { title: '产品模块', dataIndex: 'productModule', width: 120 },
     { title: '版本', dataIndex: 'version', width: 80 },
     { title: '补丁版本编号', dataIndex: 'patchVersion', width: 140 },
-    { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 140 },
     {
       title: '状态', dataIndex: 'status', width: 90,
       render: (v: string) => <Tag color={statusColor[v] || 'default'}>{v}</Tag>,
@@ -609,7 +614,7 @@ function MyTasks() {
     <>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="状态">
+          <SemiFilterItem label="状态" name="status" api="/crm/patchTask/myTasks">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -618,7 +623,7 @@ function MyTasks() {
               optionList={['已下发', '未下发', '废弃'].map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName" api="/crm/patchTask/myTasks">
             <SemiInput
               placeholder="模糊搜索"
               showClear
@@ -656,7 +661,7 @@ function MyTasks() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           size="small"
           rowKey="id"
           sticky={{ offsetHeader: searchBarH + 6 }}

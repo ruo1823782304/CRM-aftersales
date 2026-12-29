@@ -1,8 +1,9 @@
 import React from 'react';
 import { Button } from 'antd';
+import DashboardLabel from './DashboardLabel';
 
 interface SectionHeaderProps {
-  title: string;
+  title: React.ReactNode;
   /** 提供则在标题右侧显示"导出"按钮 */
   onExport?: () => void;
 }
@@ -13,7 +14,7 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({ title, onExport }) => (
     className="chart-title"
     style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
   >
-    <span>{title}</span>
+    <div><DashboardLabel>{title}</DashboardLabel></div>
     {onExport && (
       <Button type="link" size="small" onClick={onExport} style={{ padding: 0 }}>
         导出

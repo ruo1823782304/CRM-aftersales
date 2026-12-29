@@ -14,25 +14,65 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="completionTime"    column="completion_time"   />
         <result property="contact"           column="contact"           />
         <result property="visitEmailFeedbackTime" column="visit_email_feedback_time" />
+        <result property="visitContactPerson" column="visit_contact_person" />
+        <result property="visitContactLevel" column="visit_contact_level" />
+        <result property="visitContactDepartment" column="visit_contact_department" />
+        <result property="visitContactMethod" column="visit_contact_method" />
+        <result property="visitEmailContent" column="visit_email_content" />
         <result property="remainingIssues"   column="remaining_issues"  />
         <result property="focus"             column="focus"             />
+        <result property="serviceRequirementId" column="service_requirement_id" />
+        <result property="planYear"          column="plan_year"         />
+        <result property="planMonth"         column="plan_month"        />
+        <result property="expectedCompletionTime" column="expected_completion_time" />
+        <result property="planSequence"      column="plan_sequence"     />
+        <result property="dispatchDate"      column="dispatch_date"     />
+        <result property="deadlineDate"      column="deadline_date"     />
+        <result property="taskStatus"        column="task_status"       />
+        <result property="activatedAt"       column="activated_at" />
+        <result property="systemTaskKey"     column="system_task_key"   />
         <result property="createTime"        column="create_time"       />
         <result property="updateTime"        column="update_time"       />
     </resultMap>
 
+    <sql id="completed">coalesce(${alias}focus, '') in ('本周新增', '历史完成')</sql>
+    <sql id="visible">
+        (${alias}activated_at is not null or <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.completed"/>
+         or ${alias}dispatch_date is null or ${alias}dispatch_date &lt;= date(utc_timestamp() + interval 8 hour))
+    </sql>
+    <sql id="effectiveStatus">
+        case when <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.completed"/> then '已完成'
+             when not <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"/> then '未激活'
+             when ${alias}deadline_date &lt; date(utc_timestamp() + interval 8 hour) then '已超期'
+             else '待完成' end
+    </sql>
+
     <sql id="selectDoneVo">
         select id, responsible, responsible_user_id, customer_name, service_type, completion_method,
-               completion_time, contact, visit_email_feedback_time, remaining_issues, focus, create_time, update_time
+               completion_time, contact, visit_email_feedback_time, remaining_issues, focus,
+               case when service_type = '回访' then visit_contact_person end as visit_contact_person,
+               case when service_type = '回访' then visit_contact_level end as visit_contact_level,
+               case when service_type = '回访' then visit_contact_department end as visit_contact_department,
+               case when service_type = '回访' then visit_contact_method end as visit_contact_method,
+               case when service_type = '回访' then visit_email_content end as visit_email_content,
+               service_requirement_id, plan_year, plan_month, case when expected_completion_time >= date(utc_timestamp() + interval 8 hour) then expected_completion_time end as expected_completion_time, plan_sequence, dispatch_date, deadline_date,
+               <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.effectiveStatus"><property name="alias" value=""/></include> as task_status,
+               activated_at, system_task_key, create_time, update_time
         from crm_customer_service_done
     </sql>
 
     <select id="selectList" parameterType="com.ruoyi.system.domain.CrmCustomerServiceDone" resultMap="DoneResult">
         <include refid="selectDoneVo"/>
         <where>
+            and <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"><property name="alias" value=""/></include>
             <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
             <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
             <if test="serviceType != null and serviceType != ''"> and service_type = #{serviceType}</if>
-            <if test="focus != null and focus != ''"> and focus = #{focus}</if>
+            <if test="focus != null and focus != ''"> and find_in_set(focus, #{focus}) &gt; 0</if>
+            <if test="taskStatus != null and taskStatus != ''"> and find_in_set(<include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.effectiveStatus"><property name="alias" value=""/></include>, #{taskStatus}) &gt; 0</if>
+            <if test="planYear != null"> and plan_year = #{planYear}</if>
+            <if test="planMonth != null"> and plan_month = #{planMonth}</if>
+            <if test="expectedCompletionTime != null"> and expected_completion_time &gt;= date(utc_timestamp() + interval 8 hour) and date(expected_completion_time) = date(#{expectedCompletionTime})</if>
             <if test="params.beginCompletionTime != null and params.beginCompletionTime != ''">
                 and completion_time &gt;= #{params.beginCompletionTime}
             </if>
@@ -53,7 +93,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 )
             </if>
         </where>
-        order by completion_time desc, create_time desc
+        order by coalesce(deadline_date, completion_time) desc, create_time desc
+        <if test="params.submissionLock == true">for update</if>
     </select>
 
     <select id="selectById" parameterType="Long" resultMap="DoneResult">
@@ -82,6 +123,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="contact != null and contact != ''">contact,</if>
             <if test="visitEmailFeedbackTime != null">visit_email_feedback_time,</if>
             <if test="remainingIssues != null and remainingIssues != ''">remaining_issues,</if>
+            <if test="serviceRequirementId != null">service_requirement_id,</if>
+            <if test="planYear != null">plan_year,</if>
+            <if test="planMonth != null">plan_month,</if>
+            <if test="expectedCompletionTime != null">expected_completion_time,</if>
+            <if test="serviceType == '回访' and visitDetailsSpecified">visit_contact_person, visit_contact_level, visit_contact_department, visit_contact_method, visit_email_content,</if>
+            <if test="planSequence != null">plan_sequence,</if>
+            <if test="dispatchDate != null">dispatch_date,</if>
+            <if test="deadlineDate != null">deadline_date,</if>
+            <if test="taskStatus != null">task_status,</if>
+            <if test="activatedAt != null">activated_at,</if>
+            <if test="systemTaskKey != null">system_task_key,</if>
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="focus != null">#{focus},</if>
@@ -94,6 +146,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="contact != null and contact != ''">#{contact},</if>
             <if test="visitEmailFeedbackTime != null">#{visitEmailFeedbackTime},</if>
             <if test="remainingIssues != null and remainingIssues != ''">#{remainingIssues},</if>
+            <if test="serviceRequirementId != null">#{serviceRequirementId},</if>
+            <if test="planYear != null">#{planYear},</if>
+            <if test="planMonth != null">#{planMonth},</if>
+            <if test="expectedCompletionTime != null">#{expectedCompletionTime},</if>
+            <if test="serviceType == '回访' and visitDetailsSpecified">#{visitContactPerson}, #{visitContactLevel}, #{visitContactDepartment}, #{visitContactMethod}, #{visitEmailContent},</if>
+            <if test="planSequence != null">#{planSequence},</if>
+            <if test="dispatchDate != null">#{dispatchDate},</if>
+            <if test="deadlineDate != null">#{deadlineDate},</if>
+            <if test="taskStatus != null">#{taskStatus},</if>
+            <if test="activatedAt != null">#{activatedAt},</if>
+            <if test="systemTaskKey != null">#{systemTaskKey},</if>
         </trim>
     </insert>
 
@@ -108,22 +171,53 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             completion_method = #{completionMethod},
             completion_time = #{completionTime},
             contact = #{contact},
-            visit_email_feedback_time = #{visitEmailFeedbackTime},
+            <if test="visitEmailFeedbackTimeSpecified">visit_email_feedback_time = #{visitEmailFeedbackTime,jdbcType=DATE},</if>
+            <if test="serviceType == '回访' and visitDetailsSpecified">
+                visit_contact_person = #{visitContactPerson},
+                visit_contact_level = #{visitContactLevel},
+                visit_contact_department = #{visitContactDepartment},
+                visit_contact_method = #{visitContactMethod},
+                visit_email_content = #{visitEmailContent},
+            </if>
             remaining_issues = #{remainingIssues},
+            service_requirement_id = #{serviceRequirementId},
+            plan_year = #{planYear},
+            plan_month = #{planMonth},
+            <if test="expectedCompletionTimeSpecified">expected_completion_time = #{expectedCompletionTime},</if>
+            plan_sequence = #{planSequence},
+            dispatch_date = #{dispatchDate},
+            deadline_date = #{deadlineDate},
+            task_status = #{taskStatus},
+            activated_at = #{activatedAt},
+            system_task_key = #{systemTaskKey},
             update_time = #{updateTime}
         </set>
         where id = #{id}
     </update>
 
-    <update id="refreshFocusWeekly">
+    <update id="refreshCompletionFocus">
         update crm_customer_service_done
         set focus = case
                 when completion_time &gt;= #{weekStart} then '本周新增'
                 else '历史完成'
             end,
             update_time = now()
-        where completion_time is not null
+        where focus in ('本周新增', '历史完成') and completion_time is not null
+          <if test="userIds != null">
+              and responsible_user_id in
+              <foreach collection="userIds" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+          </if>
           and completion_time &lt;= #{today}
+          <if test="completionYear != null">
+              and year(completion_time) = #{completionYear}
+          </if>
+          <if test="preserveHistorical">
+              and coalesce(focus, '') &lt;&gt; '历史完成'
+          </if>
+          and coalesce(focus, '') &lt;&gt; case
+                when completion_time &gt;= #{weekStart} then '本周新增'
+                else '历史完成'
+              end
     </update>
 
     <delete id="deleteByIds" parameterType="Long">
@@ -136,14 +230,76 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="countByCustomerAndTypeAndYear" resultType="int">
         select count(*) from crm_customer_service_done
         where customer_name = #{customerName} and service_type = #{serviceType}
-          and YEAR(completion_time) = #{year}
+          and focus in ('本周新增', '历史完成') and YEAR(completion_time) = #{year}
+    </select>
+
+    <select id="countCompletedByRequirementAndTypeAndYear" resultType="int">
+        select count(*) from crm_customer_service_done
+        where service_requirement_id = #{requirementId} and service_type = #{serviceType}
+          and plan_year = #{year} and focus in ('本周新增', '历史完成')
     </select>
 
     <select id="selectCompletionTimesByCustomerAndTypeAndYear" resultType="java.util.Date">
         select completion_time from crm_customer_service_done
         where customer_name = #{customerName} and service_type = #{serviceType}
-          and YEAR(completion_time) = #{year}
+          and focus in ('本周新增', '历史完成') and YEAR(completion_time) = #{year}
         order by completion_time, id
     </select>
 
+    <select id="selectAllPlannedForYear" resultMap="DoneResult">
+        <include refid="selectDoneVo"/>
+        where plan_year = #{year} and system_task_key is not null for update
+    </select>
+
+    <select id="selectCompletedForYear" resultMap="DoneResult">
+        <include refid="selectDoneVo"/>
+        where coalesce(plan_year, year(completion_time)) = #{year}
+          and (activated_at is not null or focus in ('本周新增', '历史完成')
+               or completion_time is not null or nullif(completion_method, '') is not null
+               or nullif(contact, '') is not null or visit_email_feedback_time is not null
+               or nullif(remaining_issues, '') is not null)
+        order by completion_time, id
+    </select>
+
+    <select id="selectByBusinessKey" resultMap="DoneResult">
+        <include refid="selectDoneVo"/>
+        where customer_name = #{customerName} and service_type = #{serviceType}
+          and plan_year = #{planYear} and plan_sequence = #{planSequence}
+          <if test="id != null">and id &lt;&gt; #{id}</if>
+        order by (system_task_key is not null) desc, id
+        limit 1 for update
+    </select>
+
+    <select id="selectBySystemTaskKey" resultMap="DoneResult">
+        <include refid="selectDoneVo"/>
+        where system_task_key = #{systemTaskKey}
+        limit 1 for update
+    </select>
+
+    <select id="selectTasksForStatusRefresh" resultMap="DoneResult">
+        select * from crm_customer_service_done
+    </select>
+
+    <update id="updateTaskStatus">
+        update crm_customer_service_done
+        set task_status = <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.effectiveStatus"><property name="alias" value=""/></include>,
+            activated_at = case when <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"><property name="alias" value=""/></include> then coalesce(activated_at, now()) else activated_at end,
+            update_time = now()
+        where id = #{id}
+          and (task_status is null or task_status &lt;&gt; #{taskStatus} or (activated_at is null and #{taskStatus} != '未激活'))
+    </update>
+
+    <insert id="insertFrequencyLog">
+        insert into crm_customer_service_frequency_log
+            (service_requirement_id, service_type, old_frequency, new_frequency,
+             operator_user_id, operator_name, operate_time)
+        values
+            (#{requirementId}, #{serviceType}, #{oldFrequency}, #{newFrequency},
+             #{operatorUserId}, #{operatorName}, now())
+    </insert>
+
+    <update id="clearExpiredExpectedCompletionTimes">
+        update crm_customer_service_done set expected_completion_time = null
+        where expected_completion_time &lt; #{today}
+    </update>
 </mapper>

@@ -63,7 +63,7 @@ export const renderCompletionCountTag = (freq: unknown, done: unknown) => {
 
   const actual = toFiniteNumber(done);
   return (
-    <span style={buildCompletionTagStyle(expected, actual)}>
+    <span data-crm-number-badge style={buildCompletionTagStyle(expected, actual)}>
       {actual}
     </span>
   );

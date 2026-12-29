@@ -26,6 +26,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="paymentCondition" column="payment_condition" />
         <result property="amount"          column="amount"           />
         <result property="responsible"     column="responsible"      />
+        <result property="responsibleUserId" column="responsible_user_id" />
         <result property="changeCount"     column="change_count"     />
     </resultMap>
 
@@ -35,6 +36,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                i.payment_type, i.focus, i.invoice_due_date, i.customer_name,
                i.contract_no, i.contract_name, i.contract_amount,
                i.payment_round, i.payment_condition, i.amount, i.responsible,
+               i.responsible_user_id,
                i.change_count
         from crm_invoice_anomaly a
         left join crm_invoice i on a.invoice_id = i.id
@@ -115,10 +117,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateAnomaly" parameterType="com.ruoyi.system.domain.CrmInvoiceAnomaly">
         update crm_invoice_anomaly
         <trim prefix="SET" suffixOverrides=",">
-            <if test="anomalyCategory != null">anomaly_category = #{anomalyCategory},</if>
-            <if test="anomalyDetail != null">anomaly_detail = #{anomalyDetail},</if>
-            <if test="progress != null">progress = #{progress},</if>
-            <if test="leaderNote != null">leader_note = #{leaderNote},</if>
+            <if test="anomalyCategory != null or _parameter.isFieldCleared('anomalyCategory')">anomaly_category = #{anomalyCategory},</if>
+            <if test="anomalyDetail != null or _parameter.isFieldCleared('anomalyDetail')">anomaly_detail = #{anomalyDetail},</if>
+            <if test="progress != null or _parameter.isFieldCleared('progress')">progress = #{progress},</if>
+            <if test="leaderNote != null or _parameter.isFieldCleared('leaderNote')">leader_note = #{leaderNote},</if>
             <if test="status != null">status = #{status},</if>
             update_time = NOW(),
         </trim>

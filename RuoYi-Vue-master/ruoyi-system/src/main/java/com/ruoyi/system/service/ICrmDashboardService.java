@@ -19,8 +19,15 @@ public interface ICrmDashboardService
     /** Card 1: 已完成透视数据 */
     List<Map<String, Object>> getCompletedPivotData(String sheetType, String month, String responsible, String customerName);
 
+    List<Map<String, Object>> getSigningForecastRows(String kind, Map<String, String> filters);
+
+    /** 首页本月预测与下钻共用预测填报当月明细。 */
+    List<Map<String, Object>> getMonthlyForecastRows(String module, Map<String, String> filters);
+
     /** 新签统计 */
-    Map<String, Object> getContractStats(int year);
+    default Map<String, Object> getContractStats(int year) { return getContractStats(year, null); }
+
+    Map<String, Object> getContractStats(int year, String focusRanges);
 
     /** 开票统计 */
     Map<String, Object> getInvoiceStats(int year);
@@ -42,6 +49,18 @@ public interface ICrmDashboardService
 
     /** 摸家底统计 */
     Map<String, Object> getMojiadiStats();
+
+    List<Map<String, Object>> getMojiadiAdjustmentStats(String manager, String customerName);
+
+    /** 线索跟进统计 */
+    Map<String, Object> getBusinessLeadStats();
+
+    /** 中标信息统计 */
+    Map<String, Object> getBidInfoStats();
+
+    /** 商务推广统计 */
+    default Map<String, Object> getBusinessPromotionStats(boolean byPublication) { return getBusinessPromotionStats(byPublication, null); }
+    Map<String, Object> getBusinessPromotionStats(boolean byPublication, String promotionType);
 
     /** 异常趋势数据 */
     List<Map<String, Object>> getAnomalyTrend(String module, int months);

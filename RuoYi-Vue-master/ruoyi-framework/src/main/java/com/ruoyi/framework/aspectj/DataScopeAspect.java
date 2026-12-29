@@ -69,10 +69,12 @@ public class DataScopeAspect
         LoginUser loginUser = SecurityUtils.getLoginUser();
         if (StringUtils.isNotNull(loginUser))
         {
-            SysUser currentUser = loginUser.getUser();
+            SysUser currentUser = com.ruoyi.system.utils.CrmRoleLevelUtils.getCurrentResolvedUser();
             // 如果是超级管理员，则不过滤数据
             if (StringUtils.isNotNull(currentUser) && !currentUser.isAdmin())
             {
+                com.ruoyi.common.utils.spring.SpringUtils.getBean(
+                    com.ruoyi.framework.web.service.SysPermissionService.class).getMenuPermission(currentUser);
                 String permission = StringUtils.defaultIfEmpty(controllerDataScope.permission(), PermissionContextHolder.getContext());
                 dataScopeFilter(joinPoint, currentUser, controllerDataScope.deptAlias(), controllerDataScope.userAlias(), permission);
             }
@@ -90,6 +92,21 @@ public class DataScopeAspect
      */
     public static void dataScopeFilter(JoinPoint joinPoint, SysUser user, String deptAlias, String userAlias, String permission)
     {
+        // 用户/部门树和角色授权候选人使用同一部门硬边界，不能被通配功能权限扩大。
+        String departmentLimit = "";
+        if (!com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(user)
+                && !(joinPoint.getArgs()[0] instanceof SysRole))
+        {
+            Long deptId = com.ruoyi.system.utils.CrmDataScopeUtils.businessUnitDeptId(user.getDeptId());
+            departmentLimit = deptId == null ? " AND 1=0" : " AND " + deptAlias
+                + ".dept_id IN (SELECT dept_id FROM sys_dept WHERE dept_id=" + deptId
+                + " OR find_in_set(" + deptId + ",ancestors))";
+            if (com.ruoyi.system.utils.CrmRoleLevelUtils.isDataEntry(user))
+            {
+                if (joinPoint.getArgs()[0] instanceof BaseEntity entity) entity.getParams().put(DATA_SCOPE, departmentLimit);
+                return;
+            }
+        }
         StringBuilder sqlString = new StringBuilder();
         List<String> conditions = new ArrayList<String>();
         List<String> scopeCustomIds = new ArrayList<String>();
@@ -167,6 +184,8 @@ public class DataScopeAspect
                 baseEntity.getParams().put(DATA_SCOPE, " AND (" + sqlString.substring(4) + ")");
             }
         }
+        if (!departmentLimit.isEmpty() && joinPoint.getArgs()[0] instanceof BaseEntity entity)
+            entity.getParams().put(DATA_SCOPE, entity.getParams().getOrDefault(DATA_SCOPE, "") + departmentLimit);
     }
 
     /**

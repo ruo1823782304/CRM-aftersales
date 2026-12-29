@@ -246,6 +246,9 @@ public class SysUserServiceImpl implements ISysUserService
     @Override
     public void checkUserDataScope(Long userId)
     {
+        if (!com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(com.ruoyi.system.utils.CrmRoleLevelUtils.getCurrentResolvedUser())
+            && com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(userMapper.selectUserById(userId)))
+            throw new ServiceException("部门账号不能维护全局管理员账号", 403);
         if (!SecurityUtils.isAdmin())
         {
             SysUser user = new SysUser();
@@ -268,6 +271,7 @@ public class SysUserServiceImpl implements ISysUserService
     @Transactional
     public int insertUser(SysUser user)
     {
+        checkDepartmentUserWrite(user, false);
         encryptPasswordIfPresent(user);
         // 新增用户信息
         int rows = userMapper.insertUser(user);
@@ -301,6 +305,7 @@ public class SysUserServiceImpl implements ISysUserService
     @Transactional
     public int updateUser(SysUser user)
     {
+        checkDepartmentUserWrite(user, true);
         encryptPasswordIfPresent(user);
         Long userId = user.getUserId();
         // 删除用户与角色关联
@@ -324,6 +329,8 @@ public class SysUserServiceImpl implements ISysUserService
     @Transactional
     public void insertUserAuth(Long userId, Long[] roleIds)
     {
+        checkUserDataScope(userId);
+        checkAssignableRoles(roleIds);
         userRoleMapper.deleteUserRoleByUserId(userId);
         insertUserRole(userId, roleIds);
     }
@@ -446,6 +453,7 @@ public class SysUserServiceImpl implements ISysUserService
      */
     public void insertUserRole(Long userId, Long[] roleIds)
     {
+        checkAssignableRoles(roleIds);
         if (StringUtils.isNotEmpty(roleIds))
         {
             // 新增用户与角色管理
@@ -459,6 +467,27 @@ public class SysUserServiceImpl implements ISysUserService
             }
             userRoleMapper.batchUserRole(list);
         }
+    }
+
+    private void checkAssignableRoles(Long[] roleIds)
+    {
+        if (com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(com.ruoyi.system.utils.CrmRoleLevelUtils.getCurrentResolvedUser())) return;
+        if (roleIds == null) return;
+        for (Long id : roleIds)
+        {
+            SysRole role = roleMapper.selectRoleById(id);
+            if (role == null || role.isAdmin() || "admin".equals(role.getRoleKey()) || "sysadmin".equals(role.getRoleKey()))
+                throw new ServiceException("部门账号不能授予全局管理员角色", 403);
+        }
+    }
+
+    private void checkDepartmentUserWrite(SysUser user, boolean existing)
+    {
+        if (com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(com.ruoyi.system.utils.CrmRoleLevelUtils.getCurrentResolvedUser())) return;
+        if (existing) checkUserDataScope(user.getUserId());
+        if (user.getDeptId() == null) throw new ServiceException("部门账号必须指定本部门", 403);
+        deptService.checkDeptDataScope(user.getDeptId());
+        checkAssignableRoles(user.getRoleIds());
     }
 
     /**

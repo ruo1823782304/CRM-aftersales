@@ -3,6 +3,9 @@
 PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ruoyi.system.mapper.CrmCompletedUploadMapper">
+    <select id="lockImport" resultType="java.lang.Long">
+        select dept_id from sys_dept where dept_id = 100 for update
+    </select>
 
     <resultMap type="CrmCompletedUpload" id="CrmCompletedUploadResult">
         <result property="id"           column="id"            />
@@ -42,6 +45,26 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         limit 1
     </select>
 
+    <insert id="insertImportNotice" parameterType="CrmCompletedUpload">
+        insert into crm_completed_import_log(upload_id,uploader_id,uploader_name,scope_dept_id,file_name,create_time)
+        select #{id},#{uploaderId},#{uploaderName},#{deptId},#{fileName},#{createTime}
+        <if test="params.initial == true">
+            where not exists(select 1 from crm_completed_import_log where upload_id=#{id})
+        </if>
+    </insert>
+
+    <select id="selectLatestImportNotice" resultMap="CrmCompletedUploadResult">
+        select upload_id as id,uploader_id,uploader_name,scope_dept_id as dept_id,file_name,create_time
+        from crm_completed_import_log log
+        where upload_id=#{uploadId} and (
+            scope_dept_id is null or uploader_id=#{viewerId}
+            or exists(select 1 from sys_user viewer join sys_dept dept on dept.dept_id=viewer.dept_id
+                where viewer.user_id=#{viewerId} and viewer.del_flag='0'
+                  and (dept.dept_id=log.scope_dept_id or find_in_set(log.scope_dept_id,dept.ancestors)))
+        )
+        order by create_time desc,log.id desc limit 1
+    </select>
+
     <select id="selectLatestCurrentConsolidated" resultMap="CrmCompletedUploadResult">
         select * from crm_completed_upload
         where status = '已汇总'
@@ -74,6 +97,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where id = #{id}
     </update>
 
+    <update id="updateSharedSnapshot" parameterType="CrmCompletedUpload">
+        update crm_completed_upload
+        set uploader_id = #{uploaderId},
+            uploader_name = #{uploaderName},
+            dept_id = #{deptId},
+            file_name = #{fileName},
+            status = #{status},
+            update_time = now()
+        where id = #{id}
+    </update>
+
     <delete id="deleteByUploaderId">
         delete from crm_completed_upload where uploader_id = #{uploaderId}
     </delete>
@@ -82,6 +116,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         delete from crm_completed_upload
         where uploader_id = #{uploaderId}
           and (status is null or status not like '历史导入-%')
+    </delete>
+
+    <delete id="deleteAllCurrent">
+        delete from crm_completed_upload
+        where status is null or status not like '历史导入-%'
     </delete>
 
     <delete id="deleteByUploaderIdAndStatus">

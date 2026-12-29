@@ -19,6 +19,7 @@ public class CrmRoleLevelUtils
 {
     public static final String LEVEL_ADMIN     = "admin";
     public static final String LEVEL_SYSADMIN  = "sysadmin";
+    public static final String LEVEL_DATA_ENTRY = "data_entry";
     public static final String LEVEL_DIRECTOR  = "director";
     public static final String LEVEL_MANAGER   = "manager";
     public static final String LEVEL_TEAM_LEAD = "team_lead";
@@ -91,6 +92,7 @@ public class CrmRoleLevelUtils
      */
     public static String getRoleLevel(SysUser user)
     {
+        if (isDataEntry(user)) return LEVEL_DATA_ENTRY;
         if (user.getRoles() == null || user.getRoles().isEmpty())
         {
             return LEVEL_STAFF;
@@ -128,7 +130,7 @@ public class CrmRoleLevelUtils
     /** 删除权限：仅 admin/sysadmin（V5.4：删除收窄为仅 admin） */
     public static boolean canDelete()
     {
-        return isAdmin();
+        return canSystemSettings();
     }
 
     /** 组长及以上可批注 */
@@ -148,6 +150,7 @@ public class CrmRoleLevelUtils
     {
         String level = getCurrentRoleLevel();
         return LEVEL_ADMIN.equals(level) || LEVEL_SYSADMIN.equals(level)
+                || LEVEL_DATA_ENTRY.equals(level)
                 || LEVEL_DIRECTOR.equals(level) || LEVEL_MANAGER.equals(level);
     }
 
@@ -155,7 +158,20 @@ public class CrmRoleLevelUtils
     public static boolean canSystemSettings()
     {
         String level = getCurrentRoleLevel();
-        return LEVEL_ADMIN.equals(level) || LEVEL_SYSADMIN.equals(level);
+        return LEVEL_ADMIN.equals(level) || LEVEL_SYSADMIN.equals(level) || LEVEL_DATA_ENTRY.equals(level);
+    }
+
+    /** 页面操作权限与管理员一致，数据权限仍按账号所属部隔离。 */
+    public static boolean isDataEntry(SysUser user)
+    {
+        return user != null && !user.isAdmin() && user.getRoles() != null
+                && user.getRoles().stream().anyMatch(role -> "0".equals(role.getStatus())
+                    && LEVEL_DATA_ENTRY.equals(role.getRoleKey()));
+    }
+
+    public static boolean canImportCompleted()
+    {
+        return isLeader();
     }
 
     /** 所有登录用户都可查看用户管理页（staff 仅本人） */
@@ -177,11 +193,12 @@ public class CrmRoleLevelUtils
         switch (roleKey)
         {
             case "admin":     return 0;
-            case "sysadmin":  return 1;
-            case "director":  return 2;
-            case "manager":   return 3;
-            case "team_lead": return 4;
-            case "staff":     return 5;
+            case "sysadmin":  return 2;
+            case "data_entry": return 1;
+            case "director":  return 3;
+            case "manager":   return 4;
+            case "team_lead": return 5;
+            case "staff":     return 6;
             default:          return 99;
         }
     }
@@ -191,11 +208,12 @@ public class CrmRoleLevelUtils
         switch (priority)
         {
             case 0:  return LEVEL_ADMIN;
-            case 1:  return LEVEL_SYSADMIN;
-            case 2:  return LEVEL_DIRECTOR;
-            case 3:  return LEVEL_MANAGER;
-            case 4:  return LEVEL_TEAM_LEAD;
-                case 5:  return LEVEL_STAFF;
+            case 1:  return LEVEL_DATA_ENTRY;
+            case 2:  return LEVEL_SYSADMIN;
+            case 3:  return LEVEL_DIRECTOR;
+            case 4:  return LEVEL_MANAGER;
+            case 5:  return LEVEL_TEAM_LEAD;
+            case 6:  return LEVEL_STAFF;
             default: return LEVEL_STAFF;
         }
     }

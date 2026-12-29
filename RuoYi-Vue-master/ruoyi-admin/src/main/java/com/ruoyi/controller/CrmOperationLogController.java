@@ -1,5 +1,6 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,11 +26,11 @@ public class CrmOperationLogController extends BaseController
     /**
      * 查询操作日志列表
      */
-    @PreAuthorize("@ss.hasAnyRoles('admin,sysadmin')")
+    @PreAuthorize("@ss.hasAnyRoles('admin,data_entry,sysadmin')")
     @GetMapping("/list")
     public TableDataInfo list(CrmOperationLogQuery query)
     {
-        startPage();
+        CrmRecordSort.startPage("operationLog");
         List<CrmOperationLogVo> list = operationLogService.selectOperationLogList(query);
         return getDataTable(list);
     }

@@ -24,6 +24,7 @@ import com.ruoyi.system.mapper.SysDeptMapper;
 import com.ruoyi.system.service.ICrmForecastService;
 import com.ruoyi.system.service.ICrmPivotConfigService;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmNamedDataExemption;
 import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
@@ -34,7 +35,7 @@ import com.ruoyi.system.utils.CrmRoleLevelUtils;
 public class CrmForecastController extends BaseController
 {
     private static final String[] SHEET_TYPES = {"xinqian", "kaipiao_stock", "huikuan_stock"};
-    private static final String[] SHEET_NAMES = {"新签", "存量开票", "存量回款"};
+    private static final String[] SHEET_NAMES = {"预测新签", "预测存量开票", "预测存量回款"};
     private static final String PAGE_TYPE = "forecast_analysis";
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -95,7 +96,7 @@ public class CrmForecastController extends BaseController
     }
 
     /** 修改单行完成情况 */
-    @PreAuthorize("@ss.hasPermi('system:forecast:import')")
+    @PreAuthorize("@ss.hasPermi('system:forecast:list')")
     @PutMapping("/status")
     public AjaxResult updateStatus(@RequestBody Map<String, Object> body)
     {
@@ -107,6 +108,34 @@ public class CrmForecastController extends BaseController
         return success();
     }
 
+    /** 修改当前月预测行的客户名称/产品模块（普通员工仅能修改本人数据） */
+    @PreAuthorize("@ss.hasPermi('system:forecast:list')")
+    @PutMapping("/row")
+    public AjaxResult updateRow(@RequestBody Map<String, Object> body)
+    {
+        Object idObj = body.get("id");
+        Object customerObj = body.get("customerName");
+        if (idObj == null || customerObj == null) return AjaxResult.error("参数不完整");
+        Long id = Long.valueOf(String.valueOf(idObj));
+        Object productObj = body.get("productModule");
+        forecastService.updateEditableFields(scopeUserId(), id, String.valueOf(customerObj),
+            productObj == null ? null : String.valueOf(productObj), body.containsKey("reportingTime") ? Objects.toString(body.get("reportingTime"), "") : null,
+            body.containsKey("contractType") ? Objects.toString(body.get("contractType"), "") : null,
+            body.containsKey("paymentType") ? Objects.toString(body.get("paymentType"), "") : null);
+        return success();
+    }
+
+    public record ForecastRowRequest(String forecastMonth, String sheetType, Map<String, Object> values) {}
+
+    @PreAuthorize("@ss.hasPermi('system:forecast:import')")
+    @PostMapping("/row")
+    public AjaxResult createRow(@RequestBody ForecastRowRequest body)
+    {
+        LoginUser login = SecurityUtils.getLoginUser();
+        return toAjax(forecastService.createRow(login.getUserId(), login.getUser().getNickName(), login.getDeptId(),
+            body.forecastMonth(), body.sheetType(), body.values()));
+    }
+
     /** 同步已完成 */
     @PreAuthorize("@ss.hasPermi('system:forecast:import')")
     @PostMapping("/syncCompleted")
@@ -115,7 +144,7 @@ public class CrmForecastController extends BaseController
         return success(forecastService.syncCompleted(scopeUserId(), month));
     }
 
-    /** 汇总本部组长预测数据 */
+    /** 兼容旧汇总入口：共享快照实时生效，不再复制数据 */
     @PreAuthorize("@ss.hasPermi('system:forecast:import')")
     @PostMapping("/consolidate")
     public AjaxResult consolidate(@RequestParam String forecastMonth,
@@ -141,9 +170,14 @@ public class CrmForecastController extends BaseController
         data.put("roleLevel", roleLevel);
         data.put("canAggregate", false);
         data.put("canDelete", CrmRoleLevelUtils.canDelete());
-        data.put("managerOptions", CrmDataScopeUtils.resolveVisibleManagers());
-        data.put("groupOptions", groupOptions(roleLevel, loginUser.getDeptId()));
-        data.put("currentMonth", java.time.YearMonth.now(java.time.ZoneId.of("Asia/Shanghai")).toString());
+        data.put("canManage", CrmRoleLevelUtils.isLeader());
+        data.put("managerOptions", !CrmRoleLevelUtils.isLeader() ? java.util.List.of() : CrmDataScopeUtils.filterManagerOptions(CrmNamedDataExemption.extendManagerOptions(
+                CrmNamedDataExemption.MODULE_FORECAST,
+                CrmDataScopeUtils.resolveVisibleManagers())));
+        data.put("groupOptions", !CrmRoleLevelUtils.isLeader() ? java.util.List.of() : groupOptions(roleLevel, loginUser.getDeptId()));
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        data.put("currentMonth", java.time.YearMonth.from(today).toString());
+        data.put("editablePreviousMonth", today.getDayOfMonth() <= 5);
         return success(data);
     }
 
@@ -197,7 +231,7 @@ public class CrmForecastController extends BaseController
             parseIds(managerUserIds), parseIds(deptIds)));
     }
 
-    /** 新签差异（本月预测 vs 去年同月完成） */
+    /** 新签差异（单月对照 + 截止所选月累计对照） */
     @PreAuthorize("@ss.hasPermi('system:forecast:list')")
     @GetMapping("/analysis/diff")
     public AjaxResult diff(@RequestParam String month,
@@ -249,9 +283,9 @@ public class CrmForecastController extends BaseController
         List<Map<String, String>> fields = new ArrayList<>();
         for (Map<String, String> col : cols)
         {
+            if ("true".equals(col.get("hidden"))) continue;
             fields.add(field(col.get("title"), "string"));
         }
-        fields.add(field("完成情况", "string"));
         return success(fields);
     }
 
@@ -260,6 +294,7 @@ public class CrmForecastController extends BaseController
     @GetMapping("/pivotConfig/{sheetType}")
     public AjaxResult getPivotConfig(@PathVariable String sheetType)
     {
+        if (!CrmRoleLevelUtils.isLeader()) return AjaxResult.error("普通员工无汇总配置权限");
         CrmPivotConfig config = pivotConfigService.getConfig(SecurityUtils.getUserId(), PAGE_TYPE, sheetType);
         return success(config);
     }
@@ -269,6 +304,7 @@ public class CrmForecastController extends BaseController
     @PutMapping("/pivotConfig/{sheetType}")
     public AjaxResult savePivotConfig(@PathVariable String sheetType, @RequestBody Map<String, String> body)
     {
+        if (!CrmRoleLevelUtils.isLeader()) return AjaxResult.error("普通员工无汇总配置权限");
         pivotConfigService.saveConfig(SecurityUtils.getUserId(), PAGE_TYPE, sheetType, body.get("configJson"));
         return success();
     }
@@ -297,25 +333,48 @@ public class CrmForecastController extends BaseController
                     List<CrmForecastData> data = forecastService.getSheetData(scopeUserId(), month, SHEET_TYPES[s], parseIds(managerUserIds), parseIds(deptIds));
 
                     Row header = sheet.createRow(0);
-                    header.createCell(0).setCellValue("完成情况(系统)");
                     for (int c = 0; c < cols.size(); c++)
                     {
-                        header.createCell(c + 1).setCellValue(cols.get(c).get("title"));
+                        header.createCell(c).setCellValue(cols.get(c).get("title"));
+                        if (cols.get(c).containsKey("options"))
+                        {
+                            new com.ruoyi.common.utils.poi.ExcelUtil<>(CrmForecastData.class).setPromptOrValidation(sheet,
+                                cols.get(c).get("options").split(","), "请从下拉列表选择" + cols.get(c).get("title"), 1, 1048575, c, c);
+                            List<? extends DataValidation> validations = sheet.getDataValidations();
+                            DataValidation validation = validations.get(validations.size() - 1);
+                            validation.setErrorStyle(DataValidation.ErrorStyle.STOP);
+                            boolean statusColumn = "完成情况".equals(cols.get(c).get("title"));
+                            validation.setEmptyCellAllowed(statusColumn);
+                            validation.createErrorBox("填写有误", cols.get(c).get("title") + (statusColumn ? "仅可选择：" : "不能为空，仅可选择：") + cols.get(c).get("options").replace(",", "、"));
+                            validation.setShowErrorBox(true);
+                        }
                     }
 
                     int rowIdx = 1;
                     for (CrmForecastData d : data)
                     {
                         Row row = sheet.createRow(rowIdx++);
-                        row.createCell(0).setCellValue(d.getCompleteStatus() == null ? "" : d.getCompleteStatus());
                         Map<String, Object> json = parse(d.getDataJson());
                         for (int c = 0; c < cols.size(); c++)
                         {
-                            Object v = json.get(cols.get(c).get("title"));
-                            row.createCell(c + 1).setCellValue(v == null ? "" : String.valueOf(v));
+                            Object v = "完成情况".equals(cols.get(c).get("title")) ? d.getCompleteStatus() : json.get(cols.get(c).get("title"));
+                            Cell cell = row.createCell(c);
+                            if (v != null && !v.toString().isBlank() && "number".equals(cols.get(c).get("type")))
+                                cell.setCellValue(new java.math.BigDecimal(v.toString().replace(",", "")).doubleValue());
+                            else if (v instanceof Number number) cell.setCellValue(number.doubleValue());
+                            else cell.setCellValue(v == null ? "" : String.valueOf(v));
                         }
                     }
+                    for (int c = 0; c < cols.size(); c++)
+                        if ("date".equals(cols.get(c).get("type")))
+                            com.ruoyi.common.utils.poi.CrmExcelDates.styleColumn(sheet, c, 0);
+                        else if ("number".equals(cols.get(c).get("type")))
+                            com.ruoyi.common.utils.poi.ExcelUtil.styleColumn(sheet, c, 0,
+                                com.ruoyi.common.utils.poi.ExcelUtil.numberFormat(cols.get(c).get("title")));
+                        else
+                            com.ruoyi.common.utils.poi.ExcelUtil.styleTextColumn(sheet, c, 0);
                 }
+                com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
                 wb.write(os);
                 os.flush();
             }
@@ -323,6 +382,7 @@ public class CrmForecastController extends BaseController
         catch (Exception e)
         {
             logger.error("导出月度预测失败", e);
+            throw new com.ruoyi.common.exception.ServiceException("导出月度预测失败：" + e.getMessage());
         }
     }
 
@@ -375,7 +435,9 @@ public class CrmForecastController extends BaseController
             if (dept != null) groups.add(group(dept.getDeptId(), dept.getDeptName()));
             return groups;
         }
-        Long parentDeptId = CrmRoleLevelUtils.isAdmin() ? 201L : deptId;
+        Long parentDeptId = CrmRoleLevelUtils.isDataEntry(CrmRoleLevelUtils.getCurrentResolvedUser())
+            ? com.ruoyi.system.utils.CrmDataScopeUtils.businessUnitDeptId(deptId)
+            : CrmRoleLevelUtils.isAdmin() ? 201L : deptId;
         List<SysDept> children = deptMapper.selectChildrenDeptById(parentDeptId);
         if (children != null)
         {

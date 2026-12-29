@@ -42,7 +42,7 @@ public interface CrmDispatchTaskMapper
     int deleteUnprocessedServiceTasksByRefIds(@Param("refIds") Long[] refIds);
 
     /** 到达下发时间、仍处于待下发的任务 -> 待处理 */
-    int markDispatched(@Param("today") Date today);
+    int markDispatched(@Param("today") Date today, @Param("userIds") List<Long> userIds);
 
     /** 待下发且到达下发时间的任务（用于一键/定时下发统计） */
     List<CrmDispatchTask> selectToDispatch(@Param("today") Date today);

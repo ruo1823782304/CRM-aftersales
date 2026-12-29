@@ -115,10 +115,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateAnomaly" parameterType="com.ruoyi.system.domain.CrmContractAnomaly">
         update crm_contract_anomaly
         <trim prefix="SET" suffixOverrides=",">
-            <if test="anomalyCategory != null">anomaly_category = #{anomalyCategory},</if>
-            <if test="anomalyDetail != null">anomaly_detail = #{anomalyDetail},</if>
-            <if test="progress != null">progress = #{progress},</if>
-            <if test="leaderNote != null">leader_note = #{leaderNote},</if>
+            <if test="anomalyCategory != null or _parameter.isFieldCleared('anomalyCategory')">anomaly_category = #{anomalyCategory},</if>
+            <if test="anomalyDetail != null or _parameter.isFieldCleared('anomalyDetail')">anomaly_detail = #{anomalyDetail},</if>
+            <if test="progress != null or _parameter.isFieldCleared('progress')">progress = #{progress},</if>
+            <if test="leaderNote != null or _parameter.isFieldCleared('leaderNote')">leader_note = #{leaderNote},</if>
             <if test="status != null">status = #{status},</if>
             update_time = NOW(),
         </trim>

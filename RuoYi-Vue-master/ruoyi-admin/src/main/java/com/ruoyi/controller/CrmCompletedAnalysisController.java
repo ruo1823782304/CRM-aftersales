@@ -1,10 +1,7 @@
 package com.ruoyi.system.controller;
 
 import java.io.IOException;
-import java.io.PrintWriter;
 import java.math.BigDecimal;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -23,6 +20,7 @@ import com.ruoyi.system.domain.CrmCompletedData;
 import com.ruoyi.system.domain.CrmCompletedUpload;
 import com.ruoyi.system.domain.CrmPivotConfig;
 import com.ruoyi.system.service.ICrmCompletedService;
+import com.ruoyi.system.utils.CrmCompletedCategoryUtils;
 import com.ruoyi.system.service.ICrmDashboardService;
 import com.ruoyi.system.service.ICrmPivotConfigService;
 
@@ -51,7 +49,7 @@ public class CrmCompletedAnalysisController extends BaseController
     private static final TypeReference<Map<String, Object>> ROW_TYPE =
         new TypeReference<Map<String, Object>>() {};
 
-    /** 已完成数据视图：结构对齐周报分析，已完成金额来自已完成快照 */
+    /** 已完成数据视图：已完成金额来自已完成快照 */
     @PreAuthorize("@ss.hasPermi('system:completed:list')")
     @GetMapping("/overview")
     public AjaxResult overview(@RequestParam(defaultValue = "contract") String moduleType,
@@ -60,7 +58,7 @@ public class CrmCompletedAnalysisController extends BaseController
                                @RequestParam(required = false) String manager,
                                @RequestParam(required = false) String customerName)
     {
-        int y = year != null ? year : LocalDate.now().getYear();
+        int y = year != null ? year : LocalDate.now(com.ruoyi.common.utils.poi.CrmExcelDates.ZONE).getYear();
         Map<String, Object> sections = filterModuleData(getDashboardModuleData(moduleType, y), manager, customerName);
         CrmCompletedUpload upload = currentUpload();
         Map<String, Object> completed = buildCompletedStats(upload, manager, customerName);
@@ -73,7 +71,7 @@ public class CrmCompletedAnalysisController extends BaseController
         result.put("manager", safe(manager));
         result.put("customerName", safe(customerName));
         result.put("currentWeek", "已完成快照");
-        result.put("lastUpdated", LocalDate.now().format(DF));
+        result.put("lastUpdated", LocalDate.now(com.ruoyi.common.utils.poi.CrmExcelDates.ZONE).format(DF));
         result.put("summaryCards", buildSummaryCards(moduleType, completedSection, sections));
         result.put("sections", sections);
         result.put("completed", completedSection);
@@ -113,15 +111,12 @@ public class CrmCompletedAnalysisController extends BaseController
                        HttpServletResponse response) throws IOException
     {
         List<Map<String, Object>> rows = buildCompletedRows(moduleType, metricKey, year, manager, customerName);
-        String fileName = URLEncoder.encode("已完成分析明细_" + moduleType + ".csv", StandardCharsets.UTF_8);
-        response.setCharacterEncoding("UTF-8");
-        response.setContentType("text/csv;charset=UTF-8");
-        response.setHeader("Content-Disposition", "attachment; filename=" + fileName);
-        try (PrintWriter writer = response.getWriter())
-        {
-            writer.write('\ufeff');
-            writeCsv(rows, writer);
-        }
+        List<String> headers = new ArrayList<>();
+        for (Map<String, Object> row : rows) for (String key : row.keySet()) if (!headers.contains(key)) headers.add(key);
+        if (headers.isEmpty()) headers.add("暂无数据");
+        com.ruoyi.common.utils.poi.ExcelUtil.exportTable(response, headers,
+            headers.stream().map(key -> "date".equals(key) ? "date" : "auto").toList(),
+            rows.stream().map(row -> headers.stream().map(row::get).toList()).toList());
     }
 
     /** 获取某sheet全部数据用于透视 */
@@ -225,7 +220,7 @@ public class CrmCompletedAnalysisController extends BaseController
 
         List<CrmCompletedData> currentRows = getUploadRows(upload, manager, customerName);
         List<CrmCompletedData> lastYearRows = getLastYearRows(manager, customerName);
-        LocalDate now = LocalDate.now();
+        LocalDate now = LocalDate.now(com.ruoyi.common.utils.poi.CrmExcelDates.ZONE);
 
         result.put("hasData", !currentRows.isEmpty());
         result.put("xinqian", buildCompletedSection(currentRows, lastYearRows, now, XINQIAN_SHEETS));
@@ -254,9 +249,12 @@ public class CrmCompletedAnalysisController extends BaseController
 
     private List<CrmCompletedData> getLastYearRows(String manager, String customerName)
     {
-        int lastYear = LocalDate.now().getYear() - 1;
+        int lastYear = LocalDate.now(com.ruoyi.common.utils.poi.CrmExcelDates.ZONE).getYear() - 1;
         CrmCompletedUpload upload = historyUploadForYear(lastYear);
-        if (upload == null) return Collections.emptyList();
+        if (upload == null) {
+            upload = currentUpload();
+            if (upload == null || com.ruoyi.system.utils.CrmCompletedTemplateConfig.snapshotYear(upload) != lastYear) return Collections.emptyList();
+        }
         return getUploadRows(upload, manager, customerName);
     }
 
@@ -296,7 +294,7 @@ public class CrmCompletedAnalysisController extends BaseController
                 if (date.getYear() == now.getYear() && date.getMonthValue() == now.getMonthValue()) vals[1] = vals[1].add(amount);
                 if (date.getYear() == now.getYear()) vals[2] = vals[2].add(amount);
             }
-            else
+            else if (!row.getParams().containsKey("businessYear") || Objects.equals(row.getParams().get("businessYear"), now.getYear()))
             {
                 vals[2] = vals[2].add(amount);
             }
@@ -365,7 +363,7 @@ public class CrmCompletedAnalysisController extends BaseController
             cards.add(card(moduleType + "_completed_week", "本周已完成", completedSection.get("totalThisWeek"), "元", "normal", true));
             cards.add(card(moduleType + "_completed_month", "本月已完成", completedSection.get("totalThisMonth"), "元", "normal", true));
             cards.add(card(moduleType + "_completed_year", "本年已完成", completedSection.get("totalThisYear"), "元", "normal", true));
-            cards.add(card(moduleType + "_completed_last_year", (LocalDate.now().getYear() - 1) + "年同期", completedSection.get("totalLastYear"), "元", "muted", false));
+            cards.add(card(moduleType + "_completed_last_year", (LocalDate.now(com.ruoyi.common.utils.poi.CrmExcelDates.ZONE).getYear() - 1) + "年同期", completedSection.get("totalLastYear"), "元", "muted", false));
             return cards;
         }
         cards.add(card(moduleType + "_rows", "分析记录", totalRows(sections), "条", "normal", false));
@@ -375,17 +373,19 @@ public class CrmCompletedAnalysisController extends BaseController
 
     private List<Map<String, Object>> buildCompletedRows(String moduleType, String metricKey, Integer year, String manager, String customerName)
     {
-        CrmCompletedUpload upload = currentUpload();
+        int selectedYear = year != null ? year : LocalDate.now(com.ruoyi.common.utils.poi.CrmExcelDates.ZONE).getYear();
+        boolean annual = metricKey == null || !metricKey.contains("_week") && !metricKey.contains("_month");
+        CrmCompletedUpload upload = annual ? completedService.getUploadForYear(selectedYear) : currentUpload();
         if (upload == null) return Collections.emptyList();
         String[] sheets = sheetsForModule(moduleType);
         if (sheets.length == 0) return Collections.emptyList();
         Set<String> sheetSet = new HashSet<>(Arrays.asList(sheets));
-        int y = year != null ? year : LocalDate.now().getYear();
+        int y = year != null ? year : LocalDate.now(com.ruoyi.common.utils.poi.CrmExcelDates.ZONE).getYear();
 
         List<Map<String, Object>> rows = new ArrayList<>();
         for (String sheet : sheetSet)
         {
-            for (CrmCompletedData data : completedService.getSheetData(upload.getId(), sheet))
+            for (CrmCompletedData data : annual ? completedService.getYearData(selectedYear, sheet) : completedService.getSheetData(upload.getId(), sheet))
             {
                 Map<String, Object> json = parseRow(data.getDataJson());
                 if (json.isEmpty()) continue;
@@ -416,7 +416,7 @@ public class CrmCompletedAnalysisController extends BaseController
     private boolean matchMetricDate(LocalDate date, String metricKey, int year)
     {
         String key = metricKey == null ? "" : metricKey;
-        LocalDate now = LocalDate.now();
+        LocalDate now = LocalDate.now(com.ruoyi.common.utils.poi.CrmExcelDates.ZONE);
         if (key.contains("_week"))
         {
             return date != null
@@ -500,8 +500,8 @@ public class CrmCompletedAnalysisController extends BaseController
 
     private String personOf(String sheetType, Map<String, Object> row)
     {
-        if ("kaipiao".equals(sheetType)) return first(row, "客户经理", "开票责任人", "售前经理");
-        if ("huikuan".equals(sheetType)) return first(row, "客户经理", "回款责任人", "售前经理");
+        if ("kaipiao".equals(sheetType)) return first(row, "开票责任人");
+        if ("huikuan".equals(sheetType)) return first(row, "回款责任人");
         return first(row, "客服专员");
     }
 
@@ -558,7 +558,7 @@ public class CrmCompletedAnalysisController extends BaseController
 
     private String mapCategory(String raw)
     {
-        return "商务款项".equals(raw) ? "非专职商务" : raw;
+        return CrmCompletedCategoryUtils.analysisCategory(raw);
     }
 
     private String first(Map<String, Object> row, String... keys)
@@ -612,30 +612,6 @@ public class CrmCompletedAnalysisController extends BaseController
         card.put("level", level);
         card.put("drillable", drillable);
         return card;
-    }
-
-    private void writeCsv(List<Map<String, Object>> rows, PrintWriter writer)
-    {
-        LinkedHashSet<String> headers = new LinkedHashSet<>();
-        for (Map<String, Object> row : rows) headers.addAll(row.keySet());
-        if (headers.isEmpty())
-        {
-            writer.println("暂无数据");
-            return;
-        }
-        writer.println(String.join(",", headers));
-        for (Map<String, Object> row : rows)
-        {
-            List<String> cells = new ArrayList<>();
-            for (String header : headers) cells.add(csv(row.get(header)));
-            writer.println(String.join(",", cells));
-        }
-    }
-
-    private String csv(Object value)
-    {
-        String s = value == null ? "" : String.valueOf(value);
-        return "\"" + s.replace("\"", "\"\"") + "\"";
     }
 
     private BigDecimal num(Object value)

@@ -1,5 +1,7 @@
 package com.ruoyi.system.service.impl;
 
+import com.ruoyi.system.utils.CrmCustomerNames;
+
 import java.util.List;
 import com.ruoyi.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +56,7 @@ public class CrmOtherServiceServiceImpl implements ICrmOtherServiceService
     @Override
     public int insertCrmOtherService(CrmOtherService crmOtherService)
     {
+        crmOtherService.setCustomerName(CrmCustomerNames.require(crmOtherService.getCustomerName()));
         fillResponsibleUserId(crmOtherService);
         crmOtherService.setCreateTime(DateUtils.getNowDate());
         return crmOtherServiceMapper.insertCrmOtherService(crmOtherService);

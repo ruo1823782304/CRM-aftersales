@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Tag, Select } from '@douyinfe/semi-ui';
+import { Button, Select } from '@douyinfe/semi-ui';
 import { IconClose, IconSetting } from '@douyinfe/semi-icons';
 import type { FieldDef, DropZoneType, ValueField, AggType } from './types';
 import { AGG_LABELS } from './types';
@@ -45,24 +45,15 @@ export default function DropZone({
 
   return (
     <div
+      className={`pivot-drop-zone${dragOver ? ' pivot-drop-active' : ''}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      style={{
-        flex: 1,
-        minWidth: 140,
-        minHeight: 52,
-        padding: '6px 10px',
-        border: `1px dashed ${dragOver ? 'var(--semi-color-primary)' : 'var(--semi-color-border)'}`,
-        borderRadius: 4,
-        background: dragOver ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-fill-0)',
-        transition: 'all 0.2s',
-      }}
     >
-      <div style={{ fontSize: 11, color: 'var(--semi-color-text-2)', marginBottom: 6, fontWeight: 500 }}>
+      <div style={{ fontSize: 12, color: 'var(--semi-color-text-1)', marginBottom: 8, fontWeight: 600 }}>
         {title}
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      <div className="pivot-config-fields">
         {items.map(item => {
           const isValue = showAgg && 'agg' in item;
           const v = item as ValueField;
@@ -71,20 +62,17 @@ export default function DropZone({
               key={item.field}
               draggable
               onDragStart={e => handleItemDragStart(e, item)}
-              style={{ cursor: 'grab' }}
+              className={`pivot-config-field${isValue ? ' pivot-config-value' : ''}`}
             >
-              <Tag
-                color="light-blue"
-                size="large"
-                style={{ userSelect: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-              >
-                <span>{(isValue && v.alias) || item.title}</span>
+              <span className="pivot-field-name" title={(isValue && v.alias) || item.title}>{(isValue && v.alias) || item.title}</span>
+              <div className="pivot-field-actions">
                 {isValue && (
                   <Select
                     size="small"
                     value={v.agg}
                     onChange={val => onAggChange?.(item.field, val as AggType)}
-                    style={{ width: 68 }}
+                    className="pivot-agg-select"
+                    aria-label={`${item.title}聚合方式`}
                     borderless
                     optionList={(Object.keys(AGG_LABELS) as AggType[]).map(k => ({
                       value: k,
@@ -93,16 +81,16 @@ export default function DropZone({
                   />
                 )}
                 {isValue && onValueSettingChange && (
-                  <IconSetting
-                    style={{ cursor: 'pointer', fontSize: 12, color: 'var(--semi-color-text-2)' }}
+                  <Button theme="borderless" size="small" icon={<IconSetting />}
+                    aria-label={`设置${item.title}`} title={`设置${item.title}`}
                     onClick={e => { e.stopPropagation(); setEditingField(v); }}
                   />
                 )}
-                <IconClose
-                  style={{ cursor: 'pointer', fontSize: 12, color: 'var(--semi-color-text-2)' }}
+                <Button theme="borderless" size="small" icon={<IconClose />}
+                  aria-label={`移除${item.title}`} title={`移除${item.title}`}
                   onClick={e => { e.stopPropagation(); onRemove(item.field); }}
                 />
-              </Tag>
+              </div>
             </div>
           );
         })}

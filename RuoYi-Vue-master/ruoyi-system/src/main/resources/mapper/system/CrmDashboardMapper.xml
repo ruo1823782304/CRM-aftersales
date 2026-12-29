@@ -26,6 +26,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 </if>
             )
         </if>
+        <include refid="dashboardCustomerSearch"><property name="customerColumn" value="${alias}customer_name"/></include>
+    </sql>
+
+    <sql id="dashboardCustomerSearch">
+        <if test="dashboardQueryTerms != null">
+            <foreach collection="dashboardQueryTerms" item="queryTerm">
+                AND INSTR(LOWER(COALESCE(${customerColumn}, '')), #{queryTerm}) &gt; 0
+            </foreach>
+        </if>
     </sql>
 
     <!-- crm_issue（字段：primary_responsible_user_id, primary_responsible） -->
@@ -43,6 +52,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 </if>
             )
         </if>
+        <include refid="dashboardCustomerSearch"><property name="customerColumn" value="${alias}customer_name"/></include>
     </sql>
 
     <!-- crm_patch（字段：service_manager_user_id, service_manager） -->
@@ -60,6 +70,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 </if>
             )
         </if>
+        <include refid="dashboardCustomerSearch"><property name="customerColumn" value="${alias}customer_name"/></include>
     </sql>
 
     <!-- crm_project_handover（字段：responsible_user_id, service_manager） -->
@@ -77,6 +88,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 </if>
             )
         </if>
+        <include refid="dashboardCustomerSearch"><property name="customerColumn" value="${alias}customer_name"/></include>
     </sql>
 
     <!-- crm_mojiadi（字段：responsible_user_id, service_manager） -->
@@ -94,19 +106,230 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 </if>
             )
         </if>
+        <include refid="dashboardCustomerSearch"><property name="customerColumn" value="${alias}before_customer_name"/></include>
+    </sql>
+
+    <!-- crm_bid_info（字段：responsible_user_id, customer_relation_owner） -->
+    <sql id="scopeBidInfo">
+        <if test="userIds != null">
+            AND (
+                ${alias}responsible_user_id IN
+                <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                <if test="names != null">
+                    OR (
+                        ${alias}responsible_user_id IS NULL
+                        AND ${alias}customer_relation_owner IN
+                        <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                    )
+                </if>
+            )
+        </if>
+        <include refid="dashboardCustomerSearch"><property name="customerColumn" value="${alias}customer_name"/></include>
+    </sql>
+
+    <!-- crm_business_promotion（字段：responsible_user_id, service_manager） -->
+    <sql id="scopeBusinessPromotion">
+        <if test="userIds != null">
+            AND (
+                ${alias}responsible_user_id IN
+                <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                <if test="names != null">
+                    OR (${alias}responsible_user_id IS NULL AND ${alias}service_manager IN
+                    <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>)
+                </if>
+            )
+        </if>
+        <include refid="dashboardCustomerSearch"><property name="customerColumn" value="${alias}customer_name"/></include>
+    </sql>
+
+    <!-- crm_business_lead（双负责人任一命中即可见；ID 仅作优先匹配，姓名兼容旧数据） -->
+    <sql id="scopeBusinessLead">
+        <if test="userIds != null">
+            AND (
+                <foreach collection="userIds" item="_uid" separator=" OR ">
+                    FIND_IN_SET(CAST(#{_uid} AS CHAR), ${alias}responsible_user_ids) &gt; 0
+                </foreach>
+                OR ((${alias}responsible_user_ids IS NULL OR ${alias}responsible_user_ids = '')
+                    AND ${alias}responsible_user_id IN
+                    <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>)
+                <if test="names != null">
+                    OR
+                    <foreach collection="names" item="_name" open="(" separator=" OR " close=")">
+                        (FIND_IN_SET(#{_name}, REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(IFNULL(${alias}customer_relation_owner, ''), '，', ','), '、', ','), '；', ','), ';', ','), '/', ','), '|', ','), ' ', ','), CHAR(9), ','), CHAR(10), ','), CHAR(13), ',')) &gt; 0
+                         OR FIND_IN_SET(#{_name}, REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(IFNULL(${alias}business_owner, ''), '，', ','), '、', ','), '；', ','), ';', ','), '/', ','), '|', ','), ' ', ','), CHAR(9), ','), CHAR(10), ','), CHAR(13), ',')) &gt; 0)
+                    </foreach>
+                </if>
+            )
+        </if>
+        <include refid="dashboardCustomerSearch"><property name="customerColumn" value="${alias}customer_name"/></include>
+    </sql>
+
+    <!-- 仅新签工作台传入；每个逗号分隔条件均须命中客户、合同或产品之一，按字面文本搜索。 -->
+    <sql id="contractDashboardSearch">
+        <if test="dashboardTerms != null">
+            <foreach collection="dashboardTerms" item="term">
+                AND (INSTR(LOWER(COALESCE(${alias}customer_name, '')), #{term}) &gt; 0
+                    OR INSTR(LOWER(COALESCE(${alias}contract_no, '')), #{term}) &gt; 0
+                    OR INSTR(LOWER(COALESCE(${alias}product_mode, '')), #{term}) &gt; 0)
+            </foreach>
+        </if>
     </sql>
 
     <!-- ===== 新签统计 ===== -->
 
-    <!-- 预测新签：按关注标识(focus)分组，仅近期 4 档；预计维护金额求和 + 涉及产品数量计数 -->
+    <!-- 预测新签：按关注标识分组，覆盖计划要求的全部关注区间。 -->
     <select id="selectContractForecast" parameterType="map" resultType="java.util.HashMap">
         SELECT focus,
                COALESCE(SUM(estimated_amount), 0) AS estimatedAmount,
+               COUNT(DISTINCT NULLIF(TRIM(customer_name), '')) AS customerCount,
                COUNT(*) AS productCount
         FROM crm_contract
-        WHERE focus IN ('2周', '4周', '6周', '已超期')
+        WHERE <choose>
+            <when test="focusRanges != null">focus IN
+              <foreach collection="focusRanges" item="range" open="(" separator="," close=")">#{range}</foreach>
+            </when>
+            <otherwise>focus IN ('2周', '4周', '6周', '60天内', '90天内', '已超期')</otherwise>
+          </choose>
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
         GROUP BY focus
+        UNION ALL
+        SELECT '合计' AS focus,
+               COALESCE(SUM(estimated_amount), 0) AS estimatedAmount,
+               COUNT(DISTINCT NULLIF(TRIM(customer_name), '')) AS customerCount,
+               COUNT(*) AS productCount
+        FROM crm_contract
+        WHERE <choose>
+            <when test="focusRanges != null">focus IN
+              <foreach collection="focusRanges" item="range" open="(" separator="," close=")">#{range}</foreach>
+            </when>
+            <otherwise>focus IN ('2周', '4周', '6周', '60天内', '90天内', '已超期')</otherwise>
+          </choose>
+          <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
+    </select>
+
+    <!-- 新签下周为最近周五至下周四。 -->
+    <sql id="contractFriday"><include refid="dashboardFriday"/></sql>
+    <sql id="contractNextWeekRange">
+        ${alias}sign_date &gt;= <include refid="contractFriday"/>
+        AND ${alias}sign_date &lt; DATE_ADD(<include refid="contractFriday"/>, INTERVAL 7 DAY)
+    </sql>
+    <sql id="contractMonthRange">
+        ${alias}sign_date &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+        AND ${alias}sign_date &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH)
+    </sql>
+
+    <select id="selectSigningForecastRows" parameterType="map" resultType="java.util.HashMap">
+        <choose>
+            <when test="moduleType == 'contract'">
+                SELECT CONCAT('contract:', c.id) AS sourceKey, c.id, '新签信息' AS source, '维护' AS category,
+                       c.customer_name AS customerName, c.product_mode AS productName, c.contract_no AS contractNo,
+                       c.responsible, DATE_FORMAT(c.sign_date, '%Y-%m-%d') AS expectedDate,
+                       COALESCE(c.actual_amount, 0) AS amount
+                FROM crm_contract c WHERE COALESCE(c.focus, '') != '已完成' AND c.sign_date IS NOT NULL
+                  <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+                  <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
+            </when>
+            <when test="moduleType == 'business_promotion'">
+                SELECT CONCAT('promotion:', p.id) AS sourceKey, p.id, '商务推广' AS source, '制度包' AS category,
+                       p.customer_name AS customerName, p.product_name AS productName, p.contract_no AS contractNo,
+                       p.publication_name AS publicationName, p.service_manager AS responsible, p.follow_status AS followStatus,
+                       DATE_FORMAT(p.expected_sign_date, '%Y-%m-%d') AS expectedDate,
+                       COALESCE(p.deal_price, p.quotation, 0) AS amount
+                FROM crm_business_promotion p
+                WHERE p.promotion_type = '制度升级' AND p.follow_status = '客服跟进' AND p.expected_sign_date IS NOT NULL
+                  <include refid="scopeHandover"><property name="alias" value="p."/></include>
+            </when>
+            <otherwise>
+                SELECT CONCAT('lead:', b.id) AS sourceKey, b.id, '线索跟进' AS source,
+                       CASE WHEN b.promotion_product = '制度升级' THEN '制度包' ELSE '商务' END AS category,
+                       b.customer_name AS customerName, COALESCE(NULLIF(b.contract_product, ''), b.promotion_product) AS productName,
+                       b.contract_no AS contractNo, b.lead_number AS leadNumber, b.customer_relation_owner AS responsible,
+                       b.promotion_product AS promotionProduct, b.current_stage AS currentStage,
+                       DATE_FORMAT(<choose><when test="forecastKind == 'bid'">b.expected_bid_result_date</when><otherwise>b.expected_sign_date</otherwise></choose>, '%Y-%m-%d') AS expectedDate,
+                       COALESCE(b.output_amount, 0) * 10000 AS amount
+                FROM crm_business_lead b WHERE
+                  <include refid="com.ruoyi.system.mapper.CrmBusinessLeadMapper.activeFollowUpStatus"><property name="alias" value="b."/></include>
+                  AND NOT EXISTS (SELECT 1 FROM crm_bid_info bi WHERE bi.lead_number = b.lead_number
+                      AND <choose><when test="forecastKind == 'bid'">1=1</when><otherwise>bi.contract_signed = '是'</otherwise></choose>)
+                  <if test="forecastKind == 'bid'">AND COALESCE(b.lead_status, '') != '中标' AND b.current_stage = '投标' AND b.expected_bid_result_date IS NOT NULL</if>
+                  <if test="forecastKind != 'bid'">AND b.expected_sign_date IS NOT NULL AND COALESCE(b.promotion_product, '') != '制度升级'</if>
+                  <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectContractPeriodForecast" parameterType="map" resultType="java.util.HashMap">
+        SELECT periods.focus,
+               COALESCE(SUM(c.actual_amount), 0) AS estimatedAmount,
+               COUNT(DISTINCT NULLIF(TRIM(c.customer_name), '')) AS customerCount,
+               COUNT(*) AS productCount
+        FROM crm_contract c
+        CROSS JOIN (SELECT '下周' AS focus UNION ALL SELECT '本月' UNION ALL SELECT '合计') periods
+        WHERE COALESCE(c.focus, '') != '已完成'
+          AND ((periods.focus IN ('下周', '合计') AND <include refid="contractNextWeekRange"><property name="alias" value="c."/></include>)
+            OR (periods.focus IN ('本月', '合计') AND <include refid="contractMonthRange"><property name="alias" value="c."/></include>))
+          <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
+        GROUP BY periods.focus
+    </select>
+
+    <select id="selectContractKeyMetrics" parameterType="map" resultType="java.util.HashMap">
+        SELECT
+          COALESCE(SUM(CASE WHEN c.focus IN ('2周', '4周', '6周', '60天内', '90天内') THEN c.estimated_amount ELSE 0 END), 0) AS within90Amount,
+          COUNT(DISTINCT CASE WHEN c.focus IN ('2周', '4周', '6周', '60天内', '90天内') THEN c.customer_name END) AS within90CustomerCount,
+          SUM(CASE WHEN c.focus IN ('2周', '4周', '6周', '60天内', '90天内') THEN 1 ELSE 0 END) AS within90ModuleCount,
+          COALESCE(SUM(CASE WHEN c.focus = '已超期' THEN c.estimated_amount ELSE 0 END), 0) AS overdueAmount,
+          COUNT(DISTINCT CASE WHEN c.focus = '已超期' THEN c.customer_name END) AS overdueCustomerCount,
+          SUM(CASE WHEN c.focus = '已超期' THEN 1 ELSE 0 END) AS overdueModuleCount,
+          COUNT(DISTINCT CASE WHEN c.id IN (
+            SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>
+          ) AND c.maintain_start IS NOT NULL AND c.maintain_start &lt;= DATE_ADD(CURDATE(), INTERVAL 90 DAY)
+            THEN c.id END) AS anomalyCount,
+          COUNT(DISTINCT CASE WHEN c.id IN (
+            SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>
+          ) AND c.maintain_start IS NOT NULL AND c.maintain_start &lt;= DATE_ADD(CURDATE(), INTERVAL 90 DAY)
+            THEN c.customer_name END) AS anomalyCustomerCount,
+          COUNT(DISTINCT CASE WHEN c.id IN (
+            SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>
+          ) AND c.maintain_start IS NOT NULL AND c.maintain_start &lt;= DATE_ADD(CURDATE(), INTERVAL 90 DAY)
+            THEN c.id END) AS anomalyModuleCount,
+          COALESCE(SUM(CASE WHEN <include refid="contractNextWeekRange"><property name="alias" value="c."/></include>
+                                  AND COALESCE(c.focus, '') != '已完成'
+                            THEN c.actual_amount ELSE 0 END), 0) AS nextWeekAmount,
+          COUNT(DISTINCT CASE WHEN <include refid="contractNextWeekRange"><property name="alias" value="c."/></include>
+                                   AND COALESCE(c.focus, '') != '已完成'
+                              THEN c.customer_name END) AS nextWeekCustomerCount,
+          SUM(CASE WHEN <include refid="contractNextWeekRange"><property name="alias" value="c."/></include>
+                        AND COALESCE(c.focus, '') != '已完成' THEN 1 ELSE 0 END) AS nextWeekModuleCount
+        FROM crm_contract c
+        WHERE 1 = 1
+          <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
+    </select>
+
+    <select id="selectContractNextWeekByCustomer" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(c.customer_name, ''), '未填写') AS customerName,
+               COALESCE(SUM(c.actual_amount), 0) AS amount,
+               COUNT(*) AS roundCount,
+               1 AS customerCount
+        FROM crm_contract c
+        WHERE <include refid="contractNextWeekRange"><property name="alias" value="c."/></include>
+          AND COALESCE(c.focus, '') != '已完成'
+          <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
+        GROUP BY COALESCE(NULLIF(c.customer_name, ''), '未填写')
+        UNION ALL
+        SELECT '合计' AS customerName,
+               COALESCE(SUM(c.actual_amount), 0) AS amount,
+               COUNT(*) AS roundCount,
+               COUNT(DISTINCT COALESCE(NULLIF(c.customer_name, ''), '未填写')) AS customerCount
+        FROM crm_contract c
+        WHERE <include refid="contractNextWeekRange"><property name="alias" value="c."/></include>
+          AND COALESCE(c.focus, '') != '已完成'
+          <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
     </select>
 
     <!-- 预测维度：产品数(COUNT) + 客户数(COUNT DISTINCT customer_name)；应完成=全部，已完成/待完成及其明细各自独立去重 -->
@@ -118,6 +341,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         FROM crm_contract
         WHERE 1=1
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
         UNION ALL
         SELECT '已完成' AS status,
                COUNT(DISTINCT customer_name) AS customerCount,
@@ -126,6 +350,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         FROM crm_contract
         WHERE focus = '已完成'
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
         UNION ALL
         SELECT '待完成' AS status,
                COUNT(DISTINCT customer_name) AS customerCount,
@@ -134,6 +359,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         FROM crm_contract
         WHERE focus != '已完成'
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
         UNION ALL
         SELECT '超期待完成' AS status,
                COUNT(DISTINCT customer_name) AS customerCount,
@@ -146,6 +372,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           AND COALESCE(current_status, '') NOT LIKE '%不再续费%'
           AND COALESCE(current_status, '') NOT LIKE '%不续费%'
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
         UNION ALL
         SELECT '正常待完成' AS status,
                COUNT(DISTINCT customer_name) AS customerCount,
@@ -158,6 +385,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           AND COALESCE(current_status, '') NOT LIKE '%不再续费%'
           AND COALESCE(current_status, '') NOT LIKE '%不续费%'
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
         UNION ALL
         SELECT '不能完成' AS status,
                COUNT(DISTINCT customer_name) AS customerCount,
@@ -171,6 +399,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             OR COALESCE(current_status, '') LIKE '%不续费%'
           )
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
     </select>
 
     <!-- 已完成与预测分析：在已完成范围内，按合同字段「签署金额变更方向」(增加/减少/相等) 分组；
@@ -186,6 +415,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         FROM crm_contract
         WHERE focus = '已完成'
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
         GROUP BY CASE WHEN amount_change_direction IS NULL OR amount_change_direction = '' THEN '未填写'
                       ELSE amount_change_direction END
         ORDER BY FIELD(growthType, '增加', '减少', '相等', '未填写')
@@ -200,6 +430,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         WHERE sign_date IS NOT NULL
           AND YEAR(sign_date) = #{year}
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
         GROUP BY DATE_FORMAT(sign_date, '%Y-%m')
         ORDER BY month
     </select>
@@ -212,6 +443,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         WHERE maintain_start IS NOT NULL
           AND YEAR(maintain_start) = #{year}
           <include refid="scopeResponsible"><property name="alias" value=""/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value=""/></include>
     </select>
 
     <select id="selectContractAnomalyByCategory" parameterType="map" resultType="java.util.HashMap">
@@ -223,6 +455,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         LEFT JOIN crm_contract c ON a.contract_id = c.id
         WHERE a.contract_id IN (SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>)
           <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
         GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
                  COALESCE(NULLIF(a.anomaly_detail, ''), '未填写')
         ORDER BY category
@@ -252,6 +485,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             INNER JOIN crm_contract_anomaly a ON a.contract_id = c.id
             WHERE c.id IN (SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>)
               <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
             GROUP BY c.id
         ) t
         GROUP BY t.responsible, t.customerName
@@ -259,33 +493,229 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         LIMIT 5000
     </select>
 
-    <!-- ===== 开票统计 ===== -->
+    <!-- 周五滚动经营周期；同一 SQL 片段供统计与明细使用，结束边界不含当天。 -->
+    <sql id="dashboardToday">COALESCE(#{asOf}, DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR))</sql>
+    <sql id="dashboardFriday">DATE_SUB(<include refid="dashboardToday"/>, INTERVAL MOD(WEEKDAY(<include refid="dashboardToday"/>) + 3, 7) DAY)</sql>
+    <sql id="dashboardClosedWeekStart">DATE_SUB(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)</sql>
+    <sql id="cashPeriodRange">
+        <choose>
+            <when test="period == 'nextWeek'">
+                ${dateColumn} &gt;= <include refid="dashboardFriday"/>
+                AND ${dateColumn} &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+            </when>
+            <when test="period == 'month'">
+                ${dateColumn} &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+                AND ${dateColumn} &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH)
+            </when>
+            <otherwise>
+                ((${dateColumn} &gt;= <include refid="dashboardFriday"/>
+                  AND ${dateColumn} &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY))
+                 OR (${dateColumn} &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+                     AND ${dateColumn} &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH)))
+            </otherwise>
+        </choose>
+    </sql>
 
-    <!-- 预测开票：按关注标识(focus)分组；旧数据 focus 为空时按应开票时间实时兜底，仅统计近期 4 档 -->
+    <sql id="cashCategory">
+        CASE TRIM(${alias}payment_type)
+            WHEN '维护' THEN '标准维护' WHEN '制度包' THEN '制度升级' WHEN '工单' THEN '商务款'
+            WHEN '标准维护' THEN '标准维护' WHEN '文件交换' THEN '标准维护'
+            WHEN '制度升级' THEN '制度升级' WHEN '商务款项' THEN '商务款' WHEN '商务款' THEN '商务款'
+            WHEN '项目尾款' THEN '项目尾款'
+            ELSE CONCAT('异常分类：', COALESCE(NULLIF(TRIM(${alias}payment_type), ''), '未填写')) END
+    </sql>
+
+    <select id="selectCashPeriodForecast" parameterType="map" resultType="java.util.HashMap">
+        WITH visible_cash AS (
+            SELECT c.id, c.amount, c.customer_name,
+                   CASE WHEN c.need_change = '是' THEN '需要变更' ELSE '无需变更' END AS needChange,
+                   <choose>
+                       <when test="moduleType == 'invoice'">c.expected_invoice_time</when>
+                       <otherwise>c.expected_payment_time</otherwise>
+                   </choose> AS expectedTime
+            FROM <choose><when test="moduleType == 'invoice'">crm_invoice</when><otherwise>crm_payment</otherwise></choose> c
+            WHERE 1 = 1 <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+        )
+        SELECT CASE WHEN periods.focus = '合计' THEN '合计' ELSE c.needChange END AS needChange,
+               periods.focus, COALESCE(SUM(c.amount), 0) AS amount,
+               COUNT(*) AS roundCount, COUNT(DISTINCT c.customer_name) AS customerCount
+        FROM visible_cash c
+        CROSS JOIN (SELECT '下周' AS focus UNION ALL SELECT '本月' UNION ALL SELECT '小计' UNION ALL SELECT '合计') periods
+        WHERE (periods.focus IN ('下周', '小计', '合计')
+               AND c.expectedTime &gt;= <include refid="dashboardFriday"/>
+               AND c.expectedTime &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY))
+           OR (periods.focus IN ('本月', '小计', '合计')
+               AND c.expectedTime &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+               AND c.expectedTime &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH))
+        GROUP BY CASE WHEN periods.focus = '合计' THEN '合计' ELSE c.needChange END, periods.focus
+    </select>
+
+    <select id="selectCashCategoryPeriodForecast" parameterType="map" resultType="java.util.HashMap">
+        WITH visible_cash AS (
+            SELECT c.id, c.amount, c.customer_name,
+                   <include refid="cashCategory"><property name="alias" value="c."/></include> AS category,
+                   <choose>
+                       <when test="moduleType == 'invoice'">c.expected_invoice_time</when>
+                       <otherwise>c.expected_payment_time</otherwise>
+                   </choose> AS expectedTime
+            FROM <choose><when test="moduleType == 'invoice'">crm_invoice</when><otherwise>crm_payment</otherwise></choose> c
+            WHERE 1 = 1 <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+        )
+        , period_cash AS (
+        SELECT c.*, periods.focus
+        FROM visible_cash c
+        CROSS JOIN (SELECT '下周' AS focus UNION ALL SELECT '本月' UNION ALL SELECT '合计') periods
+        WHERE (periods.focus IN ('下周', '小计', '合计')
+               AND c.expectedTime &gt;= <include refid="dashboardFriday"/>
+               AND c.expectedTime &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY))
+           OR (periods.focus IN ('本月', '小计', '合计')
+               AND c.expectedTime &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+               AND c.expectedTime &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH))
+        )
+        SELECT COALESCE(c.category, '合计') AS category,
+               CASE WHEN c.focus = '合计' AND c.category IS NOT NULL THEN '小计' ELSE c.focus END AS focus,
+               COALESCE(SUM(c.amount), 0) AS amount, COUNT(*) AS roundCount,
+               COUNT(DISTINCT NULLIF(TRIM(c.customer_name), '')) AS customerCount
+        FROM period_cash c GROUP BY c.focus, c.category WITH ROLLUP
+        HAVING c.focus IS NOT NULL
+    </select>
+
+    <!-- ===== 开票统计 ===== -->
+    <sql id="invoiceUninvoiced">
+        COALESCE(${alias}invoiced, '否') != '是' AND ${alias}invoice_date IS NULL AND COALESCE(${alias}focus, '') != '已完成'
+    </sql>
+
+    <!-- 预测开票：按是否需要变更 + 关注标识两级分组。 -->
     <select id="selectInvoiceForecast" parameterType="map" resultType="java.util.HashMap">
-        SELECT t.focus,
-               COALESCE(SUM(t.amount), 0) AS amount,
-               COUNT(*) AS roundCount
-        FROM (
-            SELECT amount,
+        WITH normalized AS (
+            SELECT i.amount, i.customer_name,
+                   CASE WHEN i.need_change = '是' THEN '需要变更' ELSE '无需变更' END AS needChange,
                    CASE
-                       WHEN focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN focus
-                       WHEN (focus IS NULL OR focus = '') AND invoice_due_date IS NOT NULL THEN
-                           CASE
-                               WHEN DATEDIFF(invoice_due_date, CURDATE()) &lt; 0 THEN '已超期'
-                               WHEN DATEDIFF(invoice_due_date, CURDATE()) &lt; 14 THEN '2周'
-                               WHEN DATEDIFF(invoice_due_date, CURDATE()) &lt; 28 THEN '4周'
-                               WHEN DATEDIFF(invoice_due_date, CURDATE()) &lt; 42 THEN '6周'
-                               ELSE '未激活'
-                           END
-                       ELSE focus
+                       WHEN i.focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN i.focus
+                       WHEN (i.focus IS NULL OR i.focus = '') AND i.invoice_due_date IS NOT NULL THEN
+                           CASE WHEN DATEDIFF(i.invoice_due_date, CURDATE()) &lt; 0 THEN '已超期'
+                                WHEN DATEDIFF(i.invoice_due_date, CURDATE()) &lt; 14 THEN '2周'
+                                WHEN DATEDIFF(i.invoice_due_date, CURDATE()) &lt; 28 THEN '4周'
+                                WHEN DATEDIFF(i.invoice_due_date, CURDATE()) &lt; 42 THEN '6周'
+                                ELSE '未激活' END
+                       ELSE i.focus
                    END AS focus
             FROM crm_invoice i
             WHERE 1 = 1
               <include refid="scopeResponsible"><property name="alias" value="i."/></include>
+        ), forecast_rows AS (
+            SELECT * FROM normalized WHERE focus IN ('2周', '4周', '6周', '已超期')
+        )
+        SELECT needChange, focus, COALESCE(SUM(amount), 0) AS amount,
+               COUNT(*) AS roundCount, COUNT(DISTINCT customer_name) AS customerCount
+        FROM forecast_rows GROUP BY needChange, focus
+        UNION ALL
+        SELECT needChange, '小计' AS focus, COALESCE(SUM(amount), 0) AS amount,
+               COUNT(*) AS roundCount, COUNT(DISTINCT customer_name) AS customerCount
+        FROM forecast_rows GROUP BY needChange
+        UNION ALL
+        SELECT '合计' AS needChange, '合计' AS focus, COALESCE(SUM(amount), 0) AS amount,
+               COUNT(*) AS roundCount, COUNT(DISTINCT customer_name) AS customerCount
+        FROM forecast_rows
+    </select>
+
+    <select id="selectInvoiceNextWeekByCustomer" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(i.customer_name, ''), '未填写') AS customerName,
+               COALESCE(SUM(i.amount), 0) AS amount, COUNT(*) AS roundCount, 1 AS customerCount
+        FROM crm_invoice i
+        WHERE i.expected_invoice_time &gt;= <include refid="dashboardFriday"/>
+          AND i.expected_invoice_time &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+          <include refid="scopeResponsible"><property name="alias" value="i."/></include>
+        GROUP BY COALESCE(NULLIF(i.customer_name, ''), '未填写')
+        UNION ALL
+        SELECT '合计' AS customerName, COALESCE(SUM(i.amount), 0) AS amount,
+               COUNT(*) AS roundCount,
+               COUNT(DISTINCT COALESCE(NULLIF(i.customer_name, ''), '未填写')) AS customerCount
+        FROM crm_invoice i
+        WHERE i.expected_invoice_time &gt;= <include refid="dashboardFriday"/>
+          AND i.expected_invoice_time &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+          <include refid="scopeResponsible"><property name="alias" value="i."/></include>
+    </select>
+
+    <select id="selectInvoiceKeyMetrics" parameterType="map" resultType="java.util.HashMap">
+        SELECT
+          COALESCE(SUM(CASE WHEN t.focus IN ('2周', '4周', '6周') THEN t.amount ELSE 0 END), 0) AS forecastAmount,
+          COUNT(DISTINCT CASE WHEN t.focus IN ('2周', '4周', '6周') THEN t.customerName END) AS forecastCustomerCount,
+          SUM(CASE WHEN t.focus IN ('2周', '4周', '6周') THEN 1 ELSE 0 END) AS forecastRoundCount,
+          COALESCE(SUM(CASE WHEN t.uninvoiced AND t.expectedInvoiceTime &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+                            AND t.expectedInvoiceTime &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH) THEN t.amount ELSE 0 END), 0) AS monthAmount,
+          COUNT(DISTINCT CASE WHEN t.uninvoiced AND t.expectedInvoiceTime &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+                            AND t.expectedInvoiceTime &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH) THEN t.customerName END) AS monthCustomerCount,
+          SUM(CASE WHEN t.uninvoiced AND t.expectedInvoiceTime &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+                    AND t.expectedInvoiceTime &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH) THEN 1 ELSE 0 END) AS monthRoundCount,
+          SUM(CASE WHEN t.needChange = '需要变更' AND t.focus != '已完成' THEN 1 ELSE 0 END) AS needChangeCount,
+          COUNT(DISTINCT CASE WHEN t.needChange = '需要变更' AND t.focus != '已完成' THEN t.customerName END) AS needChangeCustomerCount,
+          SUM(CASE WHEN t.needChange = '需要变更' AND t.focus != '已完成' THEN 1 ELSE 0 END) AS needChangeRoundCount,
+          COALESCE(SUM(CASE WHEN t.expectedInvoiceTime &gt;= <include refid="dashboardFriday"/>
+                                  AND t.expectedInvoiceTime &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+                                  THEN t.amount ELSE 0 END), 0) AS nextWeekAmount,
+          COUNT(DISTINCT CASE WHEN t.expectedInvoiceTime &gt;= <include refid="dashboardFriday"/>
+                                   AND t.expectedInvoiceTime &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+                                   THEN t.customerName END) AS nextWeekCustomerCount,
+          SUM(CASE WHEN t.expectedInvoiceTime &gt;= <include refid="dashboardFriday"/>
+                        AND t.expectedInvoiceTime &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+                        THEN 1 ELSE 0 END) AS nextWeekRoundCount,
+          (
+            SELECT COUNT(*) FROM crm_invoice_change c
+            LEFT JOIN crm_invoice i2 ON c.invoice_id = i2.id
+            WHERE c.status = '待审批'
+              <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), i2.customer_name)"/></include>
+              <if test="userIds != null">
+                AND (i2.responsible_user_id IN
+                  <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                  <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), i2.responsible) IN
+                    <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                  </if>)
+              </if>
+          ) AS pendingApprovalCount,
+          (
+            SELECT COUNT(DISTINCT COALESCE(NULLIF(c.customer_name, ''), i2.customer_name))
+            FROM crm_invoice_change c LEFT JOIN crm_invoice i2 ON c.invoice_id = i2.id
+            WHERE c.status = '待审批'
+              <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), i2.customer_name)"/></include>
+              <if test="userIds != null">
+                AND (i2.responsible_user_id IN
+                  <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                  <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), i2.responsible) IN
+                    <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                  </if>)
+              </if>
+          ) AS pendingApprovalCustomerCount,
+          (
+            SELECT COUNT(*) FROM crm_invoice_change c
+            LEFT JOIN crm_invoice i2 ON c.invoice_id = i2.id
+            WHERE c.status = '待审批'
+              <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), i2.customer_name)"/></include>
+              <if test="userIds != null">
+                AND (i2.responsible_user_id IN
+                  <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                  <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), i2.responsible) IN
+                    <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                  </if>)
+              </if>
+          ) AS pendingApprovalRoundCount
+        FROM (
+          SELECT i.amount, i.customer_name AS customerName, i.expected_invoice_time AS expectedInvoiceTime,
+                 (<include refid="invoiceUninvoiced"><property name="alias" value="i."/></include>) AS uninvoiced,
+                 CASE WHEN i.need_change = '是' THEN '需要变更' ELSE '无需变更' END AS needChange,
+                 CASE
+                   WHEN i.focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN i.focus
+                   WHEN (i.focus IS NULL OR i.focus = '') AND i.invoice_due_date IS NOT NULL THEN
+                     CASE WHEN DATEDIFF(i.invoice_due_date, CURDATE()) &lt; 0 THEN '已超期'
+                          WHEN DATEDIFF(i.invoice_due_date, CURDATE()) &lt; 14 THEN '2周'
+                          WHEN DATEDIFF(i.invoice_due_date, CURDATE()) &lt; 28 THEN '4周'
+                          WHEN DATEDIFF(i.invoice_due_date, CURDATE()) &lt; 42 THEN '6周'
+                          ELSE '未激活' END
+                   ELSE COALESCE(i.focus, '未激活') END AS focus
+          FROM crm_invoice i
+          WHERE 1 = 1
+            <include refid="scopeResponsible"><property name="alias" value="i."/></include>
         ) t
-        WHERE t.focus IN ('2周', '4周', '6周', '已超期')
-        GROUP BY t.focus
     </select>
 
     <select id="selectInvoicePendingChangeDetails" parameterType="map" resultType="java.util.HashMap">
@@ -300,10 +730,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                DATE_FORMAT(c.changed_time, '%Y-%m-%d') AS afterTime
         FROM crm_invoice_change c
         LEFT JOIN crm_invoice i ON c.invoice_id = i.id
-        WHERE c.status != '已完结'
-          <include refid="scopeResponsible"><property name="alias" value="i."/></include>
+        WHERE c.status = '待审批'
+          <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), i.customer_name)"/></include>
+          <if test="userIds != null">
+            AND (i.responsible_user_id IN
+              <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+              <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), i.responsible) IN
+                <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+              </if>)
+          </if>
         ORDER BY c.create_time DESC, c.id DESC
-        LIMIT 5000
     </select>
 
     <!-- 月度应开票：按 invoice_due_date（应开票时间）分月汇总 amount
@@ -356,31 +792,136 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!-- ===== 回款统计 ===== -->
 
-    <!-- 预测回款：按关注标识(focus)分组；旧数据 focus 为空时按应回款时间实时兜底，仅统计近期 4 档 -->
+    <!-- 预测回款：按是否需要变更 + 关注标识两级分组。 -->
     <select id="selectPaymentForecast" parameterType="map" resultType="java.util.HashMap">
-        SELECT t.focus,
-               COALESCE(SUM(t.amount), 0) AS amount,
-               COUNT(*) AS roundCount
-        FROM (
-            SELECT amount,
+        WITH normalized AS (
+            SELECT p.amount, p.customer_name,
+                   CASE WHEN p.need_change = '是' THEN '需要变更' ELSE '无需变更' END AS needChange,
                    CASE
-                       WHEN focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN focus
-                       WHEN (focus IS NULL OR focus = '') AND payment_due_date IS NOT NULL THEN
-                           CASE
-                               WHEN DATEDIFF(payment_due_date, CURDATE()) &lt; 0 THEN '已超期'
-                               WHEN DATEDIFF(payment_due_date, CURDATE()) &lt; 14 THEN '2周'
-                               WHEN DATEDIFF(payment_due_date, CURDATE()) &lt; 28 THEN '4周'
-                               WHEN DATEDIFF(payment_due_date, CURDATE()) &lt; 42 THEN '6周'
-                               ELSE '未激活'
-                           END
-                       ELSE focus
+                       WHEN p.focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN p.focus
+                       WHEN (p.focus IS NULL OR p.focus = '') AND p.payment_due_date IS NOT NULL THEN
+                           CASE WHEN DATEDIFF(p.payment_due_date, CURDATE()) &lt; 0 THEN '已超期'
+                                WHEN DATEDIFF(p.payment_due_date, CURDATE()) &lt; 14 THEN '2周'
+                                WHEN DATEDIFF(p.payment_due_date, CURDATE()) &lt; 28 THEN '4周'
+                                WHEN DATEDIFF(p.payment_due_date, CURDATE()) &lt; 42 THEN '6周'
+                                ELSE '未激活' END
+                       ELSE p.focus
                    END AS focus
             FROM crm_payment p
             WHERE 1 = 1
               <include refid="scopeResponsible"><property name="alias" value="p."/></include>
+        ), forecast_rows AS (
+            SELECT * FROM normalized WHERE focus IN ('2周', '4周', '6周', '已超期')
+        )
+        SELECT needChange, focus, COALESCE(SUM(amount), 0) AS amount,
+               COUNT(*) AS roundCount, COUNT(DISTINCT customer_name) AS customerCount
+        FROM forecast_rows GROUP BY needChange, focus
+        UNION ALL
+        SELECT needChange, '小计' AS focus, COALESCE(SUM(amount), 0) AS amount,
+               COUNT(*) AS roundCount, COUNT(DISTINCT customer_name) AS customerCount
+        FROM forecast_rows GROUP BY needChange
+        UNION ALL
+        SELECT '合计' AS needChange, '合计' AS focus, COALESCE(SUM(amount), 0) AS amount,
+               COUNT(*) AS roundCount, COUNT(DISTINCT customer_name) AS customerCount
+        FROM forecast_rows
+    </select>
+
+    <select id="selectPaymentKeyMetrics" parameterType="map" resultType="java.util.HashMap">
+        SELECT
+          COALESCE(SUM(CASE WHEN t.focus IN ('2周', '4周', '6周') THEN t.amount ELSE 0 END), 0) AS forecastAmount,
+          COUNT(DISTINCT CASE WHEN t.focus IN ('2周', '4周', '6周') THEN t.customerName END) AS forecastCustomerCount,
+          SUM(CASE WHEN t.focus IN ('2周', '4周', '6周') THEN 1 ELSE 0 END) AS forecastRoundCount,
+          COALESCE(SUM(CASE WHEN t.focus = '已超期' THEN t.amount ELSE 0 END), 0) AS overdueAmount,
+          COUNT(DISTINCT CASE WHEN t.focus = '已超期' THEN t.customerName END) AS overdueCustomerCount,
+          SUM(CASE WHEN t.focus = '已超期' THEN 1 ELSE 0 END) AS overdueRoundCount,
+          SUM(CASE WHEN t.needChange = '需要变更' AND t.focus != '已完成' THEN 1 ELSE 0 END) AS needChangeCount,
+          COUNT(DISTINCT CASE WHEN t.needChange = '需要变更' AND t.focus != '已完成' THEN t.customerName END) AS needChangeCustomerCount,
+          SUM(CASE WHEN t.needChange = '需要变更' AND t.focus != '已完成' THEN 1 ELSE 0 END) AS needChangeRoundCount,
+          COALESCE(SUM(CASE WHEN t.expectedPaymentTime &gt;= <include refid="dashboardFriday"/>
+                                  AND t.expectedPaymentTime &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+                                  THEN t.amount ELSE 0 END), 0) AS nextWeekAmount,
+          COUNT(DISTINCT CASE WHEN t.expectedPaymentTime &gt;= <include refid="dashboardFriday"/>
+                                   AND t.expectedPaymentTime &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+                                   THEN t.customerName END) AS nextWeekCustomerCount,
+          SUM(CASE WHEN t.expectedPaymentTime &gt;= <include refid="dashboardFriday"/>
+                        AND t.expectedPaymentTime &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+                        THEN 1 ELSE 0 END) AS nextWeekRoundCount,
+          (
+            SELECT COUNT(*)
+            FROM crm_payment_change c
+            LEFT JOIN crm_payment p2 ON c.payment_id = p2.id
+            WHERE c.status = '待审批'
+              <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), p2.customer_name)"/></include>
+              <if test="userIds != null">
+                AND (p2.responsible_user_id IN
+                  <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                  <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), p2.responsible) IN
+                    <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                  </if>)
+              </if>
+          ) AS pendingApprovalCount,
+          (
+            SELECT COUNT(DISTINCT COALESCE(NULLIF(c.customer_name, ''), p2.customer_name))
+            FROM crm_payment_change c
+            LEFT JOIN crm_payment p2 ON c.payment_id = p2.id
+            WHERE c.status = '待审批'
+              <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), p2.customer_name)"/></include>
+              <if test="userIds != null">
+                AND (p2.responsible_user_id IN
+                  <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                  <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), p2.responsible) IN
+                    <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                  </if>)
+              </if>
+          ) AS pendingApprovalCustomerCount,
+          (
+            SELECT COUNT(*)
+            FROM crm_payment_change c
+            LEFT JOIN crm_payment p2 ON c.payment_id = p2.id
+            WHERE c.status = '待审批'
+              <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), p2.customer_name)"/></include>
+              <if test="userIds != null">
+                AND (p2.responsible_user_id IN
+                  <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                  <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), p2.responsible) IN
+                    <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                  </if>)
+              </if>
+          ) AS pendingApprovalRoundCount
+        FROM (
+          SELECT p.amount, p.customer_name AS customerName, p.expected_payment_time AS expectedPaymentTime,
+                 CASE WHEN p.need_change = '是' THEN '需要变更' ELSE '无需变更' END AS needChange,
+                 CASE
+                   WHEN p.focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN p.focus
+                   WHEN (p.focus IS NULL OR p.focus = '') AND p.payment_due_date IS NOT NULL THEN
+                     CASE WHEN DATEDIFF(p.payment_due_date, CURDATE()) &lt; 0 THEN '已超期'
+                          WHEN DATEDIFF(p.payment_due_date, CURDATE()) &lt; 14 THEN '2周'
+                          WHEN DATEDIFF(p.payment_due_date, CURDATE()) &lt; 28 THEN '4周'
+                          WHEN DATEDIFF(p.payment_due_date, CURDATE()) &lt; 42 THEN '6周'
+                          ELSE '未激活' END
+                   ELSE COALESCE(p.focus, '未激活') END AS focus
+          FROM crm_payment p
+          WHERE 1 = 1
+            <include refid="scopeResponsible"><property name="alias" value="p."/></include>
         ) t
-        WHERE t.focus IN ('2周', '4周', '6周', '已超期')
-        GROUP BY t.focus
+    </select>
+
+    <select id="selectPaymentNextWeekByCustomer" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(p.customer_name, ''), '未填写') AS customerName,
+               COALESCE(SUM(p.amount), 0) AS amount, COUNT(*) AS roundCount, 1 AS customerCount
+        FROM crm_payment p
+        WHERE p.expected_payment_time &gt;= <include refid="dashboardFriday"/>
+          AND p.expected_payment_time &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+          <include refid="scopeResponsible"><property name="alias" value="p."/></include>
+        GROUP BY COALESCE(NULLIF(p.customer_name, ''), '未填写')
+        UNION ALL
+        SELECT '合计' AS customerName, COALESCE(SUM(p.amount), 0) AS amount,
+               COUNT(*) AS roundCount,
+               COUNT(DISTINCT COALESCE(NULLIF(p.customer_name, ''), '未填写')) AS customerCount
+        FROM crm_payment p
+        WHERE p.expected_payment_time &gt;= <include refid="dashboardFriday"/>
+          AND p.expected_payment_time &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+          <include refid="scopeResponsible"><property name="alias" value="p."/></include>
     </select>
 
     <select id="selectPaymentPendingChangeDetails" parameterType="map" resultType="java.util.HashMap">
@@ -395,10 +936,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                DATE_FORMAT(c.changed_time, '%Y-%m-%d') AS afterTime
         FROM crm_payment_change c
         LEFT JOIN crm_payment p ON c.payment_id = p.id
-        WHERE c.status != '已完结'
-          <include refid="scopeResponsible"><property name="alias" value="p."/></include>
+        WHERE c.status = '待审批'
+          <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), p.customer_name)"/></include>
+          <if test="userIds != null">
+            AND (p.responsible_user_id IN
+              <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+              <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), p.responsible) IN
+                <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+              </if>)
+          </if>
         ORDER BY c.create_time DESC, c.id DESC
-        LIMIT 5000
     </select>
 
     <!-- 月度应回款：按 payment_due_date（应回款时间）分月汇总 amount
@@ -451,9 +998,65 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!-- ===== 售后问题 ===== -->
 
+    <sql id="dashboardWeekStart">
+        DATE_SUB(DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR), INTERVAL WEEKDAY(DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR)) DAY)
+    </sql>
+    <sql id="issueRows">
+        (SELECT ranked.* FROM (
+            SELECT src.*, ROW_NUMBER() OVER (PARTITION BY COALESCE(NULLIF(TRIM(src.issue_no), ''), CONCAT('#id:', src.id))
+                ORDER BY COALESCE(src.update_time, src.create_time) DESC, src.id DESC) AS issueRowNumber
+            FROM crm_issue src
+        ) ranked WHERE issueRowNumber = 1)
+    </sql>
+    <sql id="issueWeekClosed">
+        ${alias}issue_status = '关闭'
+    </sql>
+    <sql id="issueCohort">
+        CASE WHEN ${alias}retain_nature = '新增问题' THEN '本周新增问题'
+             WHEN ${alias}retain_nature = '历史问题' THEN '历史问题' ELSE '其他留存性质' END
+    </sql>
+
+    <sql id="issueWeekNew">
+        ${alias}retain_nature = '新增问题'
+    </sql>
+    <sql id="mojiadiWeekNew">
+        TRIM(${alias}focus_type) = '本周新增'
+    </sql>
+    <sql id="dashboardWeekRange">
+        DATE_FORMAT(<include refid="dashboardWeekStart"/>, '%Y-%m-%d') AS weekStart,
+        DATE_FORMAT((<include refid="dashboardWeekStart"/>) + INTERVAL 6 DAY, '%Y-%m-%d') AS weekEnd
+    </sql>
+
+    <select id="selectIssueKeyMetrics" parameterType="map" resultType="java.util.HashMap">
+        SELECT COUNT(*) AS totalCount,
+               SUM(CASE WHEN <include refid="issueWeekClosed"><property name="alias" value=""/></include> THEN 1 ELSE 0 END) AS weekClosedCount,
+               SUM(CASE WHEN <include refid="issueWeekClosed"><property name="alias" value=""/></include> AND retain_nature = '新增问题' THEN 1 ELSE 0 END) AS weekClosedNewCount,
+               SUM(CASE WHEN <include refid="issueWeekClosed"><property name="alias" value=""/></include> AND retain_nature = '历史问题' THEN 1 ELSE 0 END) AS weekClosedHistoricalCount,
+               <include refid="dashboardWeekRange"/>,
+               SUM(CASE WHEN <include refid="issueWeekNew"><property name="alias" value=""/></include> THEN 1 ELSE 0 END) AS weekNewCount,
+               SUM(CASE WHEN retain_nature = '历史问题' THEN 1 ELSE 0 END) AS historicalCount,
+               COUNT(DISTINCT NULLIF(TRIM(customer_name), '')) AS totalCustomerCount,
+               COUNT(DISTINCT NULLIF(TRIM(product_solution), '')) AS totalProductCount,
+               SUM(CASE WHEN issue_status IN ('待分配', '待解决', '待审核', '待验证', '审核打回到分配人', '验证打回到分配人') THEN 1 ELSE 0 END) AS pendingCount,
+               COUNT(DISTINCT CASE WHEN issue_status IN ('待分配', '待解决', '待审核', '待验证', '审核打回到分配人', '验证打回到分配人') THEN NULLIF(TRIM(customer_name), '') END) AS pendingCustomerCount,
+               COUNT(DISTINCT CASE WHEN issue_status IN ('待分配', '待解决', '待审核', '待验证', '审核打回到分配人', '验证打回到分配人') THEN NULLIF(TRIM(product_solution), '') END) AS pendingProductCount,
+               SUM(CASE WHEN anomaly_situation IS NOT NULL
+                              AND TRIM(anomaly_situation) NOT IN ('', '无', '无问题') THEN 1 ELSE 0 END) AS anomalyCount,
+               COUNT(DISTINCT CASE WHEN anomaly_situation IS NOT NULL
+                              AND TRIM(anomaly_situation) NOT IN ('', '无', '无问题') THEN NULLIF(TRIM(customer_name), '') END) AS anomalyCustomerCount,
+               COUNT(DISTINCT CASE WHEN anomaly_situation IS NOT NULL
+                              AND TRIM(anomaly_situation) NOT IN ('', '无', '无问题') THEN NULLIF(TRIM(product_solution), '') END) AS anomalyProductCount,
+               SUM(CASE WHEN is_starred = 1 THEN 1 ELSE 0 END) AS starredCount,
+               COUNT(DISTINCT CASE WHEN is_starred = 1 THEN NULLIF(TRIM(customer_name), '') END) AS starredCustomerCount,
+               COUNT(DISTINCT CASE WHEN is_starred = 1 THEN NULLIF(TRIM(product_solution), '') END) AS starredProductCount
+        FROM <include refid="issueRows"/> issues
+        WHERE 1 = 1
+          <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
+    </select>
+
     <select id="selectIssueAnomalyStats" parameterType="map" resultType="java.util.HashMap">
         SELECT anomaly_situation AS category, COUNT(*) AS count
-        FROM crm_issue
+        FROM <include refid="issueRows"/> issues
         WHERE anomaly_situation IS NOT NULL
           AND trim(anomaly_situation) NOT IN ('', '无', '无问题')
           <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
@@ -468,7 +1071,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                title,
                anomaly_situation AS anomalyType,
                current_progress AS currentProgress
-        FROM crm_issue
+        FROM <include refid="issueRows"/> issues
         WHERE anomaly_situation IS NOT NULL
           AND trim(anomaly_situation) NOT IN ('', '无', '无问题')
           <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
@@ -478,29 +1081,31 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!-- 问题汇总：按问题状态(issue_status)分组计数 -->
     <select id="selectIssueStatusSummary" parameterType="map" resultType="java.util.HashMap">
-        SELECT issue_status AS status, COUNT(*) AS count
-        FROM crm_issue
-        WHERE issue_status IS NOT NULL
-          AND issue_status != ''
+        SELECT <include refid="issueCohort"><property name="alias" value=""/></include> AS cohort,
+               COALESCE(NULLIF(issue_status, ''), '未填写') AS status, COUNT(*) AS count
+        FROM <include refid="issueRows"/> issues
+        WHERE 1 = 1
           <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
-        GROUP BY issue_status
+        GROUP BY cohort, status
     </select>
 
     <!-- 问题处理情况：按客户经理(primary_responsible)分组，各状态拆列计数 -->
     <select id="selectIssueByManager" parameterType="map" resultType="java.util.HashMap">
-        SELECT primary_responsible AS manager,
+        SELECT COALESCE(NULLIF(primary_responsible, ''), '未填写') AS manager,
+               <include refid="issueCohort"><property name="alias" value=""/></include> AS cohort,
                COUNT(*) AS total,
-               SUM(CASE WHEN issue_status = '技术支持处理中' THEN 1 ELSE 0 END) AS techSupport,
-               SUM(CASE WHEN issue_status = '客户验证中' THEN 1 ELSE 0 END) AS customerVerify,
-               SUM(CASE WHEN issue_status = '研发处理中' THEN 1 ELSE 0 END) AS rdProcessing,
-               SUM(CASE WHEN issue_status = '客服沟通中' THEN 1 ELSE 0 END) AS serviceComm,
-               SUM(CASE WHEN issue_status = '已解决' THEN 1 ELSE 0 END) AS resolved,
-               SUM(CASE WHEN issue_status = '挂起' THEN 1 ELSE 0 END) AS suspended
-        FROM crm_issue
-        WHERE primary_responsible IS NOT NULL
-          AND primary_responsible != ''
+               SUM(CASE WHEN issue_status = '待分配' THEN 1 ELSE 0 END) AS pendingAssignment,
+               SUM(CASE WHEN issue_status = '待解决' THEN 1 ELSE 0 END) AS pendingResolution,
+               SUM(CASE WHEN issue_status = '待审核' THEN 1 ELSE 0 END) AS pendingReview,
+               SUM(CASE WHEN issue_status = '待验证' THEN 1 ELSE 0 END) AS pendingVerification,
+               SUM(CASE WHEN issue_status = '审核打回到分配人' THEN 1 ELSE 0 END) AS reviewReturned,
+               SUM(CASE WHEN issue_status = '验证打回到分配人' THEN 1 ELSE 0 END) AS verificationReturned,
+               SUM(CASE WHEN issue_status = '关闭' THEN 1 ELSE 0 END) AS closed,
+               SUM(CASE WHEN COALESCE(issue_status, '') NOT IN ('待分配', '待解决', '待审核', '待验证', '审核打回到分配人', '验证打回到分配人', '关闭') THEN 1 ELSE 0 END) AS legacy
+        FROM <include refid="issueRows"/> issues
+        WHERE 1 = 1
           <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
-        GROUP BY primary_responsible
+        GROUP BY manager, cohort
         ORDER BY total DESC
     </select>
 
@@ -509,9 +1114,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!-- 补丁推送情况：按客户经理(service_manager)分组，应推送/实际推送/未推送计数 -->
     <select id="selectPatchByManager" parameterType="map" resultType="java.util.HashMap">
         SELECT service_manager AS manager,
-               COUNT(*) AS shouldPush,
-               SUM(CASE WHEN patch_push_time IS NOT NULL THEN 1 ELSE 0 END) AS pushed,
-               SUM(CASE WHEN patch_push_time IS NULL THEN 1 ELSE 0 END) AS notPushed
+               SUM(CASE WHEN (push_status IS NULL OR push_status != '确认不推送') THEN 1 ELSE 0 END) AS shouldPush,
+               SUM(CASE WHEN push_status = '已推送' THEN 1 ELSE 0 END) AS pushed,
+               SUM(CASE WHEN (push_status IS NULL OR push_status = '未推送') THEN 1 ELSE 0 END) AS notPushed
         FROM crm_patch
         WHERE service_manager IS NOT NULL
           AND service_manager != ''
@@ -521,11 +1126,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <select id="selectPatchOverallStats" parameterType="map" resultType="java.util.HashMap">
-        SELECT COUNT(DISTINCT patch_version) AS patchVersionCount,
+        SELECT COUNT(DISTINCT COALESCE(NULLIF(patch_version, ''), '未填写')) AS patchVersionCount,
                COUNT(DISTINCT customer_name) AS customerCount,
-               COUNT(*) AS shouldPushCustomerCount,
-               SUM(CASE WHEN patch_push_time IS NOT NULL THEN 1 ELSE 0 END) AS pushedCustomerCount,
+               SUM(CASE WHEN (push_status IS NULL OR push_status != '确认不推送') THEN 1 ELSE 0 END) AS shouldPushCustomerCount,
+               SUM(CASE WHEN push_status = '已推送' THEN 1 ELSE 0 END) AS pushedCustomerCount,
+               SUM(CASE WHEN push_status = '确认不推送' THEN 1 ELSE 0 END) AS noPushCustomerCount,
+               SUM(CASE WHEN (push_status IS NULL OR push_status = '未推送') THEN 1 ELSE 0 END) AS notPushedCustomerCount,
                SUM(CASE WHEN receiver_confirmed = '是' THEN 1 ELSE 0 END) AS confirmedReceived,
+               SUM(CASE WHEN receiver_confirmed != '是' OR receiver_confirmed IS NULL THEN 1 ELSE 0 END) AS unconfirmedReceived,
                SUM(CASE WHEN updated = '是' THEN 1 ELSE 0 END) AS updatedCount,
                SUM(CASE WHEN updated != '是' OR updated IS NULL THEN 1 ELSE 0 END) AS notUpdatedCount
         FROM crm_patch
@@ -537,9 +1145,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         SELECT COALESCE(NULLIF(product_module, ''), '未填写') AS productModule,
                COUNT(DISTINCT patch_version) AS patchVersionCount,
                COUNT(DISTINCT customer_name) AS customerCount,
-               COUNT(*) AS shouldPushCustomerCount,
-               SUM(CASE WHEN patch_push_time IS NOT NULL THEN 1 ELSE 0 END) AS pushedCustomerCount,
-               SUM(CASE WHEN patch_push_time IS NULL THEN 1 ELSE 0 END) AS notPushedCustomerCount,
+               SUM(CASE WHEN (push_status IS NULL OR push_status != '确认不推送') THEN 1 ELSE 0 END) AS shouldPushCustomerCount,
+               SUM(CASE WHEN push_status = '已推送' THEN 1 ELSE 0 END) AS pushedCustomerCount,
+               SUM(CASE WHEN (push_status IS NULL OR push_status = '未推送') THEN 1 ELSE 0 END) AS notPushedCustomerCount,
                SUM(CASE WHEN receiver_confirmed = '是' THEN 1 ELSE 0 END) AS confirmedReceived,
                SUM(CASE WHEN updated = '是' THEN 1 ELSE 0 END) AS updatedCount,
                SUM(CASE WHEN updated != '是' OR updated IS NULL THEN 1 ELSE 0 END) AS notUpdatedCount
@@ -550,25 +1158,69 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         ORDER BY patchVersionCount DESC, shouldPushCustomerCount DESC, productModule
     </select>
 
-    <select id="selectPatchTaskModuleStats" parameterType="map" resultType="java.util.HashMap">
-        SELECT COALESCE(NULLIF(t.product_module, ''), '未填写') AS productModule,
-               COALESCE(NULLIF(t.patch_version, ''), '未填写') AS patchVersion,
-               COALESCE(NULLIF(t.version, ''), '未填写') AS version,
-               COALESCE(NULLIF(t.ops_patch_version, ''), '') AS opsPatchVersion,
-               DATE_FORMAT(MIN(t.suggest_update_time), '%Y-%m-%d') AS suggestUpdateTime,
-               COUNT(DISTINCT t.id) AS taskCount,
-               COUNT(d.id) AS shouldPushCustomerCount,
-               SUM(CASE WHEN d.status = '已确认' THEN 1 ELSE 0 END) AS confirmedCustomerCount,
-               SUM(CASE WHEN d.id IS NOT NULL AND (d.status != '已确认' OR d.status IS NULL) THEN 1 ELSE 0 END) AS pendingCustomerCount
-        FROM crm_patch_task t
-        LEFT JOIN crm_patch_task_detail d ON d.task_id = t.id
-        WHERE COALESCE(t.suggest_update_time, t.create_time) IS NOT NULL
-          AND YEAR(COALESCE(t.suggest_update_time, t.create_time)) = #{year}
-        GROUP BY COALESCE(NULLIF(t.product_module, ''), '未填写'),
-                 COALESCE(NULLIF(t.patch_version, ''), '未填写'),
-                 COALESCE(NULLIF(t.version, ''), '未填写'),
-                 COALESCE(NULLIF(t.ops_patch_version, ''), '')
-        ORDER BY MIN(COALESCE(t.suggest_update_time, t.create_time)) DESC, productModule, patchVersion
+    <!-- 补丁推送周期按下发通知时间归属，历史记录未填写时按创建时间。 -->
+    <sql id="patchPeriodDate">COALESCE(${alias}patch_notify_time, ${alias}create_time)</sql>
+
+    <sql id="patchMonthStart">DATE_FORMAT(CURDATE(), '%Y-%m-01')</sql>
+    <sql id="patchMonthEnd">DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)</sql>
+    <sql id="patchYearStart">MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)</sql>
+    <sql id="patchYearEnd">MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1)</sql>
+    <sql id="patchPeriodCounts">
+        COALESCE(SUM(CASE WHEN <include refid="patchPeriodDate"><property name="alias" value=""/></include> &gt;= <include refid="${start}"/>
+            AND <include refid="patchPeriodDate"><property name="alias" value=""/></include> &lt; <include refid="${end}"/>
+            AND (push_status IS NULL OR push_status != '确认不推送') THEN 1 ELSE 0 END), 0) AS ${period}ShouldPush,
+        COALESCE(SUM(CASE WHEN <include refid="patchPeriodDate"><property name="alias" value=""/></include> &gt;= <include refid="${start}"/>
+            AND <include refid="patchPeriodDate"><property name="alias" value=""/></include> &lt; <include refid="${end}"/>
+            AND push_status = '已推送' THEN 1 ELSE 0 END), 0) AS ${period}Pushed,
+        COALESCE(SUM(CASE WHEN <include refid="patchPeriodDate"><property name="alias" value=""/></include> &gt;= <include refid="${start}"/>
+            AND <include refid="patchPeriodDate"><property name="alias" value=""/></include> &lt; <include refid="${end}"/>
+            AND (push_status IS NULL OR push_status = '未推送') THEN 1 ELSE 0 END), 0) AS ${period}NotPushed,
+        COUNT(DISTINCT CASE WHEN <include refid="patchPeriodDate"><property name="alias" value=""/></include> &gt;= <include refid="${start}"/>
+            AND <include refid="patchPeriodDate"><property name="alias" value=""/></include> &lt; <include refid="${end}"/>
+            AND (push_status IS NULL OR push_status != '确认不推送') THEN NULLIF(customer_name, '') END) AS ${period}ShouldCustomers,
+        COUNT(DISTINCT CASE WHEN <include refid="patchPeriodDate"><property name="alias" value=""/></include> &gt;= <include refid="${start}"/>
+            AND <include refid="patchPeriodDate"><property name="alias" value=""/></include> &lt; <include refid="${end}"/>
+            AND (push_status IS NULL OR push_status = '未推送') THEN NULLIF(customer_name, '') END) AS ${period}NotPushedCustomers,
+        COUNT(DISTINCT CASE WHEN <include refid="patchPeriodDate"><property name="alias" value=""/></include> &gt;= <include refid="${start}"/>
+            AND <include refid="patchPeriodDate"><property name="alias" value=""/></include> &lt; <include refid="${end}"/>
+            AND (push_status IS NULL OR push_status != '确认不推送') THEN NULLIF(patch_version, '') END) AS ${period}PatchCount,
+            COUNT(DISTINCT CASE WHEN <include refid="patchPeriodDate"><property name="alias" value=""/></include> &gt;= <include refid="${start}"/>
+            AND <include refid="patchPeriodDate"><property name="alias" value=""/></include> &lt; <include refid="${end}"/>
+            THEN NULLIF(TRIM(product_module), '') END) AS ${period}ProductCount,
+        COUNT(DISTINCT CASE WHEN <include refid="patchPeriodDate"><property name="alias" value=""/></include> &gt;= <include refid="${start}"/>
+            AND <include refid="patchPeriodDate"><property name="alias" value=""/></include> &lt; <include refid="${end}"/>
+            AND push_status = '已推送' THEN NULLIF(TRIM(customer_name), '') END) AS ${period}PushedCustomers,
+    </sql>
+
+    <!-- 同一查询按固定维度分组；总计直接去重，不能累加各模块的客户数或版本数。 -->
+    <select id="selectPatchVersionStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT
+        <choose>
+            <when test="dimension == 'total'"/>
+            <when test="dimension == 'customer'">COALESCE(NULLIF(customer_name, ''), '未填写') AS customerName,</when>
+            <when test="dimension == 'version'">COALESCE(NULLIF(patch_version, ''), '未填写') AS patchVersion,</when>
+            <when test="dimension == 'module'">COALESCE(NULLIF(product_module, ''), '未填写') AS productModule,</when>
+            <otherwise>COALESCE(NULLIF(product_module, ''), '未填写') AS productModule,
+                COALESCE(NULLIF(patch_version, ''), '未填写') AS patchVersion,</otherwise>
+        </choose>
+        <include refid="patchPeriodCounts"><property name="period" value="week"/>
+            <property name="start" value="dashboardClosedWeekStart"/><property name="end" value="dashboardFriday"/></include>
+        <include refid="patchPeriodCounts"><property name="period" value="month"/>
+            <property name="start" value="patchMonthStart"/><property name="end" value="patchMonthEnd"/></include>
+        <include refid="patchPeriodCounts"><property name="period" value="year"/>
+            <property name="start" value="patchYearStart"/><property name="end" value="patchYearEnd"/></include>
+        COUNT(*) AS taskCount
+        FROM crm_patch
+        WHERE 1 = 1
+          <include refid="scopeServiceManager"><property name="alias" value=""/></include>
+        <choose>
+            <when test="dimension == 'total'"/>
+            <when test="dimension == 'customer'">GROUP BY COALESCE(NULLIF(customer_name, ''), '未填写') ORDER BY customerName</when>
+            <when test="dimension == 'version'">GROUP BY COALESCE(NULLIF(patch_version, ''), '未填写') ORDER BY patchVersion</when>
+            <when test="dimension == 'module'">GROUP BY COALESCE(NULLIF(product_module, ''), '未填写') ORDER BY productModule</when>
+            <otherwise>GROUP BY COALESCE(NULLIF(product_module, ''), '未填写'), COALESCE(NULLIF(patch_version, ''), '未填写')
+                ORDER BY productModule, patchVersion</otherwise>
+        </choose>
     </select>
 
     <select id="selectPatchDetails" parameterType="map" resultType="java.util.HashMap">
@@ -591,13 +1243,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <select id="selectPatchMonthlyStats" parameterType="map" resultType="java.util.HashMap">
-        SELECT DATE_FORMAT(suggest_update_time, '%Y-%m') AS month,
-               COUNT(*) AS shouldPush,
-               SUM(CASE WHEN updated = '是' THEN 1 ELSE 0 END) AS pushed
+        SELECT DATE_FORMAT(<include refid="patchPeriodDate"><property name="alias" value=""/></include>, '%Y-%m') AS month,
+               SUM(CASE WHEN (push_status IS NULL OR push_status != '确认不推送') THEN 1 ELSE 0 END) AS shouldPush,
+               SUM(CASE WHEN push_status = '已推送' THEN 1 ELSE 0 END) AS pushed
         FROM crm_patch
-        WHERE YEAR(suggest_update_time) = #{year}
+        WHERE YEAR(<include refid="patchPeriodDate"><property name="alias" value=""/></include>) = #{year}
           <include refid="scopeServiceManager"><property name="alias" value=""/></include>
-        GROUP BY DATE_FORMAT(suggest_update_time, '%Y-%m')
+        GROUP BY DATE_FORMAT(<include refid="patchPeriodDate"><property name="alias" value=""/></include>, '%Y-%m')
         ORDER BY month
     </select>
 
@@ -627,79 +1279,125 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!-- ===== 客户服务 ===== -->
 
+    <!-- 周计划只读周期首日成功提交快照；当前完成数独立取本周新增。 -->
+    <sql id="servicePlanDate">COALESCE(d.deadline_date, d.expected_completion_time, LAST_DAY(CONCAT(d.plan_year, '-', LPAD(COALESCE(d.plan_month, 12), 2, '0'), '-01')))</sql>
+    <sql id="serviceTaskPeriodStart">
+        <choose><when test="period == 'week'"><include refid="dashboardClosedWeekStart"/></when>
+        <otherwise><include refid="servicePeriodStart"/></otherwise></choose>
+    </sql>
+    <sql id="serviceTaskSource">
+        <choose><when test="period == 'week'">
+            (SELECT j.id, j.responsible COLLATE utf8mb4_unicode_ci AS responsible, j.responsible_user_id,
+                    j.customer_name COLLATE utf8mb4_unicode_ci AS customer_name, j.service_type COLLATE utf8mb4_unicode_ci AS service_type,
+                    j.plan_year, j.expected_completion_time, j.deadline_date, j.completion_time, j.focus COLLATE utf8mb4_unicode_ci AS focus,
+                    NULL AS service_requirement_id, NULL AS plan_month, NULL AS dispatch_date,
+                    s.submit_time AS activated_at, 1 AS week_plan
+             FROM crm_customer_service_submission s
+             JOIN JSON_TABLE(s.snapshot_json, '$[*]' COLUMNS (
+                 id BIGINT PATH '$.id', responsible VARCHAR(200) CHARACTER SET utf8mb4 PATH '$.responsible',
+                 responsible_user_id BIGINT PATH '$.responsibleUserId', customer_name VARCHAR(200) CHARACTER SET utf8mb4 PATH '$.customerName',
+                 service_type VARCHAR(50) CHARACTER SET utf8mb4 PATH '$.serviceType', plan_year INT PATH '$.planYear',
+                 expected_completion_time DATETIME PATH '$.expectedCompletionTime',
+                 deadline_date DATETIME PATH '$.deadlineDate', completion_time DATETIME PATH '$.completionTime',
+                 focus VARCHAR(50) CHARACTER SET utf8mb4 PATH '$.focus'
+             )) j ON TRUE
+             WHERE s.submission_date = <include refid="dashboardClosedWeekStart"/>
+             UNION ALL
+             SELECT id, responsible, responsible_user_id, customer_name, service_type, plan_year,
+                    expected_completion_time, deadline_date, completion_time, focus, service_requirement_id,
+                    plan_month, dispatch_date, activated_at, 0 AS week_plan
+             FROM crm_customer_service_done) d
+        </when><otherwise>crm_customer_service_done d</otherwise></choose>
+    </sql>
+    <sql id="serviceLiveRow"><choose><when test="period == 'week'">d.week_plan = 0</when><otherwise>1 = 1</otherwise></choose></sql>
+    <sql id="serviceExpectedCondition">
+        <choose><when test="period == 'week'">
+            d.week_plan = 1 AND d.expected_completion_time &gt;= <include refid="dashboardClosedWeekStart"/>
+            AND d.expected_completion_time &lt; <include refid="dashboardFriday"/>
+        </when><otherwise><include refid="servicePlanPeriod"/></otherwise></choose>
+    </sql>
+    <sql id="serviceCompletedCondition">
+        <choose><when test="period == 'week'">d.week_plan = 0 AND d.focus = '本周新增'</when>
+        <otherwise><include refid="servicePlanPeriod"/> AND d.focus IN ('本周新增', '历史完成')</otherwise></choose>
+    </sql>
+    <sql id="servicePendingCondition">
+        <include refid="serviceExpectedCondition"/>
+        <choose><when test="period == 'week'">
+            AND NOT EXISTS (SELECT 1 FROM crm_customer_service_done completed
+                            WHERE completed.id = d.id AND completed.focus IN ('本周新增', '历史完成'))
+        </when><otherwise>AND COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成')</otherwise></choose>
+    </sql>
+    <sql id="serviceBacklogCondition">
+        <include refid="serviceLiveRow"/> AND COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成')
+        AND <include refid="servicePlanDate"/> &lt; <include refid="serviceTaskPeriodStart"/>
+    </sql>
+    <select id="selectServiceWeekSubmissionCount" parameterType="map" resultType="long">
+        SELECT COUNT(*) FROM crm_customer_service_submission s
+        WHERE s.submission_date = <include refid="dashboardClosedWeekStart"/>
+        <if test="userIds != null">AND s.user_id IN
+            <foreach collection="userIds" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+        </if>
+    </select>
+    <sql id="servicePeriodStart">
+        <choose>
+            <when test="period == 'week'">DATE_SUB(DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR), INTERVAL WEEKDAY(DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR)) DAY)</when>
+            <when test="period == 'month'">DATE_FORMAT(DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR), '%Y-%m-01')</when>
+            <when test="period == 'quarter'">DATE_ADD(MAKEDATE(YEAR(DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR)), 1), INTERVAL (QUARTER(DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR)) - 1) QUARTER)</when>
+            <otherwise>MAKEDATE(COALESCE(#{dashboardYear}, YEAR(DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR))), 1)</otherwise>
+        </choose>
+    </sql>
+    <sql id="servicePlanPeriod">
+        <include refid="servicePlanDate"/> &gt;= <include refid="serviceTaskPeriodStart"/>
+        AND <include refid="servicePlanDate"/> &lt; DATE_ADD(<include refid="serviceTaskPeriodStart"/>,
+            INTERVAL <choose><when test="period == 'week'">7 DAY</when><when test="period == 'month'">1 MONTH</when><when test="period == 'quarter'">3 MONTH</when><otherwise>1 YEAR</otherwise></choose>)
+    </sql>
+
+    <select id="selectServiceKeyMetrics" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(SUM(CASE WHEN <include refid="serviceExpectedCondition"/> THEN 1 ELSE 0 END), 0) AS expected,
+               COALESCE(SUM(CASE WHEN <include refid="serviceCompletedCondition"/> THEN 1 ELSE 0 END), 0) AS completed,
+               COALESCE(SUM(CASE WHEN <include refid="servicePendingCondition"/> THEN 1 ELSE 0 END), 0) AS pending,
+               SUM(CASE WHEN <include refid="serviceLiveRow"/> AND d.service_requirement_id IS NULL AND d.focus IN ('本周新增', '历史完成')
+                              AND YEAR(d.completion_time) = COALESCE(#{dashboardYear}, YEAR(date(utc_timestamp() + interval 8 hour))) THEN 1 ELSE 0 END) AS outsideForecast
+        FROM <include refid="serviceTaskSource"/>
+        WHERE <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"><property name="alias" value="d."/></include>
+          <include refid="scopeResponsible"><property name="alias" value="d."/></include>
+    </select>
+
+    <select id="selectServiceModuleStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(d.service_type, ''), '未填写') AS serviceType,
+               COALESCE(SUM(CASE WHEN <include refid="serviceExpectedCondition"/> THEN 1 ELSE 0 END), 0) AS expected,
+               COALESCE(SUM(CASE WHEN <include refid="serviceCompletedCondition"/> THEN 1 ELSE 0 END), 0) AS completed,
+               COALESCE(SUM(CASE WHEN <include refid="servicePendingCondition"/> THEN 1 ELSE 0 END), 0) AS pending,
+               COALESCE(SUM(CASE WHEN <include refid="serviceBacklogCondition"/>
+                    THEN 1 ELSE 0 END), 0) AS backlog,
+               SUM(CASE WHEN <include refid="serviceLiveRow"/> AND d.focus = '预计下周完成' THEN 1 ELSE 0 END) AS nextWeekForecast,
+               SUM(CASE WHEN <include refid="serviceLiveRow"/> AND d.focus = '预计本月完成' THEN 1 ELSE 0 END) AS monthForecast,
+               SUM(CASE WHEN <include refid="serviceLiveRow"/> AND d.focus = '预计下月完成' THEN 1 ELSE 0 END) AS nextMonthForecast,
+               SUM(CASE WHEN <include refid="serviceLiveRow"/> AND d.focus = '预计本季完成' THEN 1 ELSE 0 END) AS quarterForecast
+        FROM <include refid="serviceTaskSource"/>
+        WHERE <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"><property name="alias" value="d."/></include>
+          <include refid="scopeResponsible"><property name="alias" value="d."/></include>
+        GROUP BY COALESCE(NULLIF(d.service_type, ''), '未填写')
+        ORDER BY FIELD(serviceType, '回访', '巡检', '问题追踪记录表', '服务报告'), serviceType
+    </select>
+
     <select id="selectServiceProgressByManager" parameterType="map" resultType="java.util.HashMap">
-        SELECT s.responsible,
-               COUNT(DISTINCT s.customer_name) AS customerCount,
-               SUM(CASE WHEN s.visit_freq IS NOT NULL AND s.visit_freq != '' AND s.visit_freq != '无' THEN 1 ELSE 0 END) AS visitExpected,
-               SUM(CASE WHEN s.inspection_freq IS NOT NULL AND s.inspection_freq != '' AND s.inspection_freq != '无' THEN 1 ELSE 0 END) AS inspectionExpected,
-               SUM(CASE WHEN s.issue_tracking_freq IS NOT NULL AND s.issue_tracking_freq != '' AND s.issue_tracking_freq != '无' THEN 1 ELSE 0 END) AS issueTrackingExpected,
-               SUM(CASE WHEN s.service_report_freq IS NOT NULL AND s.service_report_freq != '' AND s.service_report_freq != '无' THEN 1 ELSE 0 END) AS serviceReportExpected,
-               COALESCE(SUM(
-                   (SELECT COUNT(*) FROM crm_customer_service_done d
-                    WHERE d.customer_name = s.customer_name AND d.service_type = '回访'
-                    AND YEAR(d.completion_time) = s.service_year)
-               ), 0) AS visitDone,
-               COALESCE(SUM(
-                   (SELECT COUNT(*) FROM crm_customer_service_done d
-                    WHERE d.customer_name = s.customer_name AND d.service_type = '巡检'
-                    AND YEAR(d.completion_time) = s.service_year)
-               ), 0) AS inspectionDone,
-               COALESCE(SUM(
-                   (SELECT COUNT(*) FROM crm_customer_service_done d
-                    WHERE d.customer_name = s.customer_name AND d.service_type = '问题追踪记录表'
-                    AND YEAR(d.completion_time) = s.service_year)
-               ), 0) AS issueTrackingDone,
-               COALESCE(SUM(
-                   (SELECT COUNT(*) FROM crm_customer_service_done d
-                    WHERE d.customer_name = s.customer_name AND d.service_type = '服务报告'
-                    AND YEAR(d.completion_time) = s.service_year)
-               ), 0) AS serviceReportDone,
-               COALESCE((
-                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
-                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
-                   WHERE ss.responsible = s.responsible
-                     AND ss.service_year = #{year}
-                     AND a.deadline_date IS NOT NULL
-                     AND a.deadline_date &lt; CURDATE()
-                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
-               ), 0) AS overduePending,
-               COALESCE((
-                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
-                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
-                   WHERE ss.responsible = s.responsible AND ss.service_year = #{year}
-                     AND a.service_type = '回访'
-                     AND a.deadline_date IS NOT NULL AND a.deadline_date &lt; CURDATE()
-                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
-               ), 0) AS visitOverdue,
-               COALESCE((
-                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
-                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
-                   WHERE ss.responsible = s.responsible AND ss.service_year = #{year}
-                     AND a.service_type = '巡检'
-                     AND a.deadline_date IS NOT NULL AND a.deadline_date &lt; CURDATE()
-                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
-               ), 0) AS inspectionOverdue,
-               COALESCE((
-                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
-                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
-                   WHERE ss.responsible = s.responsible AND ss.service_year = #{year}
-                     AND a.service_type = '问题追踪记录表'
-                     AND a.deadline_date IS NOT NULL AND a.deadline_date &lt; CURDATE()
-                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
-               ), 0) AS issueTrackingOverdue,
-               COALESCE((
-                   SELECT COUNT(*) FROM crm_customer_service_anomaly a
-                   LEFT JOIN crm_customer_service ss ON a.service_id = ss.id
-                   WHERE ss.responsible = s.responsible AND ss.service_year = #{year}
-                     AND a.service_type = '服务报告'
-                     AND a.deadline_date IS NOT NULL AND a.deadline_date &lt; CURDATE()
-                     AND COALESCE(a.actual_count, 0) &lt; COALESCE(a.expected_count, 0)
-               ), 0) AS serviceReportOverdue
-        FROM crm_customer_service s
-        WHERE s.service_year = #{year}
-          <include refid="scopeResponsible"><property name="alias" value="s."/></include>
-        GROUP BY s.responsible
-        ORDER BY s.responsible
+        SELECT COALESCE(NULLIF(d.responsible, ''), '未填写') AS responsible,
+               COUNT(DISTINCT d.customer_name) AS customerCount,
+               COUNT(*) AS expectedTaskCount,
+               SUM(CASE WHEN d.focus IN ('本周新增', '历史完成') THEN 1 ELSE 0 END) AS doneTaskCount,
+               SUM(CASE WHEN COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND (d.deadline_date IS NULL OR d.deadline_date &gt;= date(utc_timestamp() + interval 8 hour)) THEN 1 ELSE 0 END) AS pendingTaskCount,
+               SUM(CASE WHEN COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND d.deadline_date &lt; date(utc_timestamp() + interval 8 hour) THEN 1 ELSE 0 END) AS overduePending,
+               SUM(CASE WHEN COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND d.deadline_date &lt; date(utc_timestamp() + interval 8 hour) AND d.service_type = '回访' THEN 1 ELSE 0 END) AS visitOverdue,
+               SUM(CASE WHEN COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND d.deadline_date &lt; date(utc_timestamp() + interval 8 hour) AND d.service_type = '巡检' THEN 1 ELSE 0 END) AS inspectionOverdue,
+               SUM(CASE WHEN COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND d.deadline_date &lt; date(utc_timestamp() + interval 8 hour) AND d.service_type = '问题追踪记录表' THEN 1 ELSE 0 END) AS issueTrackingOverdue,
+               SUM(CASE WHEN COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND d.deadline_date &lt; date(utc_timestamp() + interval 8 hour) AND d.service_type = '服务报告' THEN 1 ELSE 0 END) AS serviceReportOverdue
+        FROM crm_customer_service_done d
+        WHERE <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"><property name="alias" value="d."/></include>
+          AND d.plan_year = #{year}
+          <include refid="scopeResponsible"><property name="alias" value="d."/></include>
+        GROUP BY COALESCE(NULLIF(d.responsible, ''), '未填写')
+        ORDER BY responsible
     </select>
 
     <select id="selectServiceAnomalyStats" parameterType="map" resultType="java.util.HashMap">
@@ -709,8 +1407,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         FROM crm_customer_service_anomaly a
         LEFT JOIN crm_customer_service s ON a.service_id = s.id
         WHERE (SELECT COUNT(*) FROM crm_customer_service_done d
-               WHERE d.customer_name = s.customer_name AND d.service_type = a.service_type
-               AND YEAR(d.completion_time) = s.service_year) &lt; a.expected_count
+               WHERE d.service_requirement_id = s.id AND d.service_type = a.service_type
+               AND d.plan_year = s.service_year AND d.focus IN ('本周新增', '历史完成')) &lt; a.expected_count
           <include refid="scopeResponsible"><property name="alias" value="s."/></include>
         GROUP BY a.service_type, a.anomaly_category
         ORDER BY a.service_type, a.anomaly_category
@@ -726,6 +1424,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         LEFT JOIN crm_contract c ON a.contract_id = c.id
         WHERE a.create_time >= DATE_SUB(CURDATE(), INTERVAL #{months} MONTH)
           <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+          <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
         GROUP BY DATE_FORMAT(a.create_time, '%Y-%m')
         ORDER BY period
     </select>
@@ -771,7 +1470,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                COUNT(*) AS total,
                SUM(CASE WHEN (SELECT COUNT(*) FROM crm_customer_service_done d
                               WHERE d.customer_name = s.customer_name AND d.service_type = a.service_type
-                              AND YEAR(d.completion_time) = s.service_year) >= a.expected_count THEN 1 ELSE 0 END) AS resolved
+                              AND d.focus IN ('本周新增', '历史完成') AND YEAR(d.completion_time) = s.service_year) >= a.expected_count THEN 1 ELSE 0 END) AS resolved
         FROM crm_customer_service_anomaly a
         LEFT JOIN crm_customer_service s ON a.service_id = s.id
         WHERE a.create_time >= DATE_SUB(CURDATE(), INTERVAL #{months} MONTH)
@@ -784,50 +1483,67 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!-- 新签异常：按维护开始时间，全部历史 + 未来90天，实时过滤源合同仍触发的 -->
     <select id="selectContractAnomalyDetailStats" parameterType="map" resultType="java.util.HashMap">
+        WITH anomalies AS (
         SELECT COALESCE(NULLIF(a.anomaly_category, ''), '未分类') AS category,
                COALESCE(NULLIF(a.anomaly_detail, ''), '未分类') AS detail,
-               COUNT(*) AS productCount,
-               COALESCE(SUM(c.estimated_amount), 0) AS amount
+               c.customer_name, c.estimated_amount
         FROM crm_contract_anomaly a
-        LEFT JOIN crm_contract c ON a.contract_id = c.id
-        WHERE a.contract_id IN (SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>)
+        INNER JOIN crm_contract c ON a.contract_id = c.id
+        WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>
           AND c.maintain_start IS NOT NULL
           AND c.maintain_start &lt;= DATE_ADD(CURDATE(), INTERVAL 90 DAY)
           <include refid="scopeResponsible"><property name="alias" value="c."/></include>
-        GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
-                 COALESCE(NULLIF(a.anomaly_detail, ''), '未分类')
+          <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
+        )
+        SELECT category, detail, COUNT(*) AS productCount,
+               COUNT(DISTINCT NULLIF(TRIM(customer_name), '')) AS customerCount,
+               GROUPING(category) AS isSummary,
+               COALESCE(SUM(estimated_amount), 0) AS amount
+        FROM anomalies
+        GROUP BY category, detail WITH ROLLUP
+        HAVING GROUPING(detail) = 0 OR GROUPING(category) = 1
     </select>
 
     <!-- 开票异常：按应开票时间，未来6周（含已超期），实时过滤源发票仍触发的 -->
     <select id="selectInvoiceAnomalyDetailStats" parameterType="map" resultType="java.util.HashMap">
+        WITH anomalies AS (
         SELECT COALESCE(NULLIF(a.anomaly_category, ''), '未分类') AS category,
                COALESCE(NULLIF(a.anomaly_detail, ''), '未分类') AS detail,
-               COUNT(*) AS count,
-               COALESCE(SUM(i.amount), 0) AS amount
+               i.customer_name, i.amount
         FROM crm_invoice_anomaly a
         LEFT JOIN crm_invoice i ON a.invoice_id = i.id
         WHERE a.invoice_id IN (SELECT id FROM crm_invoice WHERE <include refid="com.ruoyi.system.mapper.CrmInvoiceMapper.invoiceAnomalyConditions"/>)
           AND i.invoice_due_date IS NOT NULL
           AND i.invoice_due_date &lt;= DATE_ADD(CURDATE(), INTERVAL 6 WEEK)
           <include refid="scopeResponsible"><property name="alias" value="i."/></include>
-        GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
-                 COALESCE(NULLIF(a.anomaly_detail, ''), '未分类')
+        )
+        SELECT category, detail, COUNT(*) AS count,
+               COUNT(DISTINCT NULLIF(TRIM(customer_name), '')) AS customerCount,
+               (SELECT COUNT(DISTINCT NULLIF(TRIM(customer_name), '')) FROM anomalies) AS totalCustomerCount,
+               COALESCE(SUM(amount), 0) AS amount
+        FROM anomalies
+        GROUP BY category, detail
     </select>
 
     <!-- 回款异常：按应回款时间，未来6周（含已超期），实时过滤源回款仍触发的 -->
     <select id="selectPaymentAnomalyDetailStats" parameterType="map" resultType="java.util.HashMap">
+        WITH anomalies AS (
         SELECT COALESCE(NULLIF(a.anomaly_category, ''), '未分类') AS category,
                COALESCE(NULLIF(a.anomaly_detail, ''), '未分类') AS detail,
-               COUNT(*) AS count,
-               COALESCE(SUM(p.amount), 0) AS amount
+               p.customer_name, p.amount
         FROM crm_payment_anomaly a
         LEFT JOIN crm_payment p ON a.payment_id = p.id
         WHERE a.payment_id IN (SELECT id FROM crm_payment WHERE <include refid="com.ruoyi.system.mapper.CrmPaymentMapper.paymentAnomalyConditions"/>)
           AND p.payment_due_date IS NOT NULL
           AND p.payment_due_date &lt;= DATE_ADD(CURDATE(), INTERVAL 6 WEEK)
           <include refid="scopeResponsible"><property name="alias" value="p."/></include>
-        GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
-                 COALESCE(NULLIF(a.anomaly_detail, ''), '未分类')
+        )
+        SELECT category, detail, COUNT(*) AS count,
+               COUNT(DISTINCT NULLIF(TRIM(customer_name), '')) AS customerCount,
+               (SELECT COUNT(DISTINCT NULLIF(TRIM(customer_name), '')) FROM anomalies) AS totalCustomerCount,
+               COALESCE(SUM(amount), 0) AS amount
+        FROM anomalies
+        GROUP BY category, detail
     </select>
 
     <!-- 补丁推送异常：按 等级×具体分类，实时过滤源补丁仍触发的 -->
@@ -838,34 +1554,73 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         FROM crm_patch_anomaly a
         LEFT JOIN crm_patch p ON a.patch_id = p.id
         WHERE a.patch_id IN (SELECT id FROM crm_patch WHERE <include refid="com.ruoyi.system.mapper.CrmPatchAnomalyMapper.patchAnomalyConditions"/>)
+          AND a.anomaly_category IS NOT NULL AND TRIM(a.anomaly_category) != ''
+          AND a.anomaly_detail IS NOT NULL AND TRIM(a.anomaly_detail) != ''
           <include refid="scopeServiceManager"><property name="alias" value="p."/></include>
         GROUP BY COALESCE(NULLIF(a.anomaly_category, ''), '未分类'),
                  COALESCE(NULLIF(a.anomaly_detail, ''), '未分类')
     </select>
 
-    <!-- 售后问题异常：按异常情况(含「无」、空值归未分类) -->
+    <!-- 售后问题异常分类与指标、下钻使用同一异常口径。 -->
     <select id="selectIssueSituationStats" parameterType="map" resultType="java.util.HashMap">
-        SELECT COALESCE(NULLIF(anomaly_situation, ''), '未分类') AS situation,
+        SELECT TRIM(anomaly_situation) AS situation,
                COUNT(*) AS count
-        FROM crm_issue
+        FROM <include refid="issueRows"/> issues
         <where>
+            anomaly_situation IS NOT NULL AND TRIM(anomaly_situation) NOT IN ('', '无', '无问题')
             <include refid="scopePrimaryResponsible"><property name="alias" value=""/></include>
         </where>
-        GROUP BY COALESCE(NULLIF(anomaly_situation, ''), '未分类')
+        GROUP BY TRIM(anomaly_situation)
     </select>
 
     <!-- ===== 结项转售后 ===== -->
 
+    <sql id="handoverPeriodRange">
+        <choose><when test="period == 'week'">h.adjust_type = '本周新增'</when><otherwise>
+            h.flow_arrive_time &gt;= <include refid="servicePeriodStart"/>
+            AND h.flow_arrive_time &lt; DATE_ADD(<include refid="servicePeriodStart"/>, INTERVAL
+                <choose><when test="period == 'month'">1 MONTH</when><otherwise>1 YEAR</otherwise></choose>)
+        </otherwise></choose>
+    </sql>
+    <select id="selectHandoverPeriodStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(h.flow_status, ''), '未填写') AS status, COUNT(*) AS count,
+               SUM(CASE WHEN h.id IN (SELECT id FROM crm_project_handover
+                   WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>) THEN 1 ELSE 0 END) AS anomalyCount
+        FROM crm_project_handover h WHERE <include refid="handoverPeriodRange"/>
+          <include refid="scopeHandover"><property name="alias" value="h."/></include>
+        GROUP BY status
+    </select>
+
+    <select id="selectHandoverKeyMetrics" parameterType="map" resultType="java.util.HashMap">
+        SELECT COUNT(*) AS totalCount,
+               SUM(CASE WHEN h.flow_status = '待处理' THEN 1 ELSE 0 END) AS pendingCount,
+               SUM(CASE WHEN h.flow_status = '已办结' THEN 1 ELSE 0 END) AS concludedCount,
+               SUM(CASE WHEN h.flow_status = '已打回' THEN 1 ELSE 0 END) AS returnedCount,
+               SUM(CASE WHEN h.adjust_type = '本周新增' THEN 1 ELSE 0 END) AS weekTotal,
+               SUM(CASE WHEN h.adjust_type = '本周新增' AND h.flow_status = '待处理' THEN 1 ELSE 0 END) AS weekPending,
+               SUM(CASE WHEN h.adjust_type = '本周新增' AND h.flow_status = '已办结' THEN 1 ELSE 0 END) AS weekConcluded,
+               SUM(CASE WHEN h.adjust_type = '本周新增' AND h.flow_status = '已打回' THEN 1 ELSE 0 END) AS weekReturned,
+               COUNT(DISTINCT CASE WHEN h.id IN (
+                   SELECT id FROM crm_project_handover
+                   WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>
+               ) THEN h.id END) AS anomalyCount
+        FROM crm_project_handover h
+        WHERE 1 = 1
+          <include refid="scopeHandover"><property name="alias" value="h."/></include>
+    </select>
+
     <select id="selectHandoverStatusStats" parameterType="map" resultType="java.util.HashMap">
         SELECT CASE WHEN adjust_type = '本周新增' THEN '本周新增' ELSE '历史完成' END AS adjustType,
                flow_status AS status,
+               COALESCE(NULLIF(project_name, ''), '未填写') AS projectName,
                COUNT(*) AS count
         FROM crm_project_handover
         <where>
             flow_status IS NOT NULL AND flow_status != ''
             <include refid="scopeHandover"><property name="alias" value=""/></include>
         </where>
-        GROUP BY CASE WHEN adjust_type = '本周新增' THEN '本周新增' ELSE '历史完成' END, flow_status
+        GROUP BY CASE WHEN adjust_type = '本周新增' THEN '本周新增' ELSE '历史完成' END,
+                 flow_status, COALESCE(NULLIF(project_name, ''), '未填写')
     </select>
 
     <select id="selectHandoverMonthlyStats" parameterType="map" resultType="java.util.HashMap">
@@ -882,9 +1637,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectHandoverAnomalyStats" parameterType="map" resultType="java.util.HashMap">
         SELECT '超期未处理' AS situation,
                COUNT(*) AS count
-        FROM crm_project_handover_anomaly a
-        LEFT JOIN crm_project_handover h ON a.handover_id = h.id
-        WHERE a.handover_id IN (SELECT id FROM crm_project_handover WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>)
+        FROM crm_project_handover h
+        WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>
           <include refid="scopeHandover"><property name="alias" value="h."/></include>
     </select>
 
@@ -894,39 +1648,1087 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                h.customer_name   AS customerName,
                h.project_name    AS projectName,
                '超期未处理' AS situation
-        FROM crm_project_handover_anomaly a
-        LEFT JOIN crm_project_handover h ON a.handover_id = h.id
-        WHERE a.handover_id IN (SELECT id FROM crm_project_handover WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>)
+        FROM crm_project_handover h
+        WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>
           <include refid="scopeHandover"><property name="alias" value="h."/></include>
         ORDER BY h.service_manager, h.customer_name
-        LIMIT 5000
     </select>
 
     <!-- ===== 摸家底 ===== -->
 
+    <select id="selectMojiadiKeyMetrics" parameterType="map" resultType="java.util.HashMap">
+        SELECT <include refid="dashboardWeekRange"/>,
+               COALESCE(SUM(CASE WHEN <include refid="mojiadiWeekNew"><property name="alias" value=""/></include> THEN 1 ELSE 0 END), 0) AS thisWeek,
+               COALESCE(SUM(CASE WHEN maintain_type != '新增数据'
+                              AND create_time &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                              AND create_time &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
+                        THEN 1 ELSE 0 END), 0) AS thisMonth,
+               COALESCE(SUM(CASE WHEN maintain_type != '新增数据'
+                              AND create_time &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)
+                              AND create_time &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1)
+                        THEN 1 ELSE 0 END), 0) AS thisYear,
+               COUNT(*) AS totalCount
+        FROM crm_mojiadi
+        WHERE 1 = 1
+          <include refid="scopeMojiadi"><property name="alias" value=""/></include>
+    </select>
+
     <select id="selectMojiadiManagerStats" parameterType="map" resultType="java.util.HashMap">
         SELECT COALESCE(NULLIF(service_manager, ''), '未填写') AS serviceManager,
+               SUM(CASE WHEN <include refid="mojiadiWeekNew"><property name="alias" value=""/></include> THEN 1 ELSE 0 END) AS thisWeek,
                SUM(CASE
-                     WHEN COALESCE(update_time, create_time) &gt;= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
-                      AND COALESCE(update_time, create_time) &lt; DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY)
-                     THEN 1 ELSE 0
-                   END) AS thisWeek,
-               SUM(CASE
-                     WHEN COALESCE(update_time, create_time) &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
-                      AND COALESCE(update_time, create_time) &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
+                     WHEN maintain_type != '新增数据'
+                      AND create_time &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                      AND create_time &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
                      THEN 1 ELSE 0
                    END) AS thisMonth,
                SUM(CASE
-                     WHEN COALESCE(update_time, create_time) &gt;= MAKEDATE(YEAR(CURDATE()), 1)
-                      AND COALESCE(update_time, create_time) &lt; MAKEDATE(YEAR(CURDATE()) + 1, 1)
+                     WHEN maintain_type != '新增数据'
+                      AND create_time &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)
+                      AND create_time &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1)
                      THEN 1 ELSE 0
-                   END) AS thisYear
+                   END) AS thisYear,
+               COUNT(*) AS totalCount
         FROM crm_mojiadi
         WHERE 1 = 1
           <include refid="scopeMojiadi"><property name="alias" value=""/></include>
         GROUP BY COALESCE(NULLIF(service_manager, ''), '未填写')
-        HAVING thisWeek &gt; 0 OR thisMonth &gt; 0 OR thisYear &gt; 0
-        ORDER BY thisYear DESC, thisMonth DESC, thisWeek DESC, serviceManager
+        ORDER BY totalCount DESC, thisYear DESC, thisMonth DESC, thisWeek DESC, serviceManager
+    </select>
+
+    <sql id="mojiadiAdjustmentRows">
+        SELECT a.*,
+               (COALESCE(focusType, '') = '本周新增') AS thisWeek,
+               (changedAt &gt;= friday - INTERVAL 14 DAY AND changedAt &lt; friday) AS biWeek,
+               (createTime &gt;= monthStart AND createTime &lt; monthStart + INTERVAL 1 MONTH) AS thisMonth,
+               (createTime &gt;= yearStart AND createTime &lt; yearStart + INTERVAL 1 YEAR) AS thisYear
+        FROM (
+            SELECT m.id, m.service_manager AS serviceManager, TRIM(m.maintain_type) AS maintainType, TRIM(m.focus_type) AS focusType,
+                   CASE WHEN TRIM(m.adjust_content) = '维护日期调整' THEN '维护期调整'
+                        ELSE TRIM(m.adjust_content) END AS adjustContent,
+                   m.before_customer_name AS customerName, m.before_product_name AS productName,
+                   m.create_time AS createTime, m.update_time AS updateTime,
+                   COALESCE(m.update_time, m.create_time) AS changedAt
+            FROM crm_mojiadi m WHERE 1 = 1
+              <include refid="scopeMojiadi"><property name="alias" value="m."/></include>
+        ) a
+        CROSS JOIN (
+            SELECT <include refid="dashboardFriday"/> AS friday,
+                   CAST(DATE_FORMAT(today, '%Y-%m-01') AS DATE) AS monthStart,
+                   MAKEDATE(COALESCE(#{dashboardYear}, YEAR(today)), 1) AS yearStart
+            FROM (SELECT DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR) AS today) clock
+        ) dates
+        WHERE (maintainType IN ('新增数据', '历史数据修正')
+               AND adjustContent IN ('客户名称调整', '产品名称调整', '在用状态调整', '客户方确认人调整', '备注说明调整', '版本调整', '维护期调整')
+               OR maintainType = '删除数据' AND adjustContent = '整条删除')
+          <if test="manager != null and manager != ''">AND LOCATE(#{manager}, serviceManager) &gt; 0</if>
+          <if test="customerName != null and customerName != ''">AND LOCATE(#{customerName}, customerName) &gt; 0</if>
+    </sql>
+
+    <select id="selectMojiadiAdjustmentStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT maintainType, adjustContent, SUM(thisWeek) AS thisWeek, SUM(biWeek) AS biWeek,
+               SUM(thisMonth) AS thisMonth, SUM(thisYear) AS thisYear
+        FROM (<include refid="mojiadiAdjustmentRows"/>) adjustments
+        WHERE thisWeek OR biWeek OR thisMonth OR thisYear
+        GROUP BY maintainType, adjustContent
+    </select>
+
+    <!-- ===== 线索跟进 ===== -->
+    <sql id="leadWeekNew">
+        b.lead_confirmation_date &gt;= <include refid="dashboardClosedWeekStart"/>
+        AND b.lead_confirmation_date &lt; <include refid="dashboardFriday"/>
+    </sql>
+    <sql id="leadWeekActivity">
+        b.update_time &gt;= <include refid="dashboardClosedWeekStart"/>
+        AND b.update_time &lt; <include refid="dashboardFriday"/>
+    </sql>
+    <select id="selectBusinessLeadOverview" parameterType="map" resultType="java.util.HashMap">
+        SELECT COUNT(*) AS totalCount,
+               COALESCE(SUM(CASE WHEN <include refid="leadWeekNew"/> THEN 1 ELSE 0 END), 0) AS weekNewCount,
+               COALESCE(SUM(CASE WHEN <include refid="leadWeekActivity"/> THEN 1 ELSE 0 END), 0) AS weekActivityCount,
+               COALESCE(SUM(CASE WHEN b.create_time &lt; <include refid="dashboardWeekStart"/>
+                    AND <include refid="com.ruoyi.system.mapper.CrmBusinessLeadMapper.activeFollowUpStatus"><property name="alias" value="b."/></include> THEN 1 ELSE 0 END), 0) AS historicalActiveCount
+        FROM crm_business_lead b WHERE 1=1
+          <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+    </select>
+    <select id="selectBusinessLeadStakeWeekStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT j.field AS conditionKey, COUNT(DISTINCT b.id) AS count
+        FROM crm_business_lead b JOIN crm_business_lead_activity la ON la.lead_id = b.id
+        JOIN JSON_TABLE(la.changes_json, '$[*]' COLUMNS (
+            field VARCHAR(100) PATH '$.field', oldValue TEXT PATH '$.before' NULL ON EMPTY,
+            newValue TEXT PATH '$.after' NULL ON EMPTY)) j
+        WHERE la.occurred_at &gt;= <include refid="dashboardWeekStart"/>
+          AND la.occurred_at &lt; (<include refid="dashboardWeekStart"/>) + INTERVAL 7 DAY
+          AND j.field IN ('decisionMakerStakeDate', 'competitorStakeDate', 'higherPricePlanStakeDate', 'winningPlanStakeDate', 'influenceDecisionMakerStakeDate')
+          AND j.newValue IS NOT NULL AND LEFT(j.newValue, 10) &gt;= DATE_FORMAT(<include refid="dashboardWeekStart"/>, '%Y-%m-%d')
+          AND LEFT(j.newValue, 10) &lt; DATE_FORMAT((<include refid="dashboardWeekStart"/>) + INTERVAL 7 DAY, '%Y-%m-%d')
+          <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+        GROUP BY j.field
+    </select>
+
+    <select id="selectBusinessLeadAnalysisStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(TRIM(b.status_category), ''), '未分类') AS statusCategory,
+               COALESCE(SUM(output_amount), 0) AS outputAmount,
+               COUNT(*) AS count
+        FROM crm_business_lead b
+        WHERE 1 = 1
+          <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+        GROUP BY COALESCE(NULLIF(TRIM(b.status_category), ''), '未分类')
+        ORDER BY FIELD(statusCategory, '意向沟通', '方案交流', '关系建联', '需求确认', '采购竞争', '价格磋商', '预售沟通', '合同签署', '未分类')
+    </select>
+
+    <sql id="leadDimensionPeople">
+        COALESCE(NULLIF(TRIM(BOTH ',' FROM REGEXP_REPLACE(
+            COALESCE(b.customer_relation_owner, ''), '[、，；;,/|[:space:]]+', ',')), ''), '未填写')
+    </sql>
+    <sql id="leadDimensionCustomer">COALESCE(NULLIF(TRIM(b.customer_name), ''), '未填写')</sql>
+    <sql id="leadDimensionProduct">COALESCE(NULLIF(TRIM(b.promotion_product), ''), '未填写')</sql>
+    <select id="selectBusinessLeadDimensionStats" parameterType="map" resultType="java.util.HashMap">
+        WITH visible_leads AS (
+            SELECT b.id, b.customer_name, b.promotion_product, b.customer_relation_owner,
+                   b.output_amount
+            FROM crm_business_lead b WHERE 1 = 1
+              <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+        ), dimension_leads AS (
+            SELECT DISTINCT b.id, 'person' AS dimension, person.name AS dimensionValue, b.output_amount
+            FROM visible_leads b
+            JOIN JSON_TABLE(CONCAT('[', REPLACE(JSON_QUOTE(<include refid="leadDimensionPeople"/>), ',', '","'), ']'),
+                '$[*]' COLUMNS (name VARCHAR(200) PATH '$')) person
+            UNION ALL
+            SELECT b.id, 'customer', <include refid="leadDimensionCustomer"/>, b.output_amount FROM visible_leads b
+            UNION ALL
+            SELECT b.id, 'product', <include refid="leadDimensionProduct"/>, b.output_amount FROM visible_leads b
+        )
+        SELECT dimension, dimensionValue, COUNT(*) AS count,
+               COALESCE(SUM(output_amount), 0) AS outputAmount
+        FROM dimension_leads
+        GROUP BY dimension, dimensionValue
+        ORDER BY dimension, count DESC, dimensionValue
+    </select>
+
+    <select id="selectBusinessLeadStatusCategoryStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(TRIM(b.status_category), ''), '未分类') AS statusCategory,
+               COUNT(*) AS count, COALESCE(SUM(b.output_amount), 0) AS outputAmount
+        FROM crm_business_lead b
+        WHERE 1 = 1
+          <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+        GROUP BY COALESCE(NULLIF(TRIM(b.status_category), ''), '未分类')
+        ORDER BY FIELD(statusCategory, '意向沟通', '方案交流', '关系建联', '需求确认', '采购竞争', '价格磋商', '预售沟通', '合同签署', '未分类') = 0,
+                 FIELD(statusCategory, '意向沟通', '方案交流', '关系建联', '需求确认', '采购竞争', '价格磋商', '预售沟通', '合同签署', '未分类'),
+                 statusCategory
+    </select>
+
+    <sql id="leadConditionValue">
+        COALESCE(NULLIF(TRIM(CASE ${conditionKey}
+            WHEN 'customerHasBudget' THEN b.customer_has_budget
+            WHEN 'ourCompanyIsIntendedVendor' THEN b.our_company_is_intended_vendor
+            WHEN 'projectHasHandshake' THEN b.project_has_handshake
+            WHEN 'decisionMakerStakeDate' THEN IF(b.decision_maker_stake_date IS NULL, '未填写', '已打桩')
+            WHEN 'competitorStakeDate' THEN IF(b.competitor_stake_date IS NULL, '未填写', '已打桩')
+            WHEN 'higherPricePlanStakeDate' THEN IF(b.higher_price_plan_stake_date IS NULL, '未填写', '已打桩')
+            WHEN 'winningPlanStakeDate' THEN IF(b.winning_plan_stake_date IS NULL, '未填写', '已打桩')
+            WHEN 'influenceDecisionMakerStakeDate' THEN IF(b.influence_decision_maker_stake_date IS NULL, '未填写', '已打桩')
+        END), ''), '未填写')
+    </sql>
+    <select id="selectBusinessLeadConditionStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT c.conditionKey,
+               <include refid="leadConditionValue"><property name="conditionKey" value="c.conditionKey"/></include> AS conditionValue,
+               COUNT(*) AS count
+        FROM crm_business_lead b
+        CROSS JOIN (SELECT 'customerHasBudget' AS conditionKey UNION ALL
+                    SELECT 'ourCompanyIsIntendedVendor' UNION ALL SELECT 'projectHasHandshake'
+                    UNION ALL SELECT 'decisionMakerStakeDate' UNION ALL SELECT 'competitorStakeDate' UNION ALL SELECT 'higherPricePlanStakeDate' UNION ALL SELECT 'winningPlanStakeDate' UNION ALL SELECT 'influenceDecisionMakerStakeDate') c
+        WHERE 1 = 1
+          <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+        GROUP BY c.conditionKey, conditionValue
+    </select>
+
+    <!-- ===== 中标信息（图三统计口径） ===== -->
+    <sql id="bidWarningRows">
+        SELECT b.id, b.customer_name AS customerName, b.lead_number AS leadNumber, b.lead_name AS leadName,
+               b.customer_relation_owner AS customerRelationOwner, b.bid_amount AS bidAmount,
+               b.bid_date AS bidDate, COALESCE(b.contract_signed, '否') AS contractSigned,
+               CASE WHEN b.bid_date IS NULL OR b.bid_date &gt; #{asOf}
+                          OR (l.current_stage = '投果-中标' AND l.stake_date IS NOT NULL AND l.stake_date &lt;&gt; b.bid_date)
+                    THEN NULL ELSE DATE_ADD(b.bid_date, INTERVAL 42 DAY) END AS deadline
+        FROM crm_bid_info b LEFT JOIN crm_business_lead l ON l.lead_number = b.lead_number
+        WHERE COALESCE(b.contract_signed, '') &lt;&gt; '是' AND COALESCE(l.contract_signed, '') &lt;&gt; '是'
+          AND COALESCE(l.lead_status, '') &lt;&gt; '放弃'
+          <include refid="scopeBidInfo"><property name="alias" value="b."/></include>
+    </sql>
+    <sql id="bidWarningBucket">
+        CASE WHEN deadline IS NULL THEN 'review'
+             WHEN deadline &lt; #{asOf} THEN 'overdue'
+             WHEN DATEDIFF(deadline, #{asOf}) &lt;= 14 THEN 'within14'
+             WHEN DATEDIFF(deadline, #{asOf}) &lt;= 28 THEN 'within28'
+             ELSE 'within42' END
+    </sql>
+    <select id="selectBidWarningStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT <include refid="bidWarningBucket"/> AS bucket, COUNT(*) AS count
+        FROM (<include refid="bidWarningRows"/>) warning
+        GROUP BY bucket
+    </select>
+
+    <select id="selectBidInfoStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT
+          COALESCE(SUM(CASE WHEN b.bid_time_type = '本周中标'
+                       THEN bid_amount ELSE 0 END), 0) AS weekAmount,
+          SUM(CASE WHEN b.bid_time_type = '本周中标'
+                   THEN 1 ELSE 0 END) AS weekCount,
+          COALESCE(SUM(CASE WHEN bid_date &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                            AND bid_date &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
+                       THEN bid_amount ELSE 0 END), 0) AS monthAmount,
+          SUM(CASE WHEN bid_date &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                    AND bid_date &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
+                   THEN 1 ELSE 0 END) AS monthCount,
+          COALESCE(SUM(CASE WHEN bid_date &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)
+                            AND bid_date &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1)
+                       THEN bid_amount ELSE 0 END), 0) AS yearAmount,
+          SUM(CASE WHEN bid_date &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)
+                    AND bid_date &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1)
+                   THEN 1 ELSE 0 END) AS yearCount,
+          COALESCE(SUM(CASE WHEN bid_date &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) - 1, 1)
+                            AND bid_date &lt; DATE_ADD(DATE_SUB(COALESCE(#{dashboardComparisonDate}, CURDATE()), INTERVAL 1 YEAR), INTERVAL 1 DAY)
+                       THEN bid_amount ELSE 0 END), 0) AS comparisonAmount,
+          SUM(CASE WHEN bid_date &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) - 1, 1)
+                    AND bid_date &lt; DATE_ADD(DATE_SUB(COALESCE(#{dashboardComparisonDate}, CURDATE()), INTERVAL 1 YEAR), INTERVAL 1 DAY)
+                   THEN 1 ELSE 0 END) AS comparisonCount
+        FROM crm_bid_info b
+        WHERE 1 = 1
+          <include refid="scopeBidInfo"><property name="alias" value="b."/></include>
+    </select>
+
+    <sql id="bidDimensionName">
+        COALESCE(NULLIF(TRIM(<choose>
+            <when test="dimension == 'product'">CASE WHEN b.total_sale &gt; 0 THEN b.product_name END</when>
+            <when test="dimension == 'phase'">CASE WHEN b.total_sale &gt; 0 THEN b.phase_status END</when>
+            <otherwise>b.customer_name</otherwise>
+        </choose>), ''), '未填写')
+    </sql>
+
+    <select id="selectBidInfoByDimension" parameterType="map" resultType="java.util.HashMap">
+        <include refid="com.ruoyi.system.mapper.CrmBidInfoMapper.bidProductCtes"/>
+        SELECT <include refid="bidDimensionName"/> AS dimensionValue,
+               COUNT(DISTINCT CASE WHEN b.bid_time_type = '本周中标' THEN b.id END) AS weekCount,
+               COALESCE(SUM(CASE WHEN b.bid_time_type = '本周中标' THEN b.product_bid_amount ELSE 0 END), 0) AS weekAmount,
+               COUNT(DISTINCT CASE WHEN b.bid_date &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                              AND b.bid_date &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH) THEN b.id END) AS monthCount,
+               COALESCE(SUM(CASE WHEN b.bid_date &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                                      AND b.bid_date &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH) THEN b.product_bid_amount ELSE 0 END), 0) AS monthAmount,
+               COUNT(DISTINCT CASE WHEN b.bid_date &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)
+                              AND b.bid_date &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1) THEN b.id END) AS yearCount,
+               COALESCE(SUM(CASE WHEN b.bid_date &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)
+                                      AND b.bid_date &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1) THEN b.product_bid_amount ELSE 0 END), 0) AS yearAmount
+        FROM bid_products b
+        WHERE 1 = 1
+          <include refid="scopeBidInfo"><property name="alias" value="b."/></include>
+        GROUP BY <include refid="bidDimensionName"/>
+        ORDER BY yearAmount DESC, monthAmount DESC, weekAmount DESC, dimensionValue
+    </select>
+
+    <!-- ===== 商务推广 ===== -->
+    <select id="selectBusinessPromotionKeyMetrics" parameterType="map" resultType="java.util.HashMap">
+        SELECT COUNT(*) AS totalCount,
+               COUNT(DISTINCT NULLIF(p.publication_name, '')) AS totalPublicationCount,
+               COUNT(DISTINCT NULLIF(p.product_name, '')) AS totalProductCount,
+               SUM(CASE WHEN p.follow_status IN ('已签署预售', '已签署合同') THEN 1 ELSE 0 END) AS completedCount,
+               COUNT(DISTINCT CASE WHEN p.follow_status IN ('已签署预售', '已签署合同') THEN NULLIF(p.publication_name, '') END) AS completedPublicationCount,
+               COUNT(DISTINCT CASE WHEN p.follow_status IN ('已签署预售', '已签署合同') THEN NULLIF(p.product_name, '') END) AS completedProductCount,
+               SUM(CASE WHEN p.follow_status NOT IN ('停止跟进', '已签署预售', '已签署合同') OR p.follow_status IS NULL THEN 1 ELSE 0 END) AS unfinishedCount,
+               COUNT(DISTINCT CASE WHEN p.follow_status NOT IN ('停止跟进', '已签署预售', '已签署合同') OR p.follow_status IS NULL THEN NULLIF(p.publication_name, '') END) AS unfinishedPublicationCount,
+               COUNT(DISTINCT CASE WHEN p.follow_status NOT IN ('停止跟进', '已签署预售', '已签署合同') OR p.follow_status IS NULL THEN NULLIF(p.product_name, '') END) AS unfinishedProductCount,
+               SUM(CASE WHEN p.follow_status = '停止跟进' THEN 1 ELSE 0 END) AS cannotCompleteCount,
+               SUM(CASE WHEN p.create_time &gt;= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+                              AND p.create_time &lt; DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS weekNewCount,
+               COUNT(DISTINCT CASE WHEN p.create_time &gt;= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+                                         AND p.create_time &lt; DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY) THEN NULLIF(p.publication_name, '') END) AS weekNewPublicationCount,
+               COUNT(DISTINCT CASE WHEN p.create_time &gt;= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+                                         AND p.create_time &lt; DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY) THEN NULLIF(p.product_name, '') END) AS weekNewProductCount
+        FROM crm_business_promotion p
+        WHERE 1 = 1
+          <include refid="scopeBusinessPromotion"><property name="alias" value="p."/></include>
+                  <if test="promotionType != null and promotionType != ''">AND p.promotion_type = #{promotionType}</if>
+    </select>
+
+    <sql id="promotionPeriodRange">
+        <choose>
+            <when test="period == 'week'">
+                p.notification_date &gt;= DATE_SUB(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+                AND p.notification_date &lt; <include refid="dashboardFriday"/>
+            </when>
+            <when test="period == 'month'">
+                p.notification_date &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+                AND p.notification_date &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH)
+            </when>
+            <when test="period == 'year'">
+                p.notification_date &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(<include refid="dashboardToday"/>)), 1)
+                AND p.notification_date &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(<include refid="dashboardToday"/>)) + 1, 1)
+            </when>
+            <otherwise>1 = 0</otherwise>
+        </choose>
+    </sql>
+    <select id="selectBusinessPromotionPeriodStats" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(TRIM(p.publication_name), ''), '未填写') AS publicationName,
+               periods.period,
+               COUNT(DISTINCT NULLIF(TRIM(p.customer_name), '')) AS customerCount,
+               COALESCE(SUM(p.deal_price), 0) AS dealPrice,
+               COUNT(DISTINCT CASE WHEN p.follow_status IN ('已签署预售', '已签署合同') THEN NULLIF(TRIM(p.customer_name), '') END) AS completedCustomerCount,
+               COALESCE(SUM(CASE WHEN p.follow_status IN ('已签署预售', '已签署合同') THEN p.deal_price ELSE 0 END), 0) AS completedDealPrice
+        FROM crm_business_promotion p
+        JOIN (
+            SELECT 'week' AS period, DATE_SUB(<include refid="dashboardFriday"/>, INTERVAL 7 DAY) AS startDate,
+                   <include refid="dashboardFriday"/> AS endDate
+            UNION ALL
+            SELECT 'month', DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'),
+                   DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH)
+            UNION ALL
+            SELECT 'year', MAKEDATE(COALESCE(#{dashboardYear}, YEAR(<include refid="dashboardToday"/>)), 1), MAKEDATE(COALESCE(#{dashboardYear}, YEAR(<include refid="dashboardToday"/>)) + 1, 1)
+        ) periods ON p.notification_date &gt;= periods.startDate AND p.notification_date &lt; periods.endDate
+        WHERE 1 = 1
+          <include refid="scopeBusinessPromotion"><property name="alias" value="p."/></include>
+          <if test="promotionType != null and promotionType != ''">AND p.promotion_type = #{promotionType}</if>
+        GROUP BY COALESCE(NULLIF(TRIM(p.publication_name), ''), '未填写'), periods.period
+        ORDER BY publicationName, periods.period
+    </select>
+
+    <select id="selectBusinessPromotionPeriodAnalysis" parameterType="map" resultType="java.util.HashMap">
+        SELECT COALESCE(NULLIF(TRIM(p.publication_name), ''), '未填写') AS publicationName,
+               COALESCE(NULLIF(TRIM(p.follow_status), ''), '未填写') AS followStatus,
+               COALESCE(NULLIF(TRIM(p.product_name), ''), '未填写') AS productName,
+               COUNT(*) AS recordCount,
+               COUNT(DISTINCT NULLIF(TRIM(p.publication_name), '')) AS publicationCount,
+               COUNT(DISTINCT NULLIF(TRIM(p.product_name), '')) AS productCount,
+               periods.period,
+               COUNT(DISTINCT NULLIF(TRIM(p.customer_name), '')) AS customerCount,
+               COALESCE(SUM(p.deal_price), 0) AS dealPrice,
+               COUNT(DISTINCT CASE WHEN p.follow_status IN ('已签署预售', '已签署合同') THEN NULLIF(TRIM(p.customer_name), '') END) AS completedCustomerCount,
+               COALESCE(SUM(CASE WHEN p.follow_status IN ('已签署预售', '已签署合同') THEN p.deal_price ELSE 0 END), 0) AS completedDealPrice
+        FROM crm_business_promotion p
+        JOIN (
+            SELECT 'week' AS period, DATE_SUB(<include refid="dashboardFriday"/>, INTERVAL 7 DAY) AS startDate,
+                   <include refid="dashboardFriday"/> AS endDate
+            UNION ALL
+            SELECT 'month', DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'),
+                   DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH)
+            UNION ALL
+            SELECT 'year', MAKEDATE(COALESCE(#{dashboardYear}, YEAR(<include refid="dashboardToday"/>)), 1), MAKEDATE(COALESCE(#{dashboardYear}, YEAR(<include refid="dashboardToday"/>)) + 1, 1)
+        ) periods ON p.notification_date &gt;= periods.startDate AND p.notification_date &lt; periods.endDate
+        WHERE 1 = 1
+          <include refid="scopeBusinessPromotion"><property name="alias" value="p."/></include>
+          <if test="promotionType != null and promotionType != ''">AND p.promotion_type = #{promotionType}</if>
+        GROUP BY periods.period, publicationName, followStatus, productName WITH ROLLUP
+        HAVING periods.period IS NOT NULL
+        ORDER BY periods.period, publicationName, followStatus, productName
+    </select>
+
+    <select id="selectBusinessPromotionSummary" parameterType="map" resultType="java.util.HashMap">
+        <if test="byPublication == true">
+            WITH visible_promotion AS (
+                SELECT p.*, COALESCE(p.promotion_type, '未分类') AS displayType,
+                       COALESCE(NULLIF(TRIM(p.publication_name), ''), '未填写') AS displayPublication
+                FROM crm_business_promotion p WHERE 1 = 1
+                  <include refid="scopeBusinessPromotion"><property name="alias" value="p."/></include>
+                  <if test="promotionType != null and promotionType != ''">AND p.promotion_type = #{promotionType}</if>
+            ), promotion_totals AS (
+                SELECT displayType, displayPublication, COUNT(DISTINCT NULLIF(TRIM(customer_name), '')) AS customerCount,
+                       COALESCE(SUM(quotation), 0) AS quotation, COALESCE(SUM(deal_price), 0) AS dealPrice
+                FROM visible_promotion
+                GROUP BY displayType, displayPublication WITH ROLLUP
+            )
+        </if>
+        SELECT
+        <choose>
+            <when test="byPublication == true">
+                p.displayType AS promotionType, p.displayPublication AS publicationName,
+                COUNT(DISTINCT NULLIF(TRIM(p.customer_name), '')) AS customerCount,
+                MAX(publication_total.customerCount) AS publicationCustomerCount,
+                MAX(publication_total.quotation) AS publicationQuotation,
+                MAX(publication_total.dealPrice) AS publicationDealPrice,
+                MAX(type_total.customerCount) AS typeCustomerCount,
+                MAX(type_total.quotation) AS typeQuotation,
+                MAX(type_total.dealPrice) AS typeDealPrice,
+            </when>
+            <otherwise>
+                CASE WHEN p.create_time &gt;= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+                          AND p.create_time &lt; DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY)
+                     THEN '本周新增推广' ELSE '历史推广' END AS nature,
+            </otherwise>
+        </choose>
+               COALESCE(NULLIF(p.follow_status, ''), '未填写') AS followStatus,
+               COUNT(*) AS quantity,
+               COUNT(DISTINCT NULLIF(p.product_name, '')) AS productCount,
+               COALESCE(SUM(p.quotation), 0) AS quotation,
+               COALESCE(SUM(p.deal_price), 0) AS dealPrice
+        <choose>
+            <when test="byPublication == true">
+                FROM visible_promotion p
+                JOIN promotion_totals publication_total ON publication_total.displayType = p.displayType
+                    AND publication_total.displayPublication = p.displayPublication
+                JOIN promotion_totals type_total ON type_total.displayType = p.displayType
+                    AND type_total.displayPublication IS NULL
+            </when>
+            <otherwise>
+                FROM crm_business_promotion p WHERE 1 = 1
+                  <include refid="scopeBusinessPromotion"><property name="alias" value="p."/></include>
+                  <if test="promotionType != null and promotionType != ''">AND p.promotion_type = #{promotionType}</if>
+            </otherwise>
+        </choose>
+        GROUP BY
+        <choose>
+            <when test="byPublication == true">p.displayType, p.displayPublication,</when>
+            <otherwise>nature,</otherwise>
+        </choose>
+        COALESCE(NULLIF(p.follow_status, ''), '未填写')
+        ORDER BY
+        <choose>
+            <when test="byPublication == true">promotionType, publicationName,</when>
+            <otherwise>CASE WHEN nature = '本周新增推广' THEN 0 ELSE 1 END,</otherwise>
+        </choose>
+                 FIELD(followStatus, '停止跟进', '商务跟进', '客服跟进', '已签署预售', '已签署合同', '未填写')
+    </select>
+
+    <!-- 首页实时业务下钻：与卡片/统计查询复用相同时间、状态和数据权限口径。 -->
+    <select id="selectDashboardDetailRows" parameterType="map" resultType="java.util.HashMap">
+        <choose>
+            <when test="moduleType == 'contract'">
+                SELECT c.id, c.responsible, c.customer_name AS customerName, c.product_mode AS productModule,
+                       c.contract_no AS contractNo, c.sign_date AS expectedSignDate, c.estimated_amount AS estimatedAmount,
+                       c.actual_amount AS actualAmount,
+                       <choose><when test="metricKey == 'contract_growth'">COALESCE(c.actual_amount, 0) - COALESCE(c.estimated_amount, 0)</when>
+                         <otherwise>c.diff_amount</otherwise></choose> AS diffAmount,
+                       c.maintain_start AS maintainStart, c.maintain_end AS maintainEnd,
+                       c.current_status AS currentStatus, c.focus, c.can_sign AS canSign
+                       <if test="metricKey == 'contract_anomaly'">, a.anomalyCategory, a.anomalyDetail</if>
+                FROM crm_contract c
+                <if test="metricKey == 'contract_anomaly'">
+                    LEFT JOIN (
+                        SELECT contract_id,
+                               GROUP_CONCAT(DISTINCT COALESCE(NULLIF(anomaly_category, ''), '未分类')) AS anomalyCategory,
+                               GROUP_CONCAT(DISTINCT COALESCE(NULLIF(anomaly_detail, ''), '未分类')) AS anomalyDetail
+                        FROM crm_contract_anomaly GROUP BY contract_id
+                    ) a ON a.contract_id = c.id
+                </if>
+                WHERE 1 = 1
+                  <include refid="scopeResponsible"><property name="alias" value="c."/></include>
+                  <include refid="contractDashboardSearch"><property name="alias" value="c."/></include>
+                  <choose>
+                    <when test="metricKey == 'contract_monthly_estimated'">
+                      <choose><when test="yearMonth != null and yearMonth != ''">AND DATE_FORMAT(c.sign_date, '%Y-%m') = #{yearMonth}</when>
+                        <otherwise>AND YEAR(c.sign_date) = #{year}</otherwise></choose>
+                    </when>
+                    <when test="metricKey == 'contract_within90'">AND c.focus IN ('2周', '4周', '6周', '60天内', '90天内')</when>
+                    <when test="metricKey == 'contract_overdue'">AND c.focus = '已超期'</when>
+                    <when test="metricKey == 'contract_next_week'">
+                      AND <include refid="contractNextWeekRange"><property name="alias" value="c."/></include>
+                      AND COALESCE(c.focus, '') != '已完成'
+                    </when>
+                    <when test="metricKey == 'contract_period_forecast'">
+                      AND <choose>
+                        <when test="period == 'nextWeek'"><include refid="contractNextWeekRange"><property name="alias" value="c."/></include></when>
+                        <when test="period == 'month'"><include refid="contractMonthRange"><property name="alias" value="c."/></include></when>
+                        <otherwise>(<include refid="contractNextWeekRange"><property name="alias" value="c."/></include>
+                          OR <include refid="contractMonthRange"><property name="alias" value="c."/></include>)</otherwise>
+                      </choose>
+                      AND COALESCE(c.focus, '') != '已完成'
+                    </when>
+                    <when test="metricKey == 'contract_anomaly'">
+                      AND c.id IN (SELECT id FROM crm_contract WHERE <include refid="com.ruoyi.system.mapper.CrmContractMapper.anomalyTriggerConditions"/>)
+                      AND c.maintain_start IS NOT NULL AND c.maintain_start &lt;= DATE_ADD(CURDATE(), INTERVAL 90 DAY)
+                    </when>
+                    <when test="metricKey == 'contract_forecast'">AND
+                      <choose>
+                        <when test="focusRanges != null">c.focus IN
+                          <foreach collection="focusRanges" item="range" open="(" separator="," close=")">#{range}</foreach>
+                        </when>
+                        <otherwise>c.focus IN ('2周', '4周', '6周', '60天内', '90天内', '已超期')</otherwise>
+                      </choose>
+                    </when>
+                  </choose>
+                  <if test="customerName != null and customerName != ''">AND COALESCE(NULLIF(c.customer_name, ''), '未填写') = #{customerName}</if>
+                  <if test="focusPresent == 'true'">AND c.focus IS NOT NULL</if>
+                  <if test="focus != null and focus != ''">AND c.focus = #{focus}</if>
+                  <if test="forecastStatus != null and forecastStatus == '已完成'">AND c.focus = '已完成'</if>
+                  <if test="forecastStatus != null and forecastStatus == '待完成'">AND c.focus != '已完成'</if>
+                  <if test="forecastStatus == '超期待完成' or forecastStatus == '正常待完成' or forecastStatus == '不能完成'">
+                    AND c.focus != '已完成'
+                    <choose>
+                        <when test="forecastStatus == '不能完成'">
+                            AND (COALESCE(c.can_sign, '是') = '否' OR COALESCE(c.current_status, '') LIKE '%不再续费%'
+                                OR COALESCE(c.current_status, '') LIKE '%不续费%')
+                        </when>
+                        <otherwise>
+                            AND COALESCE(c.can_sign, '是') != '否'
+                            AND COALESCE(c.current_status, '') NOT LIKE '%不再续费%'
+                            AND COALESCE(c.current_status, '') NOT LIKE '%不续费%'
+                            <choose>
+                                <when test="forecastStatus == '超期待完成'">AND c.focus = '已超期'</when>
+                                <otherwise>AND c.focus != '已超期'</otherwise>
+                            </choose>
+                        </otherwise>
+                    </choose>
+                  </if>
+                  <if test="metricKey == 'contract_growth'">AND c.focus = '已完成'</if>
+                  <if test="amountChangeDirection != null and amountChangeDirection != ''">
+                    AND COALESCE(NULLIF(c.amount_change_direction, ''), '未填写') = #{amountChangeDirection}
+                  </if>
+                  <if test="anomalyCategory != null and anomalyCategory != ''">
+                    AND COALESCE(NULLIF(a.anomalyCategory, ''), '未分类') = #{anomalyCategory}
+                  </if>
+                  <if test="anomalyDetail != null and anomalyDetail != ''">
+                    AND COALESCE(NULLIF(a.anomalyDetail, ''), '未分类') = #{anomalyDetail}
+                  </if>
+                ORDER BY c.sign_date IS NULL,
+                  <choose>
+                    <when test="forecastStatus == '已完成' or metricKey == 'contract_growth' or focus == '已完成'">c.sign_date DESC,</when>
+                    <otherwise>CASE WHEN c.focus = '已超期' THEN 0 ELSE 1 END, c.sign_date ASC,</otherwise>
+                  </choose>
+                  c.id DESC
+            </when>
+            <when test="moduleType == 'invoice'">
+                <choose>
+                    <when test="metricKey == 'invoice_pending_approval'">
+                        SELECT <include refid="cashCategory"><property name="alias" value="i."/></include> AS category, c.id, COALESCE(NULLIF(c.responsible, ''), i.responsible) AS responsible,
+                               COALESCE(NULLIF(c.customer_name, ''), i.customer_name) AS customerName,
+                               COALESCE(NULLIF(c.change_round, ''), i.payment_round) AS paymentRound, c.change_amount AS amount,
+                               i.focus, i.invoice_due_date AS invoiceDueDate, i.expected_invoice_time AS expectedInvoiceTime, c.status,
+                               c.create_time AS applyTime, c.changed_time AS changedTime, c.change_reason AS changeReason
+                        FROM crm_invoice_change c LEFT JOIN crm_invoice i ON c.invoice_id = i.id
+                        WHERE c.status = '待审批'
+                          <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), i.customer_name)"/></include>
+                          <if test="userIds != null">
+                            AND (i.responsible_user_id IN
+                              <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                              <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), i.responsible) IN
+                                <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                              </if>)
+                          </if>
+                        ORDER BY i.expected_invoice_time IS NULL,
+                                 CASE WHEN i.focus = '已超期' THEN 0 ELSE 1 END, i.expected_invoice_time ASC, c.id DESC
+                    </when>
+                    <otherwise>
+                        SELECT <include refid="cashCategory"><property name="alias" value="i."/></include> AS category, i.id, i.responsible, i.customer_name AS customerName, i.contract_no AS contractNo,
+                               i.contract_name AS contractName, i.payment_round AS paymentRound, i.amount,
+                               i.effectiveFocus AS focus, CASE WHEN i.need_change = '是' THEN '需要变更' ELSE '无需变更' END AS needChange,
+                               i.expected_invoice_time AS expectedInvoiceTime,
+                               <choose>
+                                 <when test="metricKey == 'invoice_period_forecast'">
+                                   i.expected_change_time AS expectedChangeTime,
+                                   i.change_reason AS changeReason, i.change_count AS changeCount,
+                                 </when>
+                                 <when test="metricKey == 'invoice_forecast' or metricKey == 'invoice_forecast_246'">
+                                   CASE WHEN i.need_change = '是' THEN i.expected_change_time END AS expectedChangeTime,
+                                   CASE WHEN i.need_change = '是' THEN i.change_reason END AS changeReason,
+                                   CASE WHEN i.need_change = '是' THEN i.change_count END AS changeCount,
+                                 </when>
+                               </choose>
+                               i.invoice_due_date AS invoiceDueDate,
+                               a.anomalyCategory, a.anomalyDetail
+                        FROM (
+                          SELECT src.*,
+                                 CASE WHEN src.focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN src.focus
+                                      WHEN (src.focus IS NULL OR src.focus = '') AND src.invoice_due_date IS NOT NULL THEN
+                                        CASE WHEN DATEDIFF(src.invoice_due_date, CURDATE()) &lt; 0 THEN '已超期'
+                                             WHEN DATEDIFF(src.invoice_due_date, CURDATE()) &lt; 14 THEN '2周'
+                                             WHEN DATEDIFF(src.invoice_due_date, CURDATE()) &lt; 28 THEN '4周'
+                                             WHEN DATEDIFF(src.invoice_due_date, CURDATE()) &lt; 42 THEN '6周'
+                                             ELSE '未激活' END
+                                      ELSE COALESCE(src.focus, '未激活') END AS effectiveFocus
+                          FROM crm_invoice src WHERE 1 = 1
+                            <include refid="scopeResponsible"><property name="alias" value="src."/></include>
+                        ) i
+                        LEFT JOIN (
+                          SELECT invoice_id,
+                                 GROUP_CONCAT(DISTINCT COALESCE(NULLIF(anomaly_category, ''), '未分类')) AS anomalyCategory,
+                                 GROUP_CONCAT(DISTINCT COALESCE(NULLIF(anomaly_detail, ''), '未分类')) AS anomalyDetail
+                          FROM crm_invoice_anomaly GROUP BY invoice_id
+                        ) a ON a.invoice_id = i.id
+                        WHERE 1 = 1
+                          <choose>
+                            <when test="metricKey == 'invoice_forecast_246'">AND i.effectiveFocus IN ('2周', '4周', '6周')</when>
+                            <when test="metricKey == 'invoice_forecast'">AND i.effectiveFocus IN ('2周', '4周', '6周', '已超期')</when>
+                            <when test="metricKey == 'invoice_overdue'">AND i.effectiveFocus = '已超期'</when>
+                            <when test="metricKey == 'invoice_month'">
+                              AND <include refid="invoiceUninvoiced"><property name="alias" value="i."/></include>
+                              AND i.expected_invoice_time &gt;= DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01')
+                              AND i.expected_invoice_time &lt; DATE_ADD(DATE_FORMAT(<include refid="dashboardToday"/>, '%Y-%m-01'), INTERVAL 1 MONTH)
+                            </when>
+                            <when test="metricKey == 'invoice_need_change'">AND i.need_change = '是' AND i.effectiveFocus != '已完成'</when>
+                            <when test="metricKey == 'invoice_period_forecast'">
+                              AND <include refid="cashPeriodRange"><property name="dateColumn" value="i.expected_invoice_time"/></include>
+                            </when>
+                            <when test="metricKey == 'invoice_next_week'">
+                              AND i.expected_invoice_time &gt;= <include refid="dashboardFriday"/>
+                              AND i.expected_invoice_time &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+                            </when>
+                            <when test="metricKey == 'invoice_anomaly'">
+                              AND i.id IN (SELECT id FROM crm_invoice WHERE <include refid="com.ruoyi.system.mapper.CrmInvoiceMapper.invoiceAnomalyConditions"/>)
+                              AND i.invoice_due_date IS NOT NULL AND i.invoice_due_date &lt;= DATE_ADD(CURDATE(), INTERVAL 6 WEEK)
+                            </when>
+                          </choose>
+                          <if test="category != null and category != ''">AND <include refid="cashCategory"><property name="alias" value="i."/></include> = #{category}</if>
+                          <if test="customerName != null and customerName != ''">AND COALESCE(NULLIF(i.customer_name, ''), '未填写') = #{customerName}</if>
+                          <if test="focus != null and focus != ''">AND i.effectiveFocus = #{focus}</if>
+                          <if test="needChange != null and needChange != ''">
+                            AND (CASE WHEN i.need_change = '是' THEN '需要变更' ELSE '无需变更' END) = #{needChange}
+                          </if>
+                          <if test="anomalyCategory != null and anomalyCategory != ''">
+                            AND COALESCE(NULLIF(a.anomalyCategory, ''), '未分类') = #{anomalyCategory}
+                          </if>
+                          <if test="anomalyDetail != null and anomalyDetail != ''">
+                            AND COALESCE(NULLIF(a.anomalyDetail, ''), '未分类') = #{anomalyDetail}
+                          </if>
+                        ORDER BY
+                          <choose>
+                            <when test="focus == '已完成'">i.invoice_due_date IS NULL, i.invoice_due_date DESC,</when>
+                            <otherwise>i.expected_invoice_time IS NULL,
+                              CASE WHEN i.effectiveFocus = '已超期' THEN 0 ELSE 1 END, i.expected_invoice_time ASC,</otherwise>
+                          </choose>
+                          i.id DESC
+                    </otherwise>
+                </choose>
+            </when>
+            <when test="moduleType == 'payment'">
+                <choose>
+                    <when test="metricKey == 'payment_pending_approval'">
+                        SELECT d.* FROM (
+                        SELECT <include refid="cashCategory"><property name="alias" value="p."/></include> AS category, c.id, COALESCE(NULLIF(c.responsible, ''), p.responsible) AS responsible,
+                               COALESCE(NULLIF(c.customer_name, ''), p.customer_name) AS customerName,
+                               COALESCE(NULLIF(c.change_round, ''), p.payment_round) AS paymentRound, c.change_amount AS amount,
+                               COALESCE(NULLIF(TRIM(p.focus), ''),
+                                   CASE WHEN COALESCE(p.payment_due_date, c.`current_time`) IS NULL THEN NULL
+                                        WHEN DATEDIFF(COALESCE(p.payment_due_date, c.`current_time`), CURDATE()) &lt; 0 THEN '已超期'
+                                        WHEN DATEDIFF(COALESCE(p.payment_due_date, c.`current_time`), CURDATE()) &lt; 14 THEN '2周'
+                                        WHEN DATEDIFF(COALESCE(p.payment_due_date, c.`current_time`), CURDATE()) &lt; 28 THEN '4周'
+                                        WHEN DATEDIFF(COALESCE(p.payment_due_date, c.`current_time`), CURDATE()) &lt; 42 THEN '6周'
+                                        ELSE '未激活' END) AS focus,
+                               COALESCE(p.payment_due_date, c.`current_time`) AS paymentDueDate,
+                               p.expected_payment_time AS expectedPaymentTime, c.status,
+                               c.create_time AS applyTime, c.changed_time AS changedTime, c.change_reason AS changeReason
+                        FROM crm_payment_change c LEFT JOIN crm_payment p ON c.payment_id = p.id
+                        WHERE c.status = '待审批'
+                          <include refid="dashboardCustomerSearch"><property name="customerColumn" value="COALESCE(NULLIF(c.customer_name, ''), p.customer_name)"/></include>
+                          <if test="userIds != null">
+                            AND (p.responsible_user_id IN
+                              <foreach collection="userIds" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                              <if test="names != null">OR COALESCE(NULLIF(c.responsible, ''), p.responsible) IN
+                                <foreach collection="names" item="_name" open="(" separator="," close=")">#{_name}</foreach>
+                              </if>)
+                          </if>
+                        ) d
+                        ORDER BY d.expectedPaymentTime IS NULL,
+                                 CASE WHEN d.focus = '已超期' THEN 0 ELSE 1 END, d.expectedPaymentTime ASC, d.id DESC
+                    </when>
+                    <otherwise>
+                        SELECT <include refid="cashCategory"><property name="alias" value="p."/></include> AS category, p.id, p.responsible, p.customer_name AS customerName, p.contract_no AS contractNo,
+                               p.contract_name AS contractName, p.payment_round AS paymentRound, p.amount,
+                               p.effectiveFocus AS focus, CASE WHEN p.need_change = '是' THEN '需要变更' ELSE '无需变更' END AS needChange,
+                               p.expected_payment_time AS expectedPaymentTime,
+                               <choose>
+                                 <when test="metricKey == 'payment_period_forecast'">
+                                   p.expected_change_time AS expectedChangeTime,
+                                   p.change_reason AS changeReason, p.change_count AS changeCount,
+                                 </when>
+                                 <when test="metricKey == 'payment_forecast' or metricKey == 'payment_forecast_246'">
+                                   CASE WHEN p.need_change = '是' THEN p.expected_change_time END AS expectedChangeTime,
+                                   CASE WHEN p.need_change = '是' THEN p.change_reason END AS changeReason,
+                                   CASE WHEN p.need_change = '是' THEN p.change_count END AS changeCount,
+                                 </when>
+                               </choose>
+                               p.payment_due_date AS paymentDueDate,
+                               a.anomalyCategory, a.anomalyDetail
+                        FROM (
+                          SELECT src.*,
+                                 CASE WHEN src.focus IN ('2周', '4周', '6周', '已超期', '已完成', '未激活') THEN src.focus
+                                      WHEN (src.focus IS NULL OR src.focus = '') AND src.payment_due_date IS NOT NULL THEN
+                                        CASE WHEN DATEDIFF(src.payment_due_date, CURDATE()) &lt; 0 THEN '已超期'
+                                             WHEN DATEDIFF(src.payment_due_date, CURDATE()) &lt; 14 THEN '2周'
+                                             WHEN DATEDIFF(src.payment_due_date, CURDATE()) &lt; 28 THEN '4周'
+                                             WHEN DATEDIFF(src.payment_due_date, CURDATE()) &lt; 42 THEN '6周'
+                                             ELSE '未激活' END
+                                      ELSE COALESCE(src.focus, '未激活') END AS effectiveFocus
+                          FROM crm_payment src WHERE 1 = 1
+                            <include refid="scopeResponsible"><property name="alias" value="src."/></include>
+                        ) p
+                        LEFT JOIN (
+                          SELECT payment_id,
+                                 GROUP_CONCAT(DISTINCT COALESCE(NULLIF(anomaly_category, ''), '未分类')) AS anomalyCategory,
+                                 GROUP_CONCAT(DISTINCT COALESCE(NULLIF(anomaly_detail, ''), '未分类')) AS anomalyDetail
+                          FROM crm_payment_anomaly GROUP BY payment_id
+                        ) a ON a.payment_id = p.id
+                        WHERE 1 = 1
+                          <choose>
+                            <when test="metricKey == 'payment_forecast_246'">AND p.effectiveFocus IN ('2周', '4周', '6周')</when>
+                            <when test="metricKey == 'payment_forecast'">AND p.effectiveFocus IN ('2周', '4周', '6周', '已超期')</when>
+                            <when test="metricKey == 'payment_overdue'">AND p.effectiveFocus = '已超期'</when>
+                            <when test="metricKey == 'payment_need_change'">AND p.need_change = '是' AND p.effectiveFocus != '已完成'</when>
+                            <when test="metricKey == 'payment_period_forecast'">
+                              AND <include refid="cashPeriodRange"><property name="dateColumn" value="p.expected_payment_time"/></include>
+                            </when>
+                            <when test="metricKey == 'payment_next_week'">
+                              AND p.expected_payment_time &gt;= <include refid="dashboardFriday"/>
+                              AND p.expected_payment_time &lt; DATE_ADD(<include refid="dashboardFriday"/>, INTERVAL 7 DAY)
+                            </when>
+                            <when test="metricKey == 'payment_anomaly'">
+                              AND p.id IN (SELECT id FROM crm_payment WHERE <include refid="com.ruoyi.system.mapper.CrmPaymentMapper.paymentAnomalyConditions"/>)
+                              AND p.payment_due_date IS NOT NULL AND p.payment_due_date &lt;= DATE_ADD(CURDATE(), INTERVAL 6 WEEK)
+                            </when>
+                          </choose>
+                          <if test="category != null and category != ''">AND <include refid="cashCategory"><property name="alias" value="p."/></include> = #{category}</if>
+                          <if test="customerName != null and customerName != ''">AND COALESCE(NULLIF(p.customer_name, ''), '未填写') = #{customerName}</if>
+                          <if test="focus != null and focus != ''">AND p.effectiveFocus = #{focus}</if>
+                          <if test="needChange != null and needChange != ''">
+                            AND (CASE WHEN p.need_change = '是' THEN '需要变更' ELSE '无需变更' END) = #{needChange}
+                          </if>
+                          <if test="anomalyCategory != null and anomalyCategory != ''">
+                            AND COALESCE(NULLIF(a.anomalyCategory, ''), '未分类') = #{anomalyCategory}
+                          </if>
+                          <if test="anomalyDetail != null and anomalyDetail != ''">
+                            AND COALESCE(NULLIF(a.anomalyDetail, ''), '未分类') = #{anomalyDetail}
+                          </if>
+                        ORDER BY
+                          <choose>
+                            <when test="focus == '已完成'">p.payment_due_date IS NULL, p.payment_due_date DESC,</when>
+                            <otherwise>p.expected_payment_time IS NULL,
+                              CASE WHEN p.effectiveFocus = '已超期' THEN 0 ELSE 1 END, p.expected_payment_time ASC,</otherwise>
+                          </choose>
+                          p.id DESC
+                    </otherwise>
+                </choose>
+            </when>
+            <when test="moduleType == 'issue'">
+                SELECT i.id, i.primary_responsible AS primaryResponsible, i.customer_name AS customerName,
+                       i.product_solution AS productName, i.issue_no AS issueNo, i.title, i.issue_status AS status,
+                       i.anomaly_situation AS anomalySituation, i.is_starred AS starred,
+                       i.close_time AS closeTime, i.submit_time AS submitTime, i.retain_nature AS retainNature, i.current_progress AS currentProgress,
+                       i.description, i.cause, i.follow_up_plan AS followUpPlan
+                       <if test="includeTotal == 'true'">, COUNT(*) OVER() AS reportTotal</if>
+                FROM <include refid="issueRows"/> i WHERE 1 = 1
+                  <include refid="scopePrimaryResponsible"><property name="alias" value="i."/></include>
+                  <if test="metricKey == 'issue_week_closed'">AND <include refid="issueWeekClosed"><property name="alias" value="i."/></include></if>
+                  <if test="cohort != null and cohort != ''">AND <include refid="issueCohort"><property name="alias" value="i."/></include> = #{cohort}</if>
+                  <if test="metricKey == 'issue_pending'">AND i.issue_status IN ('待分配', '待解决', '待审核', '待验证', '审核打回到分配人', '验证打回到分配人')</if>
+                  <if test="metricKey == 'issue_anomaly' or metricKey == 'issue_classified'">AND i.anomaly_situation IS NOT NULL AND TRIM(i.anomaly_situation) NOT IN ('', '无', '无问题')</if>
+                  <if test="metricKey == 'issue_starred'">AND i.is_starred = 1</if>
+                  <if test="metricKey == 'issue_week_new'">AND <include refid="issueWeekNew"><property name="alias" value="i."/></include></if>
+                  <if test="metricKey == 'issue_historical'">AND i.retain_nature = '历史问题'</if>
+                  <if test="legacyStatus == 'true'">AND COALESCE(i.issue_status, '') NOT IN ('待分配', '待解决', '待审核', '待验证', '审核打回到分配人', '验证打回到分配人', '关闭')</if>
+                  <if test="status != null and status != ''">AND COALESCE(NULLIF(i.issue_status, ''), '未填写') = #{status}</if>
+                  <if test="manager != null and manager != ''">AND COALESCE(NULLIF(i.primary_responsible, ''), '未填写') = #{manager}</if>
+                  <if test="anomalySituation != null and anomalySituation != ''">AND TRIM(i.anomaly_situation) = #{anomalySituation}</if>
+                ORDER BY i.id DESC
+            </when>
+            <when test="moduleType == 'patch'">
+                SELECT <if test="includeTotal != null and includeTotal == 'true'">COUNT(*) OVER() AS reportTotal,</if>
+                       p.id, p.service_manager AS serviceManager, p.customer_name AS customerName,
+                       p.product_module AS productModule, COALESCE(NULLIF(p.patch_version, ''), '未填写') AS patchVersion,
+                       p.patch_notify_time AS patchNotifyTime, p.patch_push_time AS patchPushTime, p.receiver_confirmed AS receiverConfirmed,
+                       p.push_status AS pushStatusLabel,
+                       p.no_push_reason AS noPushReason,
+                       p.suggest_update_time AS suggestUpdateTime, p.receiver, p.customer_update_time AS customerUpdateTime, p.updated, a.anomalyCategory, a.anomalyDetail
+                FROM crm_patch p
+                LEFT JOIN (
+                  SELECT patch_id,
+                         GROUP_CONCAT(DISTINCT COALESCE(NULLIF(anomaly_category, ''), '未分类')) AS anomalyCategory,
+                         GROUP_CONCAT(DISTINCT COALESCE(NULLIF(anomaly_detail, ''), '未分类')) AS anomalyDetail
+                  FROM crm_patch_anomaly GROUP BY patch_id
+                ) a ON a.patch_id = p.id
+                WHERE 1 = 1
+                  <include refid="scopeServiceManager"><property name="alias" value="p."/></include>
+                  <if test="metricKey == 'patch_should_push' or (metricKey == 'patch_period' and pushStatus == null)">AND (p.push_status IS NULL OR p.push_status != '确认不推送')</if>
+                  <if test="metricKey == 'patch_pushed'">AND p.push_status = '已推送'</if>
+                  <if test="metricKey == 'patch_no_push'">AND p.push_status = '确认不推送'</if>
+                  <if test="metricKey == 'patch_not_pushed'">AND (p.push_status IS NULL OR p.push_status = '未推送')</if>
+                  <if test="metricKey == 'patch_confirmed'">AND p.receiver_confirmed = '是'</if>
+                  <if test="metricKey == 'patch_unconfirmed'">AND (p.receiver_confirmed != '是' OR p.receiver_confirmed IS NULL)</if>
+                  <if test="metricKey == 'patch_not_updated'">AND (p.updated != '是' OR p.updated IS NULL)</if>
+                  <if test="metricKey == 'patch_anomaly'">AND p.id IN (SELECT id FROM crm_patch WHERE <include refid="com.ruoyi.system.mapper.CrmPatchAnomalyMapper.patchAnomalyConditions"/>)</if>
+                  <if test="productModule != null and productModule == '未填写'">AND (p.product_module IS NULL OR p.product_module = '')</if>
+                  <if test="productModule != null and productModule != '' and productModule != '未填写'">AND p.product_module = #{productModule}</if>
+                  <if test="customerName != null and customerName != ''">AND COALESCE(NULLIF(p.customer_name, ''), '未填写') = #{customerName}</if>
+                  <if test="patchVersion != null and patchVersion == '未填写'">AND (p.patch_version IS NULL OR p.patch_version = '')</if>
+                  <if test="patchVersion != null and patchVersion != '' and patchVersion != '未填写'">AND p.patch_version = #{patchVersion}</if>
+                  <if test="period != null and period == 'week'">
+                    AND <include refid="patchPeriodDate"><property name="alias" value="p."/></include> &gt;= <include refid="dashboardClosedWeekStart"/>
+                    AND <include refid="patchPeriodDate"><property name="alias" value="p."/></include> &lt; <include refid="dashboardFriday"/>
+                  </if>
+                  <if test="period != null and period == 'month'">
+                    AND <include refid="patchPeriodDate"><property name="alias" value="p."/></include> &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                    AND <include refid="patchPeriodDate"><property name="alias" value="p."/></include> &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
+                  </if>
+                  <if test="period != null and period == 'year'">
+                    AND <include refid="patchPeriodDate"><property name="alias" value="p."/></include> &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)
+                    AND <include refid="patchPeriodDate"><property name="alias" value="p."/></include> &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1)
+                  </if>
+                  <if test="pushStatus != null and pushStatus == 'pushed'">AND p.push_status = '已推送'</if>
+                  <if test="pushStatus != null and pushStatus == 'not_pushed'">AND (p.push_status IS NULL OR p.push_status = '未推送')</if>
+                  <if test="anomalyCategory != null and anomalyCategory != ''">
+                    AND EXISTS (SELECT 1 FROM crm_patch_anomaly ax WHERE ax.patch_id = p.id AND COALESCE(NULLIF(ax.anomaly_category, ''), '未分类') = #{anomalyCategory})
+                  </if>
+                  <if test="anomalyDetail != null and anomalyDetail != ''">
+                    AND EXISTS (SELECT 1 FROM crm_patch_anomaly ax WHERE ax.patch_id = p.id AND COALESCE(NULLIF(ax.anomaly_detail, ''), '未分类') = #{anomalyDetail})
+                  </if>
+                ORDER BY p.id DESC <if test="reportComplete == null or !reportComplete">LIMIT 5000</if>
+            </when>
+            <when test="moduleType == 'service' or moduleType == 'customer_service'">
+                SELECT d.id, d.responsible, d.customer_name AS customerName, d.service_type AS serviceType,
+                       d.plan_year AS planYear, d.expected_completion_time AS expectedCompletionTime, d.deadline_date AS deadlineDate,
+                       <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.effectiveStatus"><property name="alias" value="d."/></include> AS status, d.focus, d.completion_time AS completionTime
+                FROM <include refid="serviceTaskSource"/>
+                WHERE <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"><property name="alias" value="d."/></include>
+                  <include refid="scopeResponsible"><property name="alias" value="d."/></include>
+                  <if test="metricKey == 'service_expected'">AND <include refid="serviceExpectedCondition"/></if>
+                  <if test="metricKey == 'service_completed'">AND <include refid="serviceCompletedCondition"/></if>
+                  <if test="metricKey == 'service_pending'">AND <include refid="servicePendingCondition"/></if>
+                  <if test="metricKey == 'service_outside_forecast'">AND d.service_requirement_id IS NULL AND d.focus IN ('本周新增', '历史完成') AND YEAR(d.completion_time) = COALESCE(#{dashboardYear}, YEAR(date(utc_timestamp() + interval 8 hour)))</if>
+                  <if test="serviceType != null and serviceType != ''">AND d.service_type = #{serviceType}</if>
+                  <if test="metricKey == 'service_backlog'">AND <include refid="serviceBacklogCondition"/></if>
+                  <if test="metricKey == 'service_period'">
+                    AND <choose>
+                      <when test="taskMetric == 'completed'"><include refid="serviceCompletedCondition"/></when>
+                      <when test="taskMetric == 'pending'"><include refid="servicePendingCondition"/></when>
+                      <otherwise><include refid="serviceExpectedCondition"/></otherwise>
+                    </choose>
+                  </if>
+                  <if test="metricKey == 'service_tasks'">AND <include refid="serviceLiveRow"/> </if>
+                  <if test="metricKey != 'service_period' and taskMetric != null and taskMetric == 'expected'">AND d.plan_year = YEAR(date(utc_timestamp() + interval 8 hour)) AND <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"><property name="alias" value="d."/></include> AND COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成')</if>
+                  <if test="metricKey != 'service_period' and taskMetric != null and taskMetric == 'completed'">AND d.plan_year = COALESCE(#{dashboardYear}, YEAR(date(utc_timestamp() + interval 8 hour))) AND d.focus IN ('本周新增', '历史完成')</if>
+                  <if test="metricKey != 'service_period' and taskMetric != null and taskMetric == 'pending'">AND d.plan_year = YEAR(date(utc_timestamp() + interval 8 hour)) AND <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"><property name="alias" value="d."/></include> AND COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND (d.deadline_date IS NULL OR d.deadline_date &gt;= date(utc_timestamp() + interval 8 hour))</if>
+                  <if test="taskMetric != null and taskMetric == 'nextWeekForecast'">
+                    AND COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND d.focus = '预计下周完成'
+                  </if>
+                  <if test="taskMetric != null and taskMetric == 'monthForecast'">AND COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND d.focus = '预计本月完成'</if>
+                  <if test="taskMetric != null and taskMetric == 'nextMonthForecast'">AND d.focus = '预计下月完成'</if>
+                  <if test="taskMetric != null and taskMetric == 'quarterForecast'">AND COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND d.focus = '预计本季完成'</if>
+                  <if test="manager != null and manager != ''">AND COALESCE(NULLIF(d.responsible, ''), '未填写') = #{manager}</if>
+                  <if test="planYear != null and planYear != ''">AND d.plan_year = #{planYear}</if>
+                  <if test="managerMetric != null and managerMetric == 'done'">AND d.focus IN ('本周新增', '历史完成')</if>
+                  <if test="managerMetric != null and managerMetric == 'pending'">AND COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND (d.deadline_date IS NULL OR d.deadline_date &gt;= date(utc_timestamp() + interval 8 hour))</if>
+                  <if test="managerMetric != null and managerMetric == 'overdue'">AND COALESCE(d.focus, '') NOT IN ('本周新增', '历史完成') AND d.deadline_date &lt; date(utc_timestamp() + interval 8 hour)</if>
+                ORDER BY d.deadline_date, d.id DESC <if test="reportComplete == null or !reportComplete">LIMIT 5000</if>
+            </when>
+            <when test="moduleType == 'handover'">
+                SELECT h.id, h.service_manager AS serviceManager, h.customer_name AS customerName,
+                       h.project_no AS projectNo, h.project_name AS projectName, h.project_manager AS projectManager,
+                       h.flow_arrive_time AS flowArriveTime, h.flow_status AS status, h.adjust_type AS adjustType,
+                       '超期未处理' AS anomalySituation, CASE WHEN h.flow_status = '已打回' THEN h.legacy_issue_solution END AS returnReason
+                       <if test="includeTotal == 'true'">, COUNT(*) OVER() AS reportTotal</if>
+                FROM crm_project_handover h
+                WHERE 1 = 1
+                  <include refid="scopeHandover"><property name="alias" value="h."/></include>
+                  <if test="period != null and period != '' and historicalOverdue != 'true'">AND <include refid="handoverPeriodRange"/></if>
+                  <if test="historicalOverdue == 'true'">AND h.flow_arrive_time &lt; <include refid="servicePeriodStart"/>
+                    AND h.id IN (SELECT id FROM crm_project_handover WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>)</if>
+                  <if test="metricKey == 'handover_pending'">AND h.flow_status = '待处理'</if>
+                  <if test="metricKey == 'handover_concluded'">AND h.flow_status = '已办结'</if>
+                  <if test="metricKey == 'handover_returned'">AND h.flow_status = '已打回'</if>
+                  <if test="metricKey != null and (metricKey == 'handover_week_total' or metricKey == 'handover_week_pending' or metricKey == 'handover_week_concluded' or metricKey == 'handover_week_returned')">AND h.adjust_type = '本周新增'</if>
+                  <if test="metricKey == 'handover_week_pending'">AND h.flow_status = '待处理'</if>
+                  <if test="metricKey == 'handover_week_concluded'">AND h.flow_status = '已办结'</if>
+                  <if test="metricKey == 'handover_week_returned'">AND h.flow_status = '已打回'</if>
+                  <if test="metricKey == 'handover_anomaly'">AND h.id IN (SELECT id FROM crm_project_handover WHERE <include refid="com.ruoyi.system.mapper.CrmProjectHandoverMapper.handoverAnomalyTriggerConditions"/>)</if>
+                  <if test="status != null and status != ''">AND COALESCE(NULLIF(h.flow_status, ''), '未填写') = #{status}</if>
+                  <if test="adjustType != null and adjustType != ''">AND (CASE WHEN h.adjust_type = '本周新增' THEN '本周新增' ELSE '历史完成' END) = #{adjustType}</if>
+                  <if test="projectName != null and projectName != ''">AND COALESCE(NULLIF(h.project_name, ''), '未填写') = #{projectName}</if>
+                  <if test="customerName != null and customerName != ''">AND COALESCE(NULLIF(h.customer_name, ''), '未填写') = #{customerName}</if>
+                  <if test="manager != null and manager != ''">AND COALESCE(NULLIF(h.service_manager, ''), '未填写') = #{manager}</if>
+                  <if test="anomalySituation != null and anomalySituation != ''">AND '超期未处理' = #{anomalySituation}</if>
+                ORDER BY h.id DESC <if test="reportComplete == null or !reportComplete">LIMIT 5000</if>
+            </when>
+            <when test="moduleType == 'mojiadi' and (metricKey == 'mojiadi_adjustments' or metricKey == 'mojiadi_period')">
+                SELECT id, serviceManager, maintainType, adjustContent, customerName, productName, createTime, updateTime
+                FROM (<include refid="mojiadiAdjustmentRows"/>) adjustments
+                <where>
+                    <choose>
+                        <when test="period == 'week'">thisWeek</when>
+                        <when test="period == 'biweek'">biWeek</when>
+                        <when test="period == 'month'">thisMonth</when>
+                        <when test="period == 'year'">thisYear</when>
+                        <otherwise>1 = 0</otherwise>
+                    </choose>
+                    <choose>
+                        <when test="maintainType == 'changed'">AND maintainType != '新增数据'</when>
+                        <when test="maintainType != null and maintainType != ''">AND maintainType = #{maintainType}</when>
+                    </choose>
+                    <if test="changeOnly == 'true'">AND maintainType != '新增数据'</if>
+                    <if test="adjustContent != null">AND adjustContent = #{adjustContent}</if>
+                </where>
+                ORDER BY changedAt DESC, id DESC
+            </when>
+            <when test="moduleType == 'mojiadi'">
+                SELECT m.id, m.service_manager AS serviceManager, m.maintain_type AS maintainType,
+                       m.adjust_content AS adjustContent, m.before_customer_name AS customerName,
+                       m.before_product_name AS productName, m.create_time AS createTime, m.update_time AS updateTime
+                       <if test="includeTotal == 'true'">, COUNT(*) OVER() AS reportTotal</if>
+                FROM crm_mojiadi m WHERE 1 = 1
+                  <include refid="scopeMojiadi"><property name="alias" value="m."/></include>
+                  <if test="metricKey == 'mojiadi_week_new'">
+                    AND <include refid="mojiadiWeekNew"><property name="alias" value="m."/></include>
+                  </if>
+                  <if test="metricKey == 'mojiadi_month_changed'">
+                    AND m.maintain_type != '新增数据'
+                    AND m.create_time &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                    AND m.create_time &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
+                  </if>
+                  <if test="metricKey == 'mojiadi_year_changed'">
+                    AND m.maintain_type != '新增数据'
+                    AND m.create_time &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)
+                    AND m.create_time &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1)
+                  </if>
+                  <if test="manager != null and manager != ''">AND COALESCE(NULLIF(m.service_manager, ''), '未填写') = #{manager}</if>
+                ORDER BY m.id DESC <if test="reportComplete == null or !reportComplete">LIMIT 5000</if>
+            </when>
+            <when test="moduleType == 'business_lead' and metricKey == 'business_lead_changes' and changeScope == 'week_changed'">
+                SELECT b.id AS leadId, b.lead_number AS leadNumber, b.lead_name AS leadName, b.customer_name AS customerName,
+                       DATE_FORMAT(b.update_time, '%Y-%m-%d %H:%i:%s') AS updateTime,
+                       la.id AS actionId, DATE_FORMAT(la.occurred_at, '%Y-%m-%d %H:%i:%s') AS actionTime, la.actor,
+                       CONCAT(la.id, ':', j.ord) AS id, j.field AS changeField, j.label AS fieldLabel,
+                       j.oldValue AS beforeValue, j.newValue AS afterValue
+                FROM crm_business_lead b
+                LEFT JOIN crm_business_lead_activity la ON la.lead_id = b.id
+                  AND la.occurred_at &gt;= <include refid="dashboardClosedWeekStart"/>
+                  AND la.occurred_at &lt; <include refid="dashboardFriday"/>
+                LEFT JOIN JSON_TABLE(COALESCE(la.changes_json, JSON_ARRAY()), '$[*]' COLUMNS (
+                    ord FOR ORDINALITY, field VARCHAR(100) PATH '$.field', label VARCHAR(200) PATH '$.label',
+                    oldValue TEXT PATH '$.before' NULL ON EMPTY, newValue TEXT PATH '$.after' NULL ON EMPTY)) j ON TRUE
+                WHERE <include refid="leadWeekActivity"/>
+                  <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+                ORDER BY b.update_time DESC, b.id DESC, la.occurred_at DESC, la.id DESC, j.ord
+            </when>
+            <when test="moduleType == 'business_lead' and (metricKey == 'business_lead_activity' or metricKey == 'business_lead_changes')">
+                SELECT /*+ SET_VAR(group_concat_max_len=4294967295) */ la.id AS actionId, b.id AS leadId, b.lead_number AS leadNumber, b.lead_name AS leadName, b.customer_name AS customerName,
+                       b.customer_relation_owner AS customerRelationOwner,
+                       DATE_FORMAT(la.occurred_at, '%Y-%m-%d %H:%i:%s') AS actionTime, la.actor,
+                       <choose>
+                         <when test="metricKey == 'business_lead_changes'">
+                           CONCAT(la.id, ':', j.ord) AS id, j.field AS changeField, j.label AS fieldLabel,
+                           j.oldValue AS beforeValue, j.newValue AS afterValue
+                         </when>
+                         <otherwise>la.id, GROUP_CONCAT(CONCAT(j.label, '：', COALESCE(j.oldValue, '空'), ' → ', COALESCE(j.newValue, '空')) ORDER BY j.ord SEPARATOR '；') AS changes</otherwise>
+                       </choose>
+                FROM crm_business_lead b JOIN crm_business_lead_activity la ON la.lead_id=b.id
+                JOIN JSON_TABLE(la.changes_json, '$[*]' COLUMNS (
+                    ord FOR ORDINALITY, field VARCHAR(100) PATH '$.field', label VARCHAR(200) PATH '$.label',
+                    oldValue TEXT PATH '$.before' NULL ON EMPTY, newValue TEXT PATH '$.after' NULL ON EMPTY)) j
+                WHERE la.occurred_at &gt;= <include refid="dashboardWeekStart"/>
+                  AND la.occurred_at &lt; (<include refid="dashboardWeekStart"/>) + INTERVAL 7 DAY
+                  <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+                  <if test="conditionKey != null and conditionKey != ''">AND j.field = #{conditionKey}
+                    AND j.newValue IS NOT NULL AND LEFT(j.newValue, 10) &gt;= DATE_FORMAT(<include refid="dashboardWeekStart"/>, '%Y-%m-%d')
+                    AND LEFT(j.newValue, 10) &lt; DATE_FORMAT((<include refid="dashboardWeekStart"/>) + INTERVAL 7 DAY, '%Y-%m-%d')</if>
+                <if test="metricKey == 'business_lead_activity'">GROUP BY b.id, b.lead_number, b.lead_name, b.customer_name, b.customer_relation_owner, la.id, la.occurred_at, la.actor</if>
+                ORDER BY la.occurred_at DESC, la.id DESC<if test="metricKey == 'business_lead_changes'">, j.ord</if>
+            </when>
+            <when test="moduleType == 'business_lead'">
+                SELECT b.id, COALESCE(NULLIF(TRIM(b.status_category), ''), '未分类') AS statusCategory,
+                       <include refid="com.ruoyi.system.mapper.CrmBusinessLeadMapper.followUpStatus"><property name="alias" value="b."/></include> AS followUpStatus,
+                       b.customer_name AS customerName, b.lead_number AS leadNumber, b.lead_name AS leadName,
+                       b.customer_relation_owner AS customerRelationOwner, b.current_stage AS currentStage,
+                       b.promotion_product AS promotionProduct, b.output_amount AS outputAmount,
+                       b.customer_has_budget AS customerHasBudget, b.our_company_is_intended_vendor AS ourCompanyIsIntendedVendor,
+                       b.project_has_handshake AS projectHasHandshake,
+                       b.decision_maker_stake_date AS decisionMakerStakeDate, b.competitor_stake_date AS competitorStakeDate, b.higher_price_plan_stake_date AS higherPricePlanStakeDate, b.winning_plan_stake_date AS winningPlanStakeDate, b.influence_decision_maker_stake_date AS influenceDecisionMakerStakeDate,
+                       b.follow_up_description AS followUpDescription, b.create_time AS createTime, b.update_time AS updateTime
+                       <if test="includeTotal == 'true'">, COUNT(*) OVER() AS reportTotal</if>
+                FROM crm_business_lead b WHERE 1 = 1
+                  <include refid="scopeBusinessLead"><property name="alias" value="b."/></include>
+                  <if test="metricKey == 'business_lead_week_new'">AND <include refid="leadWeekNew"/></if>
+                  <if test="metricKey == 'business_lead_week_changed'">AND <include refid="leadWeekActivity"/></if>
+                  <if test="metricKey == 'business_lead_historical_active'">AND b.create_time &lt; <include refid="dashboardWeekStart"/>
+                    AND <include refid="com.ruoyi.system.mapper.CrmBusinessLeadMapper.activeFollowUpStatus"><property name="alias" value="b."/></include></if>
+                  <choose>
+                    <when test="metricKey == 'business_lead_dimension'">
+                      <choose>
+                        <when test="leadDimension == 'person'">AND FIND_IN_SET(#{dimensionValue}, <include refid="leadDimensionPeople"/>) &gt; 0</when>
+                        <when test="leadDimension == 'customer'">AND <include refid="leadDimensionCustomer"/> = #{dimensionValue}</when>
+                        <when test="leadDimension == 'product'">AND <include refid="leadDimensionProduct"/> = #{dimensionValue}</when>
+                        <otherwise>AND 1 = 0</otherwise>
+                      </choose>
+                    </when>
+                    <when test="metricKey == 'business_lead_active_category'">
+                      AND COALESCE(NULLIF(TRIM(b.status_category), ''), '未分类') = #{statusCategory}
+                    </when>
+                    <when test="metricKey == 'business_lead_condition'">
+                      AND <include refid="leadConditionValue"><property name="conditionKey" value="#{conditionKey}"/></include> = #{conditionValue}
+                    </when>
+                    <when test="statusCategory != null and statusCategory != ''">
+                      AND COALESCE(NULLIF(TRIM(b.status_category), ''), '未分类') = #{statusCategory}
+                    </when>
+                  </choose>
+                ORDER BY b.id DESC <if test="reportComplete == null or !reportComplete">LIMIT 5000</if>
+            </when>
+            <when test="moduleType == 'business_promotion'">
+                SELECT p.id, p.publication_name AS publicationName, p.customer_name AS customerName,
+                       p.product_name AS productModule, p.service_manager AS serviceManager, p.notification_date AS notificationDate,
+                       COALESCE(p.promotion_type, '未分类') AS promotionType, p.follow_status AS followStatus,
+                       p.quotation, p.deal_price AS dealPrice, p.progress,
+                       DATE_FORMAT(p.last_action_date, '%Y-%m-%d') AS lastActionDate,
+                       DATE_FORMAT(p.next_contact_date, '%Y-%m-%d') AS nextContactDate, p.next_contact_plan AS nextContactPlan
+                       <if test="includeTotal == 'true'">, COUNT(*) OVER() AS reportTotal</if>
+                FROM crm_business_promotion p WHERE 1 = 1
+                  <include refid="scopeBusinessPromotion"><property name="alias" value="p."/></include>
+                  <if test="promotionType != null and promotionType != ''">AND COALESCE(p.promotion_type, '未分类') = #{promotionType}</if>
+                  <if test="publicationName != null and publicationName != ''">AND COALESCE(NULLIF(TRIM(p.publication_name), ''), '未填写') = #{publicationName}</if>
+                  <if test="customerName != null and customerName != ''">AND TRIM(p.customer_name) = #{customerName}</if>
+                  <if test="productName != null and productName != ''">AND COALESCE(NULLIF(TRIM(p.product_name), ''), '未填写') = #{productName}</if>
+                  <if test="metricKey == 'business_promotion_period'">
+                    AND <include refid="promotionPeriodRange"/>
+                    <if test="completed == 'true'">AND p.follow_status IN ('已签署预售', '已签署合同')</if>
+                  </if>
+                  <if test="metricKey == 'business_promotion_completed'">AND p.follow_status IN ('已签署预售', '已签署合同')</if>
+                  <if test="metricKey == 'business_promotion_unfinished'">AND (p.follow_status NOT IN ('停止跟进', '已签署预售', '已签署合同') OR p.follow_status IS NULL)</if>
+                  <if test="metricKey == 'business_promotion_weekly_actions'">
+                      AND p.last_action_date BETWEEN DATE_SUB(#{reportDate}, INTERVAL WEEKDAY(#{reportDate}) DAY) AND #{reportDate}
+                  </if>
+                  <if test="metricKey == 'business_promotion_followup'">AND p.follow_status IN ('商务跟进', '客服跟进')</if>
+                  <if test="metricKey == 'business_promotion_cannot_complete'">AND p.follow_status = '停止跟进'</if>
+                  <if test="metricKey == 'business_promotion_week_new'">AND p.create_time &gt;= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY) AND p.create_time &lt; DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY)</if>
+                  <if test="nature != null and nature == '本周新增推广'">AND p.create_time &gt;= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY) AND p.create_time &lt; DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 7 DAY)</if>
+                  <if test="nature != null and nature == '历史推广'">AND (p.create_time &lt; DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY) OR p.create_time IS NULL)</if>
+                  <if test="followStatus != null and followStatus != ''">AND COALESCE(NULLIF(TRIM(p.follow_status), ''), '未填写') = #{followStatus}</if>
+                ORDER BY
+                  <if test="metricKey == 'business_promotion_weekly_actions'">p.last_action_date DESC,</if>
+                  <if test="metricKey == 'business_promotion_followup'">p.next_contact_date IS NULL, p.next_contact_date,</if>
+                  p.create_time DESC, p.id DESC <if test="reportComplete == null or !reportComplete">LIMIT 5000</if>
+            </when>
+            <when test="moduleType == 'bid_warning'">
+                SELECT warning.*, DATEDIFF(deadline, #{asOf}) AS remainingDays
+                       <if test="includeTotal == 'true'">, COUNT(*) OVER() AS reportTotal</if>
+                FROM (<include refid="bidWarningRows"/>) warning
+                WHERE <include refid="bidWarningBucket"/> = #{bucket}
+                ORDER BY deadline, id <if test="reportComplete == null or !reportComplete">LIMIT 5000</if>
+            </when>
+            <when test="moduleType == 'bid_info'">
+                <include refid="com.ruoyi.system.mapper.CrmBidInfoMapper.bidProductCtes"/>
+                SELECT b.id, b.bid_time_type AS bidTimeType, b.bid_date AS bidDate,
+                       b.customer_name AS customerName, b.lead_number AS leadNumber,
+                       b.lead_name AS leadName, b.customer_relation_owner AS customerRelationOwner,
+                       CASE WHEN #{dimension} IN ('product', 'phase') THEN b.product_bid_amount
+                            WHEN b.product_index = 1 THEN b.bid_amount END AS bidAmount,
+                       b.product_name AS productName, b.phase_status AS phaseStatus, b.contract_signed AS contractSigned,
+                       b.contract_no AS contractNo, b.contract_sign_date AS contractSignDate
+                FROM bid_products b WHERE 1 = 1
+                  <include refid="scopeBidInfo"><property name="alias" value="b."/></include>
+                  <if test="dimensionValue != null and dimensionValue != ''">AND <include refid="bidDimensionName"/> = #{dimensionValue}</if>
+                  <if test="manager != null and manager == '未填写'">AND (b.customer_relation_owner IS NULL OR b.customer_relation_owner = '')</if>
+                  <if test="manager != null and manager != '' and manager != '未填写'">AND b.customer_relation_owner = #{manager}</if>
+                  <if test="metricKey != null and (metricKey == 'bid_week_amount' or metricKey == 'bid_week_count')">
+                    AND b.bid_time_type = '本周中标'
+                  </if>
+                  <if test="metricKey != null and (metricKey == 'bid_month_amount' or metricKey == 'bid_month_count')">
+                    AND b.bid_date &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                    AND b.bid_date &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
+                  </if>
+                  <if test="metricKey != null and (metricKey == 'bid_year_amount' or metricKey == 'bid_year_count')">
+                    AND b.bid_date &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())), 1)
+                    AND b.bid_date &lt; MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) + 1, 1)
+                  </if>
+                  <if test="metricKey != null and (metricKey == 'bid_comparison_amount' or metricKey == 'bid_comparison_count')">
+                    AND b.bid_date &gt;= MAKEDATE(COALESCE(#{dashboardYear}, YEAR(CURDATE())) - 1, 1)
+                    AND b.bid_date &lt; DATE_ADD(DATE_SUB(COALESCE(#{dashboardComparisonDate}, CURDATE()), INTERVAL 1 YEAR), INTERVAL 1 DAY)
+                  </if>
+                ORDER BY b.bid_date DESC, b.id DESC <if test="reportComplete == null or !reportComplete">LIMIT 5000</if>
+            </when>
+        </choose>
     </select>
 
     <!-- 按部门层级获取可见用户姓名（本部门 + 所有下级部门） -->

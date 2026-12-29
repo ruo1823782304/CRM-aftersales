@@ -1,5 +1,7 @@
 package com.ruoyi.system.service.impl;
 
+import com.ruoyi.system.utils.CrmCustomerNames;
+
 import java.util.List;
 import com.ruoyi.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +56,7 @@ public class CrmVisitServiceImpl implements ICrmVisitService
     @Override
     public int insertCrmVisit(CrmVisit crmVisit)
     {
+        crmVisit.setCustomerName(CrmCustomerNames.require(crmVisit.getCustomerName()));
         fillResponsibleUserId(crmVisit);
         crmVisit.setCreateTime(DateUtils.getNowDate());
         return crmVisitMapper.insertCrmVisit(crmVisit);

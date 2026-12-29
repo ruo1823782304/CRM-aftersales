@@ -1,13 +1,14 @@
+import { filterValues } from '../../utils/listFilters';
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { App, Select as AntSelect, Button as AntButton, Tag, Modal, Tooltip } from '../../components/SemiAntCompat';
 import { IconSearch, IconSend, IconExport } from '@douyinfe/semi-icons';
 import { Button, Input, Select } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
-import { listPaymentAnomalies, submitPaymentProgress, dispatchPaymentAnomaly, generatePaymentAnomalies, exportPaymentAnomalies } from '../../api/paymentAnomaly';
+import { listPaymentAnomalies, savePaymentAnomaly, submitPaymentProgress, dispatchPaymentAnomaly, generatePaymentAnomalies, exportPaymentAnomalies } from '../../api/paymentAnomaly';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
-import { usePermission } from '../../contexts/PermissionContext';
-import { getInfo } from '../../api/auth';
 import { useHighlightRow } from '../../hooks/useHighlightRow';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
@@ -75,6 +76,7 @@ export default function PaymentAnomaly() {
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState<PaymentAnomalyFilterState>(() => ({
     ...initialFilters,
@@ -83,10 +85,8 @@ export default function PaymentAnomaly() {
     manager: searchParams.get('manager') || undefined,
   }));
   const [managers, setManagers] = useState<ManagerOption[]>([]);
-  const { isLeader, roleLevel } = usePermission();
-
   useEffect(() => {
-    getVisibleManagers().then((res: any) => {
+    getVisibleManagers('payment').then((res: any) => {
       const list = res?.data || res || [];
       setManagers(Array.isArray(list) ? list : []);
     }).catch(() => {});
@@ -156,28 +156,25 @@ export default function PaymentAnomaly() {
     []
   );
 
-  const canNote = isLeader;
-
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  const [currentNick, setCurrentNick] = useState('');
-  useEffect(() => { getInfo().then((res: any) => setCurrentNick(res?.user?.nickName || res?.user?.userName || '')).catch(() => {}); }, []);
-  // 仅"责任人是本人"的待提交数据可由本人填写并提交（含领导自己名下的数据）；领导对下属数据只读
-  // admin/系统管理员/总监：拥有全部数据的全部操作权限
-  const isSuper = ['admin', 'sysadmin', 'director'].includes(roleLevel);
-  const canEditRow = (record: any) => isSuper || (!!currentNick && record.responsible === currentNick);
+  const canEditRow = (record: any) => record.canEdit === true;
+  const canSubmitRow = (record: any) => record.canSubmit === true;
+  const canProcessRow = (record: any) => record.canProcess === true;
 
   const fetchData = useCallback(async (page?: number, size?: number) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
     try {
-      const params: Record<string, any> = {
+      const params: Record<string, any> = { ...sorting.query,
         customerName: filters.customerName.trim() || undefined,
         anomalyCategory: filters.anomalyCategory,
         anomalyDetail: filters.anomalyDetail,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
-      if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+      params['params[dataScope]'] = filters.manager ? `user:${filters.manager}` : undefined;
       const res = await listPaymentAnomalies(params);
+      if (!isCurrent()) return;
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
       const cp: Record<number, string> = {};
@@ -191,10 +188,10 @@ export default function PaymentAnomaly() {
       setEditingProgress(cp);
       setEditingCategory(cc);
       setEditingDetail(cd);
-    } finally { setLoading(false); }
-  }, [filters, pageNum, pageSize]);
+    } catch { /* Request errors are reported by the shared client. */ } finally { if (isCurrent()) setLoading(false); }
+  }, [sorting.query, sorting.beginRequest, filters, pageNum, pageSize]);
 
-  useEffect(() => { fetchData(); }, [pageNum, pageSize]);
+  useEffect(() => { fetchData(); }, [pageNum, pageSize, sorting.query]);
   const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
 
   const handleSubmitProgress = async (record: any) => {
@@ -209,8 +206,18 @@ export default function PaymentAnomaly() {
     fetchData();
   };
 
+  const handleSave = async (record: any) => {
+    const category = editingCategory[record.id];
+    const detail = editingDetail[record.id];
+    if (!category) { message.warning('请先选择异常类别'); return; }
+    if (!detail) { message.warning('请先选择异常明细'); return; }
+    await savePaymentAnomaly({ id: record.id, anomalyCategory: category, anomalyDetail: detail });
+    message.success('保存成功');
+    fetchData();
+  };
+
   const handleBatchSubmit = async () => {
-    const rows = dataSource.filter((r) => selectedRowKeys.includes(r.id) && r.status === '待提交' && canEditRow(r));
+    const rows = dataSource.filter((r) => selectedRowKeys.includes(r.id) && canSubmitRow(r));
     if (!rows.length) { message.warning('请先选择要提交的数据'); return; }
     const incomplete = rows.filter((r) =>
       !editingCategory[r.id] || !editingDetail[r.id] || !(editingProgress[r.id] || '').trim());
@@ -242,7 +249,7 @@ export default function PaymentAnomaly() {
       anomalyCategory: filters.anomalyCategory,
       anomalyDetail: filters.anomalyDetail,
     };
-    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+    params['params[dataScope]'] = filters.manager ? `user:${filters.manager}` : undefined;
     const blob = await exportPaymentAnomalies(params);
     triggerDownload(blob as unknown as Blob, '回款异常数据.xlsx');
   };
@@ -327,16 +334,16 @@ export default function PaymentAnomaly() {
       title: '应付金额', dataIndex: 'amount', width: 120, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
     },
-    { title: '客户经理', dataIndex: 'responsible', width: 100 },
+    { title: '回款责任人', dataIndex: 'responsible', width: 100 },
     {
       title: '目前进度', dataIndex: 'progress', width: 260,
       render: (_: any, record: any) => {
         const historyBlock = record.progress ? (
-          <div style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 4, borderRadius: 4, maxHeight: 80, overflow: 'auto', fontSize: 12, marginBottom: record.status === '待提交' && canEditRow(record) ? 4 : 0 }}>
+          <div style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 4, borderRadius: 4, maxHeight: 80, overflow: 'auto', fontSize: 12, marginBottom: canSubmitRow(record) ? 4 : 0 }}>
             {record.progress}
           </div>
         ) : null;
-        if (record.status !== '待提交' || !canEditRow(record)) return historyBlock || '-';
+        if (!canSubmitRow(record)) return historyBlock || '-';
         return (
           <>
             {historyBlock}
@@ -364,13 +371,16 @@ export default function PaymentAnomaly() {
       },
     },
     {
-      title: '操作', width: 120, fixed: 'right',
+      title: '操作', width: 150, fixed: 'right',
       render: (_: any, record: any) => (
         <div className="semi-contract-row-actions">
-          {canEditRow(record) && record.status === '待提交' && (
+          {canEditRow(record) && (
+            <Button theme="borderless" size="small" onClick={() => handleSave(record)}>保存</Button>
+          )}
+          {canSubmitRow(record) && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleSubmitProgress(record)}>提交</Button>
           )}
-          {canNote && record.status === '已提交' && (
+          {canProcessRow(record) && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>处理</Button>
           )}
         </div>
@@ -401,7 +411,7 @@ export default function PaymentAnomaly() {
     <SemiDataPage>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <Input
               placeholder="请输入客户名称"
               showClear
@@ -409,17 +419,10 @@ export default function PaymentAnomaly() {
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客户经理">
-            <Select
-              placeholder="全部"
-              showClear
-              filter
-              value={filters.manager}
-              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
-              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
-            />
+          <SemiFilterItem label="回款责任人">
+            <ManagerFilter value={filters.manager} options={managers} onChange={(value) => setFilters((prev) => ({ ...prev, manager: value || undefined }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="异常类别">
+          <SemiFilterItem label="异常类别" name="anomalyCategory">
             <Select
               placeholder="全部"
               showClear
@@ -428,7 +431,7 @@ export default function PaymentAnomaly() {
               optionList={['一类', '二类'].map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="具体分类">
+          <SemiFilterItem label="具体分类" name="anomalyDetail">
             <Select
               placeholder="全部"
               showClear
@@ -436,7 +439,7 @@ export default function PaymentAnomaly() {
               onChange={(value) => setFilters((prev) => ({ ...prev, anomalyDetail: normalizeSemiValue(value) }))}
               optionList={[
                 ...(filters.anomalyCategory
-                  ? (ANOMALY_DETAIL_MAP[filters.anomalyCategory] || [])
+                  ? filterValues(filters.anomalyCategory).flatMap(category => ANOMALY_DETAIL_MAP[category] || [])
                   : Object.values(ANOMALY_DETAIL_MAP).flat()),
                 '未分类',
               ].map((value) => ({ label: value, value }))}
@@ -465,7 +468,7 @@ export default function PaymentAnomaly() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
           columns={resizableCols}
@@ -478,7 +481,7 @@ export default function PaymentAnomaly() {
           rowSelection={{
             selectedRowKeys,
             onChange: (keys: React.Key[]) => setSelectedRowKeys(keys || []),
-            getCheckboxProps: (record: any) => ({ disabled: !(record.status === '待提交' && canEditRow(record)) }),
+            getCheckboxProps: (record: any) => ({ disabled: !canSubmitRow(record) }),
           }}
           scrollX={totalWidth}
           topOffset={searchBarH}

@@ -13,6 +13,7 @@ import com.ruoyi.system.mapper.CrmCustomerServiceAnomalyMapper;
 import com.ruoyi.system.mapper.CrmCustomerServiceMapper;
 import com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper;
 import com.ruoyi.system.service.ICrmCustomerServiceAnomalyService;
+import com.ruoyi.system.utils.CrmCustomerServiceTaskPlanner;
 
 /**
  * 客户服务异常Service业务层处理
@@ -102,15 +103,15 @@ public class CrmCustomerServiceAnomalyServiceImpl implements ICrmCustomerService
      * - 二级：距截止日 ≤ 7天（服务到期前一周还未完成）/ ≤ 14天（服务到期前两周还未完成）
      */
     @Override
-    @Scheduled(cron = "0 10 1 * * ?")
-    public void generateAnomalies()
+    @Scheduled(cron = "0 0 8 * * MON", zone = "Asia/Shanghai")
+    public synchronized void generateAnomalies()
     {
         anomalyMapper.deleteOrphaned();
 
         int year = Calendar.getInstance().get(Calendar.YEAR);
         Date today = new Date();
 
-        List<CrmCustomerService> services = serviceMapper.selectAllForYear(year);
+        List<CrmCustomerService> services = serviceMapper.selectConfirmedForYear(year);
         List<CrmCustomerServiceAnomaly> toInsert = new ArrayList<>();
 
         String[] types = { "回访", "巡检", "问题追踪记录表", "服务报告" };
@@ -136,7 +137,7 @@ public class CrmCustomerServiceAnomalyServiceImpl implements ICrmCustomerService
         if (freq == null || freq <= 0) return;
 
         List<Date> deadlines = calcDeadlines(year, freq);
-        int actualCount = doneMapper.countByCustomerAndTypeAndYear(svc.getCustomerName(), serviceType, year);
+        int actualCount = doneMapper.countCompletedByRequirementAndTypeAndYear(svc.getId(), serviceType, year);
 
         for (int k = 0; k < deadlines.size(); k++) {
             Date deadline = deadlines.get(k);
@@ -178,22 +179,13 @@ public class CrmCustomerServiceAnomalyServiceImpl implements ICrmCustomerService
         }
     }
 
-    /**
-     * 计算年度内 N 个均匀分布的截止日期。
-     * 例：N=2 → 6月30日、12月31日；N=4 → 3月31日、6月30日、9月30日、12月31日
-     */
+    /** 与正式任务生成共用唯一的年度截止日规则。 */
     private List<Date> calcDeadlines(int year, int freq) {
         List<Date> result = new ArrayList<>();
-        for (int k = 1; k <= freq; k++) {
-            int month = (int) Math.ceil(12.0 * k / freq); // 1-based month
-            Calendar cal = Calendar.getInstance();
-            cal.set(year, month - 1, 1); // Calendar month is 0-based
-            cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH));
-            cal.set(Calendar.HOUR_OF_DAY, 23);
-            cal.set(Calendar.MINUTE, 59);
-            cal.set(Calendar.SECOND, 59);
-            cal.set(Calendar.MILLISECOND, 0);
-            result.add(cal.getTime());
+        for (CrmCustomerServiceTaskPlanner.PlanPeriod period :
+                CrmCustomerServiceTaskPlanner.planPeriods(year, freq)) {
+            result.add(Date.from(period.getDeadline().plusDays(1)
+                .atStartOfDay(java.time.ZoneId.of("Asia/Shanghai")).minusNanos(1).toInstant()));
         }
         return result;
     }

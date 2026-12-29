@@ -1,5 +1,6 @@
+import Table from './DashboardTable';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Table, Spin, Empty, Button } from 'antd';
+import { Spin, Empty, Button } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import GlassCard from './GlassCard';
 import ModuleSelector, { type ModuleKey } from './ModuleSelector';
@@ -210,7 +211,7 @@ const AnomalyStatsCard: React.FC = () => {
         <>
           <div className="chart-container" style={{ marginBottom: 12 }}>
             {displayRows.length > 1 ? (
-              <Table
+              <Table tableKey={`anomaly/card/${activeModule}`}
                 rowKey="key"
                 dataSource={displayRows}
                 columns={columns}

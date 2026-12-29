@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface PatchQuery {
+export interface PatchQuery extends SortQuery {
   customerName?: string;
   productModule?: string;
   patchVersion?: string;
@@ -10,6 +11,8 @@ export interface PatchQuery {
   patchPushStatus?: string;
   beginPatchPushTime?: string;
   endPatchPushTime?: string;
+  beginSuggestUpdateTime?: string;
+  endSuggestUpdateTime?: string;
   pageNum?: number;
   pageSize?: number;
 }
@@ -19,6 +22,9 @@ export const listPatches = (params: PatchQuery) =>
 
 export const getPatch = (id: number) =>
   request.get<any, { data: any }>(`/crm/patch/${id}`);
+
+export const getPatchSuggestUpdateLock = (id: number) =>
+  request.get<any, { data: { locked: boolean } }>(`/crm/patch/${id}/suggestUpdateLock`);
 
 export const updatePatch = (data: any) =>
   request.put('/crm/patch', data);

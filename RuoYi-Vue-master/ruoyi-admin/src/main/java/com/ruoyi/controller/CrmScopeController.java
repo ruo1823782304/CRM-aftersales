@@ -4,15 +4,23 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysDept;
 import com.ruoyi.common.core.domain.entity.SysUser;
+import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.framework.web.service.SysPermissionService;
 import com.ruoyi.system.mapper.SysDeptMapper;
+import com.ruoyi.system.mapper.SysUserMapper;
+import com.ruoyi.system.utils.CrmBusinessLeadPermissionUtils;
+import com.ruoyi.system.utils.CrmBusinessPromotionPermissionUtils;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmNamedDataExemption;
 import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
@@ -28,14 +36,42 @@ public class CrmScopeController
 {
     @Autowired
     private SysDeptMapper deptMapper;
+    @Autowired
+    private SysUserMapper userMapper;
+    @Autowired
+    private SysPermissionService permissions;
 
     /**
      * 获取当前用户的可见客户经理列表 [{userId, nickName}]
      */
     @GetMapping("/managers")
-    public AjaxResult managers()
+    public AjaxResult managers(@RequestParam(required = false) String module)
     {
-        return AjaxResult.success(CrmDataScopeUtils.resolveVisibleManagers());
+        if (CrmNamedDataExemption.MODULE_BUSINESS_LEAD.equals(module))
+        {
+            return AjaxResult.success(CrmDataScopeUtils.filterManagerOptions(CrmBusinessLeadPermissionUtils.resolveVisibleOwners()));
+        }
+        if (CrmBusinessPromotionPermissionUtils.MODULE.equals(module))
+        {
+            return AjaxResult.success(CrmDataScopeUtils.filterManagerOptions(CrmBusinessPromotionPermissionUtils.resolveVisibleManagers()));
+        }
+        if ("bid_info".equals(module))
+        {
+            Set<Long> ids = CrmDataScopeUtils.getBidInfoTeamLeadUserIds();
+            if (ids != null) return AjaxResult.success(ids.isEmpty() ? java.util.Collections.emptyList()
+                : userMapper.selectManagerFilterOptions(new ArrayList<>(ids)));
+        }
+        return AjaxResult.success(CrmDataScopeUtils.filterManagerOptions(CrmNamedDataExemption.extendManagerOptions(
+                module, CrmDataScopeUtils.resolveVisibleManagers())));
+    }
+
+    /** 手工新增责任人选项；不改变列表筛选、编辑或导入的数据范围。 */
+    @GetMapping("/createOwners")
+    public AjaxResult createOwners(@RequestParam(required = false) String module)
+    {
+        Set<Long> writable = CrmNamedDataExemption.extendCurrentUserIds(module, CrmDataScopeUtils.getRoleTierWritableUserIds());
+        return AjaxResult.success(writable == null ? userMapper.selectAllRetainedUserBriefs()
+                : writable.isEmpty() ? List.of() : userMapper.selectUserBriefsByUserIds(new ArrayList<>(writable)));
     }
 
     /**
@@ -53,6 +89,9 @@ public class CrmScopeController
 
         Map<String, Object> data = new HashMap<>();
         data.put("roleLevel", roleLevel);
+        data.put("canTableSettings", "admin".equals(user.getUserName()) || CrmRoleLevelUtils.isDataEntry(user));
+        data.put("canImportCompleted", CrmRoleLevelUtils.canImportCompleted());
+        data.put("namedPersonnelScope", CrmNamedDataExemption.usesNamedScope(user));
         data.put("isLeader", CrmRoleLevelUtils.isLeader());
         data.put("canDelete", CrmRoleLevelUtils.canDelete());
         data.put("canNote", CrmRoleLevelUtils.canNote());
@@ -61,6 +100,13 @@ public class CrmScopeController
         data.put("canSystemSettings", CrmRoleLevelUtils.canSystemSettings());
         data.put("canViewUserSettings", CrmRoleLevelUtils.canViewUserSettings());
         data.put("canViewUserRoleSettings", CrmRoleLevelUtils.canViewUserRoleSettings());
+        data.put("canProjectForecast", true);
+        boolean aiAgentAdmin = user.isAdmin() || CrmRoleLevelUtils.isDataEntry(user);
+        data.put("canDepartmentReport", CrmRoleLevelUtils.isLeader() && (SecurityUtils.hasPermi("system:departmentReport:view")
+            || SecurityUtils.hasPermi("system:departmentReport:export") || SecurityUtils.hasPermi("system:departmentReport:archive")));
+        data.put("canAiAgent", CrmRoleLevelUtils.isLeader() && (aiAgentAdmin || permissions.getMenuPermission(user).contains("crm:agent:use")));
+        data.put("canAiAgentManage", aiAgentAdmin);
+        data.put("canAiAgentSchedule", aiAgentAdmin);
         data.put("deptId", user.getDeptId());
         data.put("currentUserId", user.getUserId());
 
@@ -68,6 +114,9 @@ public class CrmScopeController
         java.util.Set<Long> writable = CrmDataScopeUtils.getRoleTierWritableUserIds();
         data.put("writableAll", writable == null);
         data.put("writableUserIds", writable == null ? new ArrayList<Long>() : new ArrayList<>(writable));
+        data.put("moduleWritableUserIds", CrmNamedDataExemption.currentModuleWritableUserIds());
+        data.put("delegatedOwnerNames", CrmNamedDataExemption.currentDelegatedSubmitUsers("contract")
+                .stream().map(SysUser::getNickName).collect(java.util.stream.Collectors.toList()));
 
         // 构建 scopeOptions
         List<Map<String, String>> scopeOptions = buildScopeOptions(roleLevel, user);
@@ -115,6 +164,7 @@ public class CrmScopeController
                 addChildDeptOptions(options, deptId);
                 break;
             case CrmRoleLevelUtils.LEVEL_MANAGER:
+            case CrmRoleLevelUtils.LEVEL_DATA_ENTRY:
                 // 经理：可看到三级部门（本部门下的组）
                 addChildDeptOptions(options, deptId);
                 break;
@@ -154,8 +204,8 @@ public class CrmScopeController
 
     private String getDefaultScope(String roleLevel)
     {
-        // V5.4：所有角色列表默认仅本人，经「客服经理」筛选查看他人
-        return "self";
+        // 管理员默认不限制责任人，其他角色默认本人。
+        return Set.of(CrmRoleLevelUtils.LEVEL_ADMIN, CrmRoleLevelUtils.LEVEL_SYSADMIN, CrmRoleLevelUtils.LEVEL_DATA_ENTRY).contains(roleLevel) ? "all" : "self";
     }
 
     private Map<String, String> option(String value, String label)

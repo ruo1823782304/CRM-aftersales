@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface RoleQuery {
+export interface RoleQuery extends SortQuery {
   roleName?: string;
   roleKey?: string;
   status?: string;

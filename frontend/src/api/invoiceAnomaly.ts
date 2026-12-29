@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface InvoiceAnomalyQuery {
+export interface InvoiceAnomalyQuery extends SortQuery {
   customerName?: string;
   paymentType?: string;
   anomalyCategory?: string;
@@ -15,6 +16,12 @@ export const listInvoiceAnomalies = (params: InvoiceAnomalyQuery) =>
 
 export const getInvoiceAnomaly = (id: number) =>
   request.get<any, { data: any }>(`/crm/invoiceAnomaly/${id}`);
+
+export const saveInvoiceAnomaly = (data: {
+  id: number;
+  anomalyCategory: string;
+  anomalyDetail: string;
+}) => request.put('/crm/invoiceAnomaly/save', data);
 
 export const submitInvoiceProgress = (data: {
   id: number;

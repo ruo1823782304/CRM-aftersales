@@ -1,25 +1,23 @@
-// 看板表格客户端导出：把已在前端的聚合表数据导出为 CSV（带 BOM，Excel 直接打开中文不乱码）。
-// 看板各块都是小聚合表、数据已在前端，无需后端导出端点。
+import request from '../../../utils/request';
 
-export type CsvCol = { title: string; get: (row: any) => any };
+export type CsvCol = { title: string; get: (row: any) => any; type?: 'auto' | 'text' | 'number' | 'percent' | 'date' | 'datetime' };
 
-const esc = (v: any): string => {
-  const s = v == null ? '' : String(v);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-
-export function exportTableToCsv(filename: string, cols: CsvCol[], rows: any[]): void {
-  const lines = [cols.map((c) => esc(c.title)).join(',')];
-  rows.forEach((r) => lines.push(cols.map((c) => esc(c.get(r))).join(',')));
-  const BOM = String.fromCharCode(0xfeff);
-  const csv = BOM + lines.join('\r\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+// 保留原调用入口，复用服务器 POI 生成真实 xlsx，避免 CSV 丢失单元格类型。
+export async function exportTableToCsv(filename: string, cols: CsvCol[], rows: any[]): Promise<void> {
+  try {
+    const blob = await request.post('/crm/dashboard/table/export', {
+      headers: cols.map(column => column.title),
+      types: cols.map(column => column.type || 'auto'),
+      rows: rows.map(row => cols.map(column => {
+        const value = column.get(row);
+        return typeof value === 'number' && !Number.isFinite(value) ? null : value ?? null;
+      })),
+    }, { responseType: 'blob' }) as unknown as Blob;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${filename.replace(/\.(csv|xlsx)$/i, '')}.xlsx`;
+    link.click();
+    URL.revokeObjectURL(url);
+  } catch { /* 请求拦截器统一展示失败，失败时不生成文件。 */ }
 }

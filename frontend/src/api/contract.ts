@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface ContractQuery {
+export interface ContractQuery extends SortQuery {
   customerName?: string;
   productMode?: string;
   focus?: string;
@@ -15,6 +16,9 @@ export const listContracts = (params: ContractQuery) =>
 
 export const getContract = (id: number) =>
   request.get<any, { data: any }>(`/crm/contract/${id}`);
+
+export const addContract = (data: any) =>
+  request.post('/crm/contract', data);
 
 export const updateContract = (data: any) =>
   request.put('/crm/contract', data);

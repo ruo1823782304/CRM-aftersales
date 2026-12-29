@@ -30,33 +30,57 @@ public class CrmResponsibleUserUtils
             return null;
         }
         SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
-        SysUser user = userMapper.selectUserByNickName(nickName.trim());
-        if (user == null || !"0".equals(user.getStatus()) || !"0".equals(user.getDelFlag()))
+        SysUser user = userMapper.selectRetainedUserByNickName(nickName.trim());
+        if (user == null || !"0".equals(user.getDelFlag()))
         {
             return null;
         }
         return user.getUserId();
     }
 
-    /** 将负责人文本中的多个姓名映射为全部有效用户ID；不存在的用户直接忽略。 */
+    /** 将负责人文本中的多个姓名映射为全部未删除用户ID；停用账号仍保留业务数据归属。 */
     public static List<Long> resolveUserIdsByOwnerText(String ownerText)
     {
         if (StringUtils.isEmpty(ownerText)) return Collections.emptyList();
         SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
-        return resolveUserIds(ownerText, userMapper.selectAllActiveUserBriefs());
+        return resolveUserIds(ownerText, userMapper.selectAllRetainedUserBriefs());
     }
 
-    static List<Long> resolveUserIds(String ownerText, List<Map<String, Object>> activeUsers)
+    /** 将多个负责人字段合并解析为一个去重、有序的用户ID集合。 */
+    public static List<Long> resolveUserIdsByOwnerTexts(String... ownerTexts)
     {
-        if (StringUtils.isEmpty(ownerText) || activeUsers == null || activeUsers.isEmpty())
+        SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
+        return resolveUserIds(userMapper.selectAllRetainedUserBriefs(), ownerTexts);
+    }
+
+    /** 使用已加载的用户列表解析多个负责人字段，便于批量处理时避免逐行查询用户表。 */
+    public static List<Long> resolveUserIds(List<Map<String, Object>> retainedUsers, String... ownerTexts)
+    {
+        if (ownerTexts == null || ownerTexts.length == 0) return Collections.emptyList();
+        Set<Long> resolved = new LinkedHashSet<>();
+        for (String ownerText : ownerTexts)
+        {
+            resolved.addAll(resolveUserIds(ownerText, retainedUsers));
+        }
+        return new ArrayList<>(resolved);
+    }
+
+    static List<Long> resolveUserIds(String ownerText, List<Map<String, Object>> retainedUsers)
+    {
+        if (StringUtils.isEmpty(ownerText) || retainedUsers == null || retainedUsers.isEmpty())
             return Collections.emptyList();
         Map<String, Long> userIdsByName = new LinkedHashMap<>();
-        for (Map<String, Object> user : activeUsers)
+        for (Map<String, Object> user : retainedUsers)
         {
             Object id = user.get("userId");
             Object name = user.get("nickName");
             if (id instanceof Number && name != null && !name.toString().trim().isEmpty())
-                userIdsByName.put(name.toString().trim(), ((Number) id).longValue());
+            {
+                String owner = name.toString().trim();
+                Long userId = ((Number)id).longValue();
+                userIdsByName.put(owner, userIdsByName.containsKey(owner)
+                    && !java.util.Objects.equals(userIdsByName.get(owner), userId) ? null : userId);
+            }
         }
         String trimmed = ownerText.trim();
         Long exactUserId = userIdsByName.get(trimmed);
@@ -96,5 +120,28 @@ public class CrmResponsibleUserUtils
         Set<Long> owners = parseUserIds(userIds);
         if (owners.isEmpty() && legacyUserId != null) owners.add(legacyUserId);
         return owners.stream().anyMatch(scope::contains);
+    }
+
+    /** 判断给定姓名集合是否精确出现在任一多人负责人字段中。 */
+    public static boolean isAnyOwnerNameInScope(Collection<String> scopeNames, String... ownerTexts)
+    {
+        if (scopeNames == null || scopeNames.isEmpty() || ownerTexts == null) return false;
+        Set<String> normalizedScope = scopeNames.stream()
+            .filter(java.util.Objects::nonNull)
+            .map(String::trim)
+            .filter(name -> !name.isEmpty())
+            .collect(Collectors.toSet());
+        if (normalizedScope.isEmpty()) return false;
+        for (String ownerText : ownerTexts)
+        {
+            if (StringUtils.isEmpty(ownerText)) continue;
+            String trimmed = ownerText.trim();
+            if (normalizedScope.contains(trimmed)) return true;
+            for (String name : trimmed.split("[\\s,，、;；/|]+"))
+            {
+                if (normalizedScope.contains(name.trim())) return true;
+            }
+        }
+        return false;
     }
 }

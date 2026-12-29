@@ -14,6 +14,7 @@ import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.domain.SysConfig;
 import com.ruoyi.system.mapper.SysConfigMapper;
 import com.ruoyi.system.service.ISysConfigService;
+import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
  * 参数配置 服务层实现
@@ -114,6 +115,7 @@ public class SysConfigServiceImpl implements ISysConfigService
     @Override
     public int insertConfig(SysConfig config)
     {
+        validateSidebarTheme(config);
         int row = configMapper.insertConfig(config);
         if (row > 0)
         {
@@ -132,6 +134,11 @@ public class SysConfigServiceImpl implements ISysConfigService
     public int updateConfig(SysConfig config)
     {
         SysConfig temp = configMapper.selectConfigById(config.getConfigId());
+        if (SIDEBAR_THEME_KEY.equals(temp.getConfigKey()) && !SIDEBAR_THEME_KEY.equals(config.getConfigKey()))
+        {
+            throw new ServiceException("侧栏配色配置键不能改名");
+        }
+        validateSidebarTheme(config);
         if (!StringUtils.equals(temp.getConfigKey(), config.getConfigKey()))
         {
             redisCache.deleteObject(getCacheKey(temp.getConfigKey()));
@@ -156,6 +163,7 @@ public class SysConfigServiceImpl implements ISysConfigService
         for (Long configId : configIds)
         {
             SysConfig config = selectConfigById(configId);
+            validateSidebarTheme(config);
             if (StringUtils.equals(UserConstants.YES, config.getConfigType()))
             {
                 throw new ServiceException(String.format("内置参数【%1$s】不能删除 ", config.getConfigKey()));
@@ -214,6 +222,20 @@ public class SysConfigServiceImpl implements ISysConfigService
             return UserConstants.NOT_UNIQUE;
         }
         return UserConstants.UNIQUE;
+    }
+
+    private void validateSidebarTheme(SysConfig config)
+    {
+        if (!SIDEBAR_THEME_KEY.equals(config.getConfigKey())) return;
+        if (!CrmRoleLevelUtils.LEVEL_ADMIN.equals(CrmRoleLevelUtils.getCurrentRoleLevel()))
+        {
+            throw new ServiceException("仅 admin 可修改侧栏配色", 403);
+        }
+        String theme = config.getConfigValue();
+        if (!"original".equals(theme) && !"blue".equals(theme) && !"graphite".equals(theme))
+        {
+            throw new ServiceException("侧栏配色仅支持原版、浅雾蓝和石墨灰");
+        }
     }
 
     /**

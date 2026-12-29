@@ -1,3 +1,4 @@
+import useRecordSort from '../../hooks/useRecordSort';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import {
@@ -48,6 +49,7 @@ export default function OperationLog() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const searchCardRef = useRef<HTMLDivElement>(null);
   const [searchBarH, setSearchBarH] = useState(96);
 
@@ -73,14 +75,16 @@ export default function OperationLog() {
   }, []);
 
   const fetchData = useCallback(() => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listOperationLogs({ ...searchParams, pageNum, pageSize })
-      .then((res) => {
+    listOperationLogs({ ...sorting.query, ...searchParams, pageNum, pageSize })
+      .then((res) => { if (!isCurrent()) return;
         setDataSource(res.rows || []);
         setTotal(res.total || 0);
       })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+      .catch(() => {})
+      .finally(() => { if (isCurrent()) setLoading(false); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams]);
 
   useEffect(() => {
     fetchData();
@@ -91,7 +95,7 @@ export default function OperationLog() {
     setSearchParams(buildQuery(filters));
   };
 
-  const handleReset = () => {
+  const handleReset = () => { sorting.reset();
     setFilters(initialFilters);
     setPageNum(1);
     setSearchParams({});
@@ -106,7 +110,7 @@ export default function OperationLog() {
     <SemiDataPage>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="用户">
+          <SemiFilterItem label="用户" name="user">
             <SemiInput
               placeholder="请输入用户"
               showClear
@@ -121,7 +125,7 @@ export default function OperationLog() {
               onChange={(value) => setFilters((prev) => ({ ...prev, timeRange: Array.isArray(value) ? value : undefined }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="操作内容">
+          <SemiFilterItem label="操作内容" name="operationContent">
             <SemiInput
               placeholder="请输入操作内容"
               showClear
@@ -141,7 +145,7 @@ export default function OperationLog() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           columns={columns}
           dataSource={tableRows}
           rowKey="__rowKey"

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmMarketPromotionMapper">
+    <resultMap id="MarketPromotionResult" type="com.ruoyi.system.domain.CrmMarketPromotion">
+        <result property="id" column="id"/>
+        <result property="promotionProduct" column="promotion_product"/>
+        <result property="institutionName" column="institution_name"/>
+        <result property="institutionNature" column="institution_nature"/>
+        <result property="serviceManager" column="service_manager"/>
+        <result property="contactDepartment" column="contact_department"/>
+        <result property="departmentHead" column="department_head"/>
+        <result property="headPhone" column="head_phone"/>
+        <result property="contactPerson" column="contact_person"/>
+        <result property="contactPhone" column="contact_phone"/>
+        <result property="hasContact" column="has_contact"/>
+        <result property="followDates" column="follow_dates"/>
+        <result property="followProgress" column="follow_progress"/>
+        <result property="hasSystem" column="has_system"/>
+        <result property="systemVendor" column="system_vendor"/>
+        <result property="customerIntention" column="customer_intention"/>
+        <result property="painPoints" column="pain_points"/>
+        <result property="nextPlan" column="next_plan"/>
+        <result property="communicationCount" column="communication_count"/>
+        <result property="leadNumber" column="lead_number"/>
+        <result property="responsibleUserId" column="responsible_user_id"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+    <sql id="selectColumns">
+        select id, promotion_product, institution_name, institution_nature, service_manager, contact_department, department_head, head_phone, contact_person, contact_phone, has_contact, follow_dates, follow_progress, has_system, system_vendor, customer_intention, pain_points, next_plan, communication_count, lead_number, responsible_user_id, create_by, create_time, update_by, update_time from crm_market_promotion
+    </sql>
+    <select id="selectList" resultMap="MarketPromotionResult">
+        <include refid="selectColumns"/>
+        <where>
+            <if test="promotionProduct != null and promotionProduct != ''">and promotion_product like concat('%', #{promotionProduct}, '%')</if>
+            <if test="institutionName != null and institutionName != ''">and institution_name like concat('%', #{institutionName}, '%')</if>
+            <if test="institutionNature != null and institutionNature != ''">and institution_nature = #{institutionNature}</if>
+            <if test="contactPerson != null and contactPerson != ''">and contact_person like concat('%', #{contactPerson}, '%')</if>
+            <if test="customerIntention != null and customerIntention != ''">and customer_intention = #{customerIntention}</if>
+            <if test="params.ids != null">and id in <foreach collection="params.ids" item="id" open="(" separator="," close=")">#{id}</foreach></if>
+            <if test="params.responsibleUserIdScope != null">
+                and (responsible_user_id in
+                <foreach collection="params.responsibleUserIdScope" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+                <if test="params.responsibleScope != null">
+                    or (responsible_user_id is null and service_manager in
+                    <foreach collection="params.responsibleScope" item="name" open="(" separator="," close=")">#{name}</foreach>)
+                </if>)
+            </if>
+        </where>
+        order by id desc
+        <if test="params.submissionLock == true">for update</if>
+    </select>
+    <select id="selectById" resultMap="MarketPromotionResult">
+        <include refid="selectColumns"/> where id=#{id}
+    </select>
+    <select id="selectByBusinessKey" resultMap="MarketPromotionResult">
+        <include refid="selectColumns"/> where promotion_product=#{promotionProduct} and institution_name=#{institutionName}
+    </select>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_market_promotion (promotion_product, institution_name, institution_nature, service_manager, contact_department, department_head, head_phone, contact_person, contact_phone, has_contact, follow_dates, follow_progress, has_system, system_vendor, customer_intention, pain_points, next_plan, communication_count, lead_number, responsible_user_id, create_by, create_time, update_by, update_time)
+        values (#{promotionProduct}, #{institutionName}, #{institutionNature}, #{serviceManager}, #{contactDepartment}, #{departmentHead}, #{headPhone}, #{contactPerson}, #{contactPhone}, #{hasContact}, #{followDates}, #{followProgress}, #{hasSystem}, #{systemVendor}, #{customerIntention}, #{painPoints}, #{nextPlan}, #{communicationCount}, #{leadNumber}, #{responsibleUserId}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+    <update id="update">
+        update crm_market_promotion set promotion_product=#{promotionProduct}, institution_name=#{institutionName}, institution_nature=#{institutionNature}, service_manager=#{serviceManager}, contact_department=#{contactDepartment}, department_head=#{departmentHead}, head_phone=#{headPhone}, contact_person=#{contactPerson}, contact_phone=#{contactPhone}, has_contact=#{hasContact}, follow_dates=#{followDates}, follow_progress=#{followProgress}, has_system=#{hasSystem}, system_vendor=#{systemVendor}, customer_intention=#{customerIntention}, pain_points=#{painPoints}, next_plan=#{nextPlan}, communication_count=#{communicationCount}, lead_number=#{leadNumber}, responsible_user_id=#{responsibleUserId}, update_by=#{updateBy}, update_time=#{updateTime} where id=#{id}
+    </update>
+    <delete id="deleteByIds">
+        delete from crm_market_promotion where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+</mapper>
+

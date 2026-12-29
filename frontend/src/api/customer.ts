@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface CustomerQuery {
+export interface CustomerQuery extends SortQuery {
   customerName?: string;
   customerType?: string;
   customerManager?: string;
@@ -34,8 +35,8 @@ export const deleteCustomer = (ids: number[]) =>
 
 /** 导出客户 */
 export const exportCustomer = (params: CustomerQuery, ids?: number[]) =>
-  request.post('/crm/customer/export', params, {
-    params: ids && ids.length ? { ids: ids.join(',') } : undefined,
+  request.post('/crm/customer/export', null, {
+    params: { ...params, ...(ids?.length ? { ids: ids.join(',') } : {}) },
     responseType: 'blob',
   });
 

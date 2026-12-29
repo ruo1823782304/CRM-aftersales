@@ -10,6 +10,8 @@ public interface ICrmBusinessLeadService
     List<CrmBusinessLead> selectByIds(Long[] ids);
     CrmBusinessLead selectByLeadNumber(String leadNumber);
     int updateEditable(CrmBusinessLead row);
+    int insert(CrmBusinessLead row);
     int importUpsert(CrmBusinessLead row);
+    void markLeaderSummaryRead(Long id, String version);
     int deleteByIds(Long[] ids);
 }

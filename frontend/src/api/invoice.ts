@@ -1,11 +1,13 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface InvoiceQuery {
+export interface InvoiceQuery extends SortQuery {
   customerName?: string;
   paymentType?: string;
   needChange?: string;
   focus?: string;
   responsible?: string;
+  expectedInvoiceTime?: string;
   pageNum?: number;
   pageSize?: number;
 }
@@ -15,6 +17,9 @@ export const listInvoices = (params: InvoiceQuery) =>
 
 export const getInvoice = (id: number) =>
   request.get<any, { data: any }>(`/crm/invoice/${id}`);
+
+export const addInvoice = (data: any) =>
+  request.post('/crm/invoice', data);
 
 export const updateInvoice = (data: any) =>
   request.put('/crm/invoice', data);

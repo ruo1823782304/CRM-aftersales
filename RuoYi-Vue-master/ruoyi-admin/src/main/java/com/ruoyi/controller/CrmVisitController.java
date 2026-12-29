@@ -1,5 +1,7 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -70,7 +72,9 @@ public class CrmVisitController extends BaseController
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
-        return success(crmVisitService.selectCrmVisitById(id));
+        CrmVisit row = crmVisitService.selectCrmVisitById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(row.getResponsibleUserId(), row.getResponsible()));
+        return success(row);
     }
 
     /**
@@ -81,6 +85,7 @@ public class CrmVisitController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmVisit crmVisit)
     {
+        CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(crmVisit.getResponsibleUserId(), crmVisit.getResponsible()));
         return toAjax(crmVisitService.insertCrmVisit(crmVisit));
     }
 
@@ -92,6 +97,9 @@ public class CrmVisitController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmVisit crmVisit)
     {
+        CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(crmVisit.getResponsibleUserId(), crmVisit.getResponsible()));
+        CrmVisit current = crmVisitService.selectCrmVisitById(crmVisit.getId());
+        if (current != null) CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(current.getResponsibleUserId(), current.getResponsible()));
         return toAjax(crmVisitService.updateCrmVisit(crmVisit));
     }
 

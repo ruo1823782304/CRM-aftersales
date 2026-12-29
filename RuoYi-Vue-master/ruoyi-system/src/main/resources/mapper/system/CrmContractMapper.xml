@@ -13,6 +13,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="estimatedAmount" column="estimated_amount"/>
         <result property="actualAmount"    column="actual_amount"   />
         <result property="diffAmount"      column="diff_amount"     />
+        <result property="annualInvoiceAmount" column="annual_invoice_amount" />
         <result property="maintainStart"   column="maintain_start"  />
         <result property="maintainEnd"     column="maintain_end"    />
         <result property="task90d"         column="task90d"         />
@@ -34,7 +35,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="selectCrmContractVo">
-        select id, customer_name, product_mode, contract_no, sign_date, estimated_amount, actual_amount, diff_amount,
+        select id, customer_name, product_mode, contract_no, sign_date, estimated_amount, actual_amount, diff_amount, annual_invoice_amount,
                maintain_start, maintain_end, task90d, task60d, task30d, task0d, current_status,
                responsible, responsible_user_id, focus, can_sign,
                special_anomaly_confirm, presale_signed, presale_expire_date,
@@ -62,16 +63,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="currentStatus != null and currentStatus != ''"> and current_status = #{currentStatus}</if>
             <if test="responsible != null and responsible != ''"> and responsible like concat('%', #{responsible}, '%')</if>
             <if test="amountChangeDirection != null and amountChangeDirection != ''"> and amount_change_direction = #{amountChangeDirection}</if>
-            <choose>
-                <when test="focus != null and focus != ''"> and FIND_IN_SET(focus, #{focus})</when>
-                <when test="forecastStatus != null and forecastStatus != ''">
-                    <!-- 看板「预测维度」下钻：由 forecastStatus 控制范围，跳过默认隐藏 -->
-                </when>
-                <otherwise>
-                    <!-- 默认视图：隐藏"大于90天"和"已完成"；在关注标识下拉选择"已完成"即可查看已办结合同 -->
-                    and (focus is null or focus not in ('大于90天', '已完成'))
-                </otherwise>
-            </choose>
+            <if test="focus != null and focus != ''"> and FIND_IN_SET(focus, #{focus})</if>
             <!-- 看板「预测维度」下钻条件：与 selectContractForecastProgress 各状态口径一致 -->
             <if test="forecastStatus != null and forecastStatus != ''">
                 <choose>
@@ -132,19 +124,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </select>
 
-    <!-- 按客户名称+产品模块+合同编号精确匹配，用于导入时判断是否已存在（覆盖还是新增） -->
-    <select id="selectByCustomerAndProduct" resultMap="CrmContractResult">
+    <!-- 按客户名称+产品模块+维护开始时间精确匹配，用于导入时判断是否已存在（覆盖还是新增） -->
+    <select id="selectByBusinessKey" resultMap="CrmContractResult">
         <include refid="selectCrmContractVo"/>
         where customer_name = #{customerName} and product_mode = #{productMode}
-        <choose>
-            <when test="contractNo != null and contractNo != ''">
-                and contract_no = #{contractNo}
-            </when>
-            <otherwise>
-                and (contract_no is null or contract_no = '')
-            </otherwise>
-        </choose>
+          and maintain_start = #{maintainStart}
         limit 1
+    </select>
+
+    <select id="selectAllForFocusRefresh" resultMap="CrmContractResult">
+        <include refid="selectCrmContractVo"/>
+        where coalesce(focus, '') &lt;&gt; '已完成'
     </select>
 
     <insert id="insertCrmContract" parameterType="CrmContract" useGeneratedKeys="true" keyProperty="id">
@@ -157,6 +147,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="estimatedAmount != null">estimated_amount,</if>
             <if test="actualAmount != null">actual_amount,</if>
             <if test="diffAmount != null">diff_amount,</if>
+            <if test="annualInvoiceAmount != null">annual_invoice_amount,</if>
             <if test="maintainStart != null">maintain_start,</if>
             <if test="maintainEnd != null">maintain_end,</if>
             <if test="task90d != null">task90d,</if>
@@ -184,6 +175,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="estimatedAmount != null">#{estimatedAmount},</if>
             <if test="actualAmount != null">#{actualAmount},</if>
             <if test="diffAmount != null">#{diffAmount},</if>
+            <if test="annualInvoiceAmount != null">#{annualInvoiceAmount},</if>
             <if test="maintainStart != null">#{maintainStart},</if>
             <if test="maintainEnd != null">#{maintainEnd},</if>
             <if test="task90d != null">#{task90d},</if>
@@ -209,28 +201,29 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         update crm_contract
         <trim prefix="SET" suffixOverrides=",">
             <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
-            <if test="productMode != null">product_mode = #{productMode},</if>
-            <if test="contractNo != null">contract_no = #{contractNo},</if>
-            <if test="signDate != null">sign_date = #{signDate},</if>
-            <if test="estimatedAmount != null">estimated_amount = #{estimatedAmount},</if>
-            <if test="actualAmount != null">actual_amount = #{actualAmount},</if>
-            <if test="diffAmount != null">diff_amount = #{diffAmount},</if>
-            <if test="maintainStart != null">maintain_start = #{maintainStart},</if>
-            <if test="maintainEnd != null">maintain_end = #{maintainEnd},</if>
-            <if test="task90d != null">task90d = #{task90d},</if>
-            <if test="task60d != null">task60d = #{task60d},</if>
-            <if test="task30d != null">task30d = #{task30d},</if>
-            <if test="task0d != null">task0d = #{task0d},</if>
-            <if test="currentStatus != null">current_status = #{currentStatus},</if>
-            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="productMode != null or _parameter.isFieldCleared('productMode')">product_mode = #{productMode},</if>
+            <if test="contractNo != null or _parameter.isFieldCleared('contractNo')">contract_no = #{contractNo},</if>
+            <if test="signDate != null or _parameter.isFieldCleared('signDate')">sign_date = #{signDate},</if>
+            <if test="estimatedAmount != null or _parameter.isFieldCleared('estimatedAmount')">estimated_amount = #{estimatedAmount},</if>
+            <if test="actualAmount != null or _parameter.isFieldCleared('actualAmount')">actual_amount = #{actualAmount},</if>
+            <if test="diffAmount != null or _parameter.isFieldCleared('diffAmount')">diff_amount = #{diffAmount},</if>
+            <if test="annualInvoiceAmount != null or _parameter.isFieldCleared('annualInvoiceAmount')">annual_invoice_amount = #{annualInvoiceAmount},</if>
+            <if test="maintainStart != null or _parameter.isFieldCleared('maintainStart')">maintain_start = #{maintainStart},</if>
+            <if test="maintainEnd != null or _parameter.isFieldCleared('maintainEnd')">maintain_end = #{maintainEnd},</if>
+            <if test="task90d != null or _parameter.isFieldCleared('task90d')">task90d = #{task90d},</if>
+            <if test="task60d != null or _parameter.isFieldCleared('task60d')">task60d = #{task60d},</if>
+            <if test="task30d != null or _parameter.isFieldCleared('task30d')">task30d = #{task30d},</if>
+            <if test="task0d != null or _parameter.isFieldCleared('task0d')">task0d = #{task0d},</if>
+            <if test="currentStatus != null or _parameter.isFieldCleared('currentStatus')">current_status = #{currentStatus},</if>
+            <if test="responsible != null or _parameter.isFieldCleared('responsible')">responsible = #{responsible},</if>
             <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
-            <if test="focus != null">focus = #{focus},</if>
-            <if test="canSign != null">can_sign = #{canSign},</if>
-            <if test="specialAnomalyConfirm != null">special_anomaly_confirm = #{specialAnomalyConfirm},</if>
-            <if test="presaleSigned != null">presale_signed = #{presaleSigned},</if>
-            <if test="presaleExpireDate != null">presale_expire_date = #{presaleExpireDate},</if>
-            <if test="amountChangeDirection != null">amount_change_direction = #{amountChangeDirection},</if>
-            <if test="amountChangeReason != null">amount_change_reason = #{amountChangeReason},</if>
+            <if test="focus != null or _parameter.isFieldCleared('focus')">focus = #{focus},</if>
+            <if test="canSign != null or _parameter.isFieldCleared('canSign')">can_sign = #{canSign},</if>
+            <if test="specialAnomalyConfirm != null or _parameter.isFieldCleared('specialAnomalyConfirm')">special_anomaly_confirm = #{specialAnomalyConfirm},</if>
+            <if test="presaleSigned != null or _parameter.isFieldCleared('presaleSigned')">presale_signed = #{presaleSigned},</if>
+            <if test="presaleExpireDate != null or _parameter.isFieldCleared('presaleExpireDate')">presale_expire_date = #{presaleExpireDate},</if>
+            <if test="amountChangeDirection != null or _parameter.isFieldCleared('amountChangeDirection')">amount_change_direction = #{amountChangeDirection},</if>
+            <if test="amountChangeReason != null or _parameter.isFieldCleared('amountChangeReason')">amount_change_reason = #{amountChangeReason},</if>
             <if test="createTime != null">create_time = #{createTime},</if>
             <if test="updateTime != null">update_time = #{updateTime},</if>
         </trim>
@@ -244,29 +237,22 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!--
         查询满足异常条件的合同（满足以下任一条件）：
         1. focus=已超期 或 不能签署
-        2. 实际签署金额低于预计维护金额（不论是否签署、不论关注标识）
-        3. 维护任务"越过完成窗口"仍未完成（A-5 窗口化，与任务下发回灌联动）：
+        2. 维护任务"越过完成窗口"仍未完成（A-5 窗口化，与任务下发回灌联动）：
            - focus=60天内 且 task90d 未完成（90任务窗口90~60已过）
            - focus=6周或4周 且 task60d 未完成（60任务窗口60~30已过）
            - focus=2周 且 task30d 未完成（30任务窗口30~0已过）
            - focus=已超期 且 task0d 未完成（0任务到期后）
-        注：focus='已完成' 不在任何分支内，故把关注标识置为"已完成"即可清除 focus 类异常（金额不足异常需修正金额）。
+        注：focus='已完成' 不在任何分支内，故把关注标识置为"已完成"即可清除 focus 类异常。
     -->
     <!-- 异常触发条件（仅 WHERE 表达式，不含 WHERE 关键字），供 selectAnomalyContracts 与列表实时过滤复用 -->
-    <!-- C-5：领导对「不能签署」「金额低于预测」选「确认特殊异常」(special_anomaly_confirm='已确认') 后，
-         系统对这两类原因不再生成异常；其余原因（已超期、各档任务未完成）仍照常生成。 -->
+    <!-- C-5：领导对「不能签署」选「确认特殊异常」(special_anomaly_confirm='已确认') 后，
+         系统对该原因不再生成异常；其余原因（已超期、各档任务未完成）仍照常生成。 -->
     <sql id="anomalyTriggerConditions">
         (
             focus = '已超期'
             or (
                 (special_anomaly_confirm is null or special_anomaly_confirm != '已确认')
                 and focus = '不能签署'
-            )
-            <!-- B-14：金额不足收紧为三条件同时满足才触发——差异金额&lt;0 且 关注标识在指定范围 且 特殊异常=无需确认 -->
-            or (
-                actual_amount is not null and estimated_amount is not null and actual_amount &lt; estimated_amount
-                and focus in ('2周', '4周', '6周', '60天内', '90天内', '已超期', '不能完成', '已完成')
-                and (special_anomaly_confirm is null or special_anomaly_confirm = '无需确认')
             )
             <!-- A-5 窗口化：任务在“进入下一窗口”仍未完成才报异常（与任务下发回灌 task*d='否' 对齐）。
                  90任务窗口90~60，越窗后处于 focus='60天内' 阶段；60任务窗口60~30→'6周/4周'；
@@ -289,12 +275,30 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by product_mode
     </select>
 
-    <!-- 已完成同步：按 (客户名称, 产品模块, 合同编号) 复合键全量回写完成态 -->
+    <!-- 标准维护：按维护业务键匹配，合同编号仅回填，不参与匹配。 -->
+    <update id="markCompletedByMaintenanceKey">
+        update crm_contract
+        set <if test="actualAmount != null">actual_amount = #{actualAmount},</if>
+            <if test="contractNo != null and contractNo != ''">contract_no = #{contractNo},</if>
+            focus = '已完成',
+            task90d = '是', task60d = '是', task30d = '是', task0d = '是',
+            update_time = now()
+        where customer_name = #{customerName}
+          and product_mode = #{productMode}
+          and maintain_start = #{maintainStart}
+        <if test="responsibleUserIdScope != null">
+            and responsible_user_id in
+            <foreach collection="responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+        </if>
+    </update>
+
+    <!-- 制度包、工单及商务：按 (客户名称, 产品模块, 合同编号) 复合键全量回写完成态 -->
     <update id="markCompletedByContractKey">
         update crm_contract
         set <if test="actualAmount != null">actual_amount = #{actualAmount},</if>
             <if test="signDate != null">sign_date = #{signDate},</if>
             focus = '已完成',
+            task90d = '是', task60d = '是', task30d = '是', task0d = '是',
             update_time = now()
         where customer_name = #{customerName}
           and product_mode = #{productMode}
@@ -318,6 +322,36 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         set focus = #{focus}, update_time = now()
         where id in
         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <!-- 每周四 09:00 清理：周次主键保证多实例调度只执行一次 -->
+    <insert id="insertExpectedSignRolloverLog">
+        insert ignore into crm_contract_week_rollover_log
+            (week_key, execute_time, affected_count, result, message)
+        values
+            (#{weekKey}, now(), 0, '执行中', null)
+    </insert>
+
+    <update id="clearExpectedSignDatesForRollover">
+        update crm_contract
+        set sign_date = null,
+            update_time = now()
+        where sign_date is not null
+          and (focus is null or focus not in ('已完成', '大于90天'))
+    </update>
+
+    <select id="selectExpectedSignDatesForRollover" resultMap="CrmContractResult">
+        <include refid="selectCrmContractVo"/>
+        where sign_date is not null
+          and (focus is null or focus not in ('已完成', '大于90天'))
+    </select>
+
+    <update id="finishExpectedSignRolloverLog">
+        update crm_contract_week_rollover_log
+        set affected_count = #{affectedCount},
+            result = #{result},
+            message = #{message}
+        where week_key = #{weekKey}
     </update>
 
 </mapper>

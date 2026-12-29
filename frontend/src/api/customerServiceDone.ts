@@ -1,10 +1,15 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface ServiceDoneQuery {
+export interface ServiceDoneQuery extends SortQuery {
   customerName?: string;
   responsible?: string;
   serviceType?: string;
   focus?: string;
+  taskStatus?: string;
+  planYear?: number;
+  planMonth?: number;
+  expectedCompletionTime?: string | null;
   beginCompletionTime?: string;
   endCompletionTime?: string;
   pageNum?: number;

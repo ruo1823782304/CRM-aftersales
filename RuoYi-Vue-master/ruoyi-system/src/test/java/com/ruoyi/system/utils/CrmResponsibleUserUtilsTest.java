@@ -13,6 +13,7 @@ public class CrmResponsibleUserUtilsTest
     {
         resolvesAllExistingUsersAndIgnoresUnknownNames();
         preservesExactNicknameContainingSpaces();
+        mergesBusinessAndCustomerRelationOwners();
         serializesAndChecksMultiUserScope();
     }
 
@@ -28,6 +29,19 @@ public class CrmResponsibleUserUtilsTest
         List<Long> userIds = CrmResponsibleUserUtils.resolveUserIds(
             "Zhang San", Arrays.asList(user(21L, "Zhang San"), user(22L, "Zhang")));
         assertEquals(Arrays.asList(21L), userIds, "含空格昵称精确识别");
+    }
+
+    private static void mergesBusinessAndCustomerRelationOwners()
+    {
+        List<Map<String, Object>> users = Arrays.asList(
+            user(11L, "张三"), user(12L, "李四"), user(13L, "王五"));
+        List<Long> userIds = CrmResponsibleUserUtils.resolveUserIds(
+            users, "张三、李四", "王五、李四");
+        assertEquals(Arrays.asList(11L, 12L, 13L), userIds, "两类负责人合并去重");
+        assertEquals(true, CrmResponsibleUserUtils.isAnyOwnerNameInScope(
+            Arrays.asList("王五"), "张三、李四", "王五、赵六"), "业务负责人姓名命中");
+        assertEquals(false, CrmResponsibleUserUtils.isAnyOwnerNameInScope(
+            Arrays.asList("王"), "张三、李四", "王五、赵六"), "负责人姓名不得模糊命中");
     }
 
     private static void serializesAndChecksMultiUserScope()

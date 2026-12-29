@@ -1,5 +1,8 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,7 +34,7 @@ public class CrmContractAnomalyController extends BaseController
     public TableDataInfo list(CrmContractAnomaly query)
     {
         CrmDataScopeUtils.setResponsibleScope(query, true);
-        startPage();
+        CrmRecordSort.startPage("contractAnomaly");
         List<CrmContractAnomaly> list = anomalyService.selectAnomalyList(query);
         return getDataTable(list);
     }
@@ -43,6 +46,9 @@ public class CrmContractAnomalyController extends BaseController
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id)
     {
+        CrmContractAnomaly current = anomalyService.selectAnomalyById(id);
+        if (current == null) return error("记录不存在");
+        CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(null, current.getResponsible()));
         return success(anomalyService.selectAnomalyById(id));
     }
 
@@ -53,6 +59,9 @@ public class CrmContractAnomalyController extends BaseController
     @PutMapping("/progress")
     public AjaxResult submitProgress(@RequestBody CrmContractAnomaly anomaly)
     {
+        CrmContractAnomaly current = anomalyService.selectAnomalyById(anomaly.getId());
+        if (current == null) return error("记录不存在");
+        CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(null, current.getResponsible()));
         return toAjax(anomalyService.submitProgress(anomaly));
     }
 
@@ -63,6 +72,9 @@ public class CrmContractAnomalyController extends BaseController
     @PutMapping("/note")
     public AjaxResult submitNote(@RequestBody CrmContractAnomaly anomaly)
     {
+        CrmContractAnomaly current = anomalyService.selectAnomalyById(anomaly.getId());
+        if (current == null) return error("记录不存在");
+        CrmNamedDataExemption.checkManagement(CrmNamedDataExemption.ownerId(null, current.getResponsible()));
         return toAjax(anomalyService.submitNote(anomaly));
     }
 
@@ -73,6 +85,9 @@ public class CrmContractAnomalyController extends BaseController
     @PutMapping("/dispatch/{id}")
     public AjaxResult dispatch(@PathVariable Long id, @RequestBody CrmContractAnomaly anomaly)
     {
+        CrmContractAnomaly current = anomalyService.selectAnomalyById(id);
+        if (current == null) return error("记录不存在");
+        CrmNamedDataExemption.checkManagement(CrmNamedDataExemption.ownerId(null, current.getResponsible()));
         return toAjax(anomalyService.dispatch(id, anomaly.getLeaderNote()));
     }
 
@@ -83,6 +98,9 @@ public class CrmContractAnomalyController extends BaseController
     @PutMapping("/confirmSpecial/{id}")
     public AjaxResult confirmSpecial(@PathVariable Long id)
     {
+        CrmContractAnomaly current = anomalyService.selectAnomalyById(id);
+        if (current == null) return error("记录不存在");
+        CrmNamedDataExemption.checkManagement(CrmNamedDataExemption.ownerId(null, current.getResponsible()));
         return toAjax(anomalyService.confirmSpecial(id));
     }
 
@@ -94,6 +112,7 @@ public class CrmContractAnomalyController extends BaseController
     public void export(HttpServletResponse response, CrmContractAnomaly query)
     {
         CrmDataScopeUtils.setResponsibleScope(query, true);
+        CrmRecordSort.startExport("contractAnomaly");
         List<CrmContractAnomaly> list = anomalyService.selectAnomalyList(query);
         ExcelUtil<CrmContractAnomaly> util = new ExcelUtil<>(CrmContractAnomaly.class);
         util.exportExcel(response, list, "新签异常数据");

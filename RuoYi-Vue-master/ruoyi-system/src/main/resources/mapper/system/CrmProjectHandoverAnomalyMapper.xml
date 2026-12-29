@@ -100,9 +100,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateAnomaly" parameterType="com.ruoyi.system.domain.CrmProjectHandoverAnomaly">
         update crm_project_handover_anomaly
         <trim prefix="SET" suffixOverrides=",">
-            <if test="anomalySituation != null">anomaly_situation = #{anomalySituation},</if>
-            <if test="progress != null">progress = #{progress},</if>
-            <if test="leaderNote != null">leader_note = #{leaderNote},</if>
+            <if test="anomalySituation != null or _parameter.isFieldCleared('anomalySituation')">anomaly_situation = #{anomalySituation},</if>
+            <if test="progress != null or _parameter.isFieldCleared('progress')">progress = #{progress},</if>
+            <if test="leaderNote != null or _parameter.isFieldCleared('leaderNote')">leader_note = #{leaderNote},</if>
             <if test="status != null">status = #{status},</if>
             update_time = NOW(),
         </trim>

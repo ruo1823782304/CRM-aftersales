@@ -1,15 +1,18 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal } from '../../components/SemiAntCompat';
-import { IconSearch, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
+import { IconPlus, IconSearch, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
 import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
 import {
-  listIssues, updateIssue, exportIssues, downloadIssueTemplate, importIssues,
-  deleteIssues, getProductSolutions, getIssueCustomerNames, markAnomaly,
+  listIssues, addIssue, updateIssue, exportIssues, downloadIssueTemplate, importIssues,
+  deleteIssues, markAnomaly,
+  updateIssueStar,
 } from '../../api/issue';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
-import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
+import { usePermission } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
 import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
@@ -33,35 +36,32 @@ import {
 const { TextArea } = Input;
 
 const issueCategories = ['问题', '产品优化', '需求工单'];
-const issueStatuses = ['已解决', '技术支持处理中', '研发处理中', '客户验证中', '客服沟通中', '挂起'];
-
-// 问题状态 → 跟进责任 映射（仅用于前端即时显示；落库以后端为准，E-1）
-const statusToFollow: Record<string, string> = {
-  '已解决': '技术支持', '技术支持处理中': '技术支持',
-  '研发处理中': '产品',
-  '客户验证中': '客服', '客服沟通中': '客服', '挂起': '客服',
-};
+const followResponsibilities = ['技术支持', '客服', '产品'];
 
 const statusColorMap: Record<string, string> = {
-  '已解决': 'green', '技术支持处理中': 'orange', '研发处理中': 'purple',
-  '客户验证中': 'blue', '客服沟通中': 'cyan', '挂起': 'default',
+  '待分配': 'default', '待解决': 'orange', '待审核': 'purple', '待验证': 'blue',
+  '审核打回到分配人': 'red', '验证打回到分配人': 'red', '关闭': 'green',
 };
 
 const defaultWidths: Record<string, number> = {
+  starred: 70,
   anomalySituation: 120, cause: 220, followUpPlan: 220, issueCategory: 100, followResponsibility: 100,
   retainDays: 120, retainNature: 120, issueStatus: 140, currentProgress: 160,
   primaryResponsible: 110, issueNo: 120, title: 160, submitTime: 140,
   description: 220, assigner: 90, customerName: 160, productSolution: 160,
   contractName: 200, issueType: 120, currentStatus: 100, submitter: 90,
   assignerSolution: 160, registerTime: 140, closeTime: 140, resolveTime: 140, estimatedHours: 100,
+  registrant: 100,
 };
 
 type IssueFilterState = {
+  issueStatus?: string;
   issueNo: string;
   customerName: string;
   productSolution?: string;
   anomalySituation?: string[];
   manager?: string;
+  starred?: string;
 };
 
 const initialFilters: IssueFilterState = {
@@ -70,26 +70,26 @@ const initialFilters: IssueFilterState = {
   productSolution: undefined,
   anomalySituation: undefined,
   manager: undefined,
+  starred: undefined,
 };
 
 export default function IssueList() {
   const { modal, message } = App.useApp();
   const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('issue');
-  const { canDelete } = usePermission();
-  const canWriteRow = useCanWriteRow();
+  const { canDelete, writableAll, writableUserIds, currentUserId, roleLevel, loaded: permissionLoaded } = usePermission();
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [currentRecord, setCurrentRecord] = useState<any>(null);
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
   const [filters, setFilters] = useState<IssueFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  const [productOptions, setProductOptions] = useState<string[]>([]);
-  const [customerOptions, setCustomerOptions] = useState<string[]>([]);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
 
   useEffect(() => {
@@ -144,8 +144,6 @@ export default function IssueList() {
     return () => { clearTimeout(timer); cleanup?.(); };
   }, [dataSource, colWidths]);
 
-  useEffect(() => { getProductSolutions().then(res => setProductOptions(res.data || [])).catch(() => {}); }, []);
-  useEffect(() => { getIssueCustomerNames().then(res => setCustomerOptions(res.data || [])).catch(() => {}); }, []);
 
   const handleResize = useCallback(
     (key: string) => (_: any, { size }: { size: { width: number } }) => {
@@ -157,11 +155,13 @@ export default function IssueList() {
     }, []);
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listIssues({ pageNum, pageSize, ...params })
-      .then(res => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => { setLoading(false); refreshSubmitStatus(); });
-  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
+    listIssues({ ...sorting.query, pageNum, pageSize, ...params })
+      .then(res => { if (!isCurrent()) return; setDataSource(res.rows); setTotal(res.total); })
+      .catch(() => {})
+      .finally(() => { if (!isCurrent()) return; setLoading(false); refreshSubmitStatus(); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -170,8 +170,10 @@ export default function IssueList() {
     if (filters.issueNo.trim()) params.issueNo = filters.issueNo.trim();
     if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
     if (filters.productSolution) params.productSolution = filters.productSolution;
-    if (filters.anomalySituation && filters.anomalySituation.length) params.anomalySituation = filters.anomalySituation.join(',');
-    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+    if (filters.issueStatus) params.issueStatus = filters.issueStatus;
+    if (filters.anomalySituation && filters.anomalySituation.length) params.anomalySituation = JSON.stringify(filters.anomalySituation);
+    params['params[dataScope]'] = filters.manager ? `user:${filters.manager}` : undefined;
+    if (filters.starred !== undefined) params.starred = Number(filters.starred);
     setPageNum(1);
     setSearchParams(params);
   };
@@ -188,7 +190,7 @@ export default function IssueList() {
 
   const handleExport = async () => {
     const ids = selectedRowKeys.length ? (selectedRowKeys as number[]) : undefined;
-    const blob = await exportIssues(searchParams, ids);
+    const blob = await exportIssues({ ...sorting.query, ...searchParams }, ids);
     triggerDownload(blob as unknown as Blob, ids ? `售后问题数据_选中${ids.length}条.xlsx` : '售后问题数据.xlsx');
   };
 
@@ -205,31 +207,38 @@ export default function IssueList() {
     const formData = new FormData();
     formData.append('file', file);
     e.target.value = '';
-    modal.confirm({
-      title: '导入确认',
-      content: '导入将先清空您负责的非异常问题数据，再全量导入 Excel；已进入异常流程的问题将被保留并跳过（不会重复、不会覆盖其流程数据）。问题编号为必填项。确认继续？',
-      okText: '确认导入', cancelText: '取消',
-      onOk: async () => {
-        try {
-          const res = await importIssues(formData);
-          setImportResult(res.data);
-          fetchData();
-        } catch (err: any) {
-          if (!err?.message) message.error('导入失败，请检查文件格式或联系管理员');
-        }
-      },
-    });
+    const upload = async () => {
+      try {
+        const res = await importIssues(formData);
+        setImportResult(res.data);
+        fetchData();
+      } catch (err: any) {
+        if (!err?.message) message.error('导入失败，请检查文件格式或联系管理员');
+      }
+    };
+    const fullImport = currentUserId === 1 || roleLevel === 'data_entry';
+    if (fullImport) {
+      modal.confirm({
+        title: '导入确认',
+        content: `您的角色为${currentUserId === 1 ? '管理员' : '部门管理员'}，导入会先清空${currentUserId === 1 ? '全系统' : '本部门（含下属组）'}问题清单的全部数据（包括异常、标星和已关闭问题，不保留旧星标及异常处理记录）再导入，请您确认。`,
+        okText: '确认导入', cancelText: '取消',
+        onOk: upload,
+      });
+    } else {
+      await upload();
+    }
   };
 
-  // 修改弹窗
-  const openModal = (record: any) => {
+  // 新增/修改弹窗
+  const openModal = (record: any = null) => {
     setCurrentRecord(record);
-    modalForm.setFieldsValue({
+    modalForm.resetFields();
+    if (record) modalForm.setFieldsValue({
       anomalySituation: record.anomalySituation,
       cause: record.cause,
       followUpPlan: record.followUpPlan,
       issueCategory: record.issueCategory,
-      issueStatus: record.issueStatus,
+      followResponsibility: record.followResponsibility,
       currentProgress: record.currentProgress,
     });
     setModalOpen(true);
@@ -237,9 +246,19 @@ export default function IssueList() {
 
   const closeModal = () => { setModalOpen(false); setCurrentRecord(null); modalForm.resetFields(); };
 
-  const handleSave = () => {
-    const values = modalForm.getFieldsValue();
-    updateIssue({ id: currentRecord.id, ...values }).then(() => { message.success('保存成功'); closeModal(); fetchData(); });
+  const handleSave = async () => {
+    if (saving) return;
+    let values;
+    try { values = await modalForm.validateFields(); } catch { return; }
+    setSaving(true);
+    try {
+      if (currentRecord) await updateIssue({ id: currentRecord.id, ...values });
+      else await addIssue(values);
+      message.success(currentRecord ? '保存成功' : '新增成功');
+      closeModal();
+      fetchData();
+    } catch { /* 请求拦截器显示错误，保留表单以便重试。 */ }
+    finally { setSaving(false); }
   };
 
   // 异常标记弹窗
@@ -257,19 +276,9 @@ export default function IssueList() {
     fetchData();
   };
 
-  const handleSubmitWeek = () => {
-    modal.confirm({
-      title: '提交本周数据',
-      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
-      okText: '是', cancelText: '否',
-      onOk() {
-        return submitWeek('issue').then(() => {
-          markSubmitted();
-          message.success('本周数据已提交');
-        });
-      },
-    });
-  };
+  const handleSubmitWeek = () => submitWeek('issue').then(({ data }) => {
+    if (data.submitted) markSubmitted();
+  }).catch(() => { /* 请求拦截器显示校验或提交失败原因。 */ });
 
   // 删除
   const handleDelete = () => {
@@ -293,6 +302,18 @@ export default function IssueList() {
     return retainDays == null ? '-' : `${retainDays}天`;
   };
 
+  const canEditIssue = (record: any) => writableAll || [
+    record.primaryResponsibleUserId,
+    record.registrantUserId,
+  ].some((userId) => userId != null && writableUserIds.includes(Number(userId)));
+
+  const handleToggleStar = async (record: any) => {
+    const next = record.starred === 1 ? 0 : 1;
+    await updateIssueStar(record.id, next);
+    setDataSource((rows) => rows.map((row) => row.id === record.id ? { ...row, starred: next } : row));
+    message.success(next === 1 ? '已标星' : '已取消标星');
+  };
+
   const col = (key: string, title: string, extra: object = {}) => ({
     title, dataIndex: key, width: colWidths[key],
     onHeaderCell: (column: any) => ({ width: column.width, onResize: handleResize(key) }),
@@ -300,6 +321,18 @@ export default function IssueList() {
   });
 
   const columns: ColumnsType<any> = [
+    col('starred', '星标', {
+      align: 'center',
+      render: (value: number, record: any) => record.canStar ? (
+        <SemiButton
+          theme="borderless"
+          size="small"
+          aria-label={value === 1 ? '取消标星' : '标星'}
+          style={{ color: value === 1 ? '#f59e0b' : '#9ca3af', fontSize: 20, padding: 0 }}
+          onClick={() => handleToggleStar(record)}
+        >{value === 1 ? '★' : '☆'}</SemiButton>
+      ) : <span style={{ color: value === 1 ? '#f59e0b' : '#d1d5db', fontSize: 18 }}>{value === 1 ? '★' : '☆'}</span>,
+    }),
     col('anomalySituation', '异常情况', {
       render: (v: string) => v ? <Tag color={ISSUE_ANOMALY_COLOR_MAP[v] || 'default'}>{v}</Tag> : '',
     }),
@@ -318,7 +351,7 @@ export default function IssueList() {
     col('primaryResponsible', '首要责任人'),
     col('issueNo', '问题编号'),
     col('title', '标题', { ellipsis: true }),
-    col('submitTime', '提出时间', { render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '-' }),
+    col('submitTime', '提出时间', { render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD') : '-' }),
     col('description', '问题描述', { ellipsis: true }),
     col('assigner', '分配人'),
     col('customerName', '客户名称', { ellipsis: true }),
@@ -328,15 +361,16 @@ export default function IssueList() {
     col('currentStatus', '当前状态'),
     col('submitter', '提出人'),
     col('assignerSolution', '分配人解决方案', { ellipsis: true }),
-    col('registerTime', '登记时间', { render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '-' }),
-    col('closeTime', '关闭时间', { render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '-' }),
-    col('resolveTime', '解决时间', { render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '-' }),
+    col('registerTime', '登记时间', { render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD') : '-' }),
+    col('closeTime', '关闭时间', { render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD') : '-' }),
+    col('resolveTime', '解决时间', { render: (v: string) => v ? dayjs(v).format('YYYY-MM-DD') : '-' }),
     col('estimatedHours', '预估工时', { align: 'right' }),
+    col('registrant', '登记人'),
     {
       title: '操作', width: 140, fixed: 'right',
       render: (_: any, record: any) => (
         <div className="semi-contract-row-actions">
-          {canWriteRow((record as any).primaryResponsibleUserId) && (
+          {canEditIssue(record) && (
             <SemiButton theme="borderless" size="small" type="primary" onClick={() => openModal(record)}>修改</SemiButton>
           )}
           <SemiButton theme="borderless" size="small" type="danger" onClick={() => openAnomalyModal(record)}>异常</SemiButton>
@@ -360,7 +394,12 @@ export default function IssueList() {
 
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="问题编号">
+          <SemiFilterItem label="问题状态" name="issueStatus">
+            <SemiSelect placeholder="默认不显示关闭问题" showClear value={filters.issueStatus}
+              onChange={(value) => setFilters((prev) => ({ ...prev, issueStatus: normalizeSemiValue(value) }))}
+              optionList={Object.keys(statusColorMap).map((value) => ({ label: value, value }))} />
+          </SemiFilterItem>
+          <SemiFilterItem label="问题编号" name="issueNo">
             <SemiInput
               placeholder="请输入问题编号"
               showClear
@@ -368,27 +407,23 @@ export default function IssueList() {
               onChange={(value) => setFilters((prev) => ({ ...prev, issueNo: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客户名称">
-            <SemiSelect
+          <SemiFilterItem label="客户名称" name="customerName">
+            <SemiInput
               placeholder="全部"
               showClear
-              filter
               value={filters.customerName || undefined}
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: normalizeSemiValue(value) || '' }))}
-              optionList={customerOptions.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="产品解决方案">
-            <SemiSelect
+          <SemiFilterItem label="产品解决方案" name="productSolution">
+            <SemiInput
               placeholder="全部"
               showClear
-              filter
               value={filters.productSolution}
               onChange={(value) => setFilters((prev) => ({ ...prev, productSolution: normalizeSemiValue(value) }))}
-              optionList={productOptions.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="异常情况">
+          <SemiFilterItem label="异常情况" name="anomalySituation">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -400,13 +435,18 @@ export default function IssueList() {
             />
           </SemiFilterItem>
           <SemiFilterItem label="客户经理">
+            <ManagerFilter value={filters.manager} options={managers} onChange={(value) => setFilters((prev) => ({ ...prev, manager: value || undefined }))} />
+          </SemiFilterItem>
+          <SemiFilterItem label="星标状态" name="starred">
             <SemiSelect
               placeholder="全部"
               showClear
-              filter
-              value={filters.manager}
-              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
-              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
+              value={filters.starred}
+              onChange={(value) => setFilters((prev) => ({ ...prev, starred: normalizeSemiValue(value) }))}
+              optionList={[
+                { label: '已标星', value: '1' },
+                { label: '未标星', value: '0' },
+              ]}
             />
           </SemiFilterItem>
         </SemiFilterGrid>
@@ -414,10 +454,11 @@ export default function IssueList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="light" type="primary" icon={<IconPlus />} onClick={() => openModal()}>新增</SemiButton>
               <SemiButton theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</SemiButton>
-              <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>导入</SemiButton>
+              <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport} disabled={!permissionLoaded || currentUserId == null}>导入</SemiButton>
               {canDelete && <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>}
             </>
           }
@@ -434,7 +475,7 @@ export default function IssueList() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
           rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
@@ -456,11 +497,36 @@ export default function IssueList() {
         />
       </SemiTableCard>
 
-      {/* 修改弹窗 */}
-      <Modal title="修改问题信息" open={modalOpen} onCancel={closeModal} width={760} destroyOnHidden
-        footer={<Space><Button type="primary" onClick={handleSave}>保存</Button><Button onClick={closeModal}>取消</Button></Space>}>
-        <Form form={modalForm} layout="vertical" style={{ marginTop: 16 }}>
+      {/* 新增/修改弹窗 */}
+      <Modal title={currentRecord ? '修改问题信息' : '新增问题信息'} open={modalOpen} onCancel={() => { if (!saving) closeModal(); }} width={760} destroyOnHidden
+        footer={<Space><Button type="primary" loading={saving} onClick={handleSave}>保存</Button><Button disabled={saving} onClick={closeModal}>取消</Button></Space>}>
+        <Form form={modalForm} record={currentRecord} layout="vertical" style={{ marginTop: 16 }}>
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+            {!currentRecord && <>
+              <Space size="middle" wrap style={{ width: '100%' }}>
+                <Form.Item name="issueNo" label="问题编号" rules={[{ required: true, message: '请输入问题编号' }]} style={{ marginBottom: 0, width: 320 }}>
+                  <Input maxLength={100} placeholder="请输入问题编号" />
+                </Form.Item>
+                <Form.Item name="productSolution" label="产品解决方案" style={{ marginBottom: 0, width: 320 }}>
+                  <Input maxLength={200} placeholder="请输入产品解决方案" />
+                </Form.Item>
+              </Space>
+              <Form.Item name="contractName" label="合同名称" style={{ marginBottom: 0, width: 656 }}>
+                <Input maxLength={200} placeholder="请输入合同名称" />
+              </Form.Item>
+              <Form.Item name="description" label="问题描述" style={{ marginBottom: 0, width: 656 }}>
+                <TextArea rows={3} maxLength={2000} showCount placeholder="请输入问题描述" />
+              </Form.Item>
+              <div style={{ color: '#86909c' }}>首要责任人、登记人自动设为当前用户，问题状态默认为待分配。</div>
+            </>}
+            <Space size="middle" wrap style={{ width: '100%' }}>
+              <Form.Item name={currentRecord ? undefined : 'customerName'} label="客户名称" rules={currentRecord ? undefined : [{ required: true, message: '请输入客户名称或简称' }]} style={{ marginBottom: 0, width: 320 }}>
+                {currentRecord ? <Input readOnly value={currentRecord.customerName || '-'} /> : <Input maxLength={100} placeholder="请输入已登记的客户名称或简称" />}
+              </Form.Item>
+              <Form.Item name={currentRecord ? undefined : 'title'} label="问题标题" rules={currentRecord ? undefined : [{ required: true, message: '请输入问题标题' }]} style={{ marginBottom: 0, width: 320 }}>
+                {currentRecord ? <Input readOnly value={currentRecord.title || '-'} /> : <Input maxLength={200} placeholder="请输入问题标题" />}
+              </Form.Item>
+            </Space>
             <Form.Item name="anomalySituation" label="异常情况" style={{ marginBottom: 0, width: 320 }}>
               <Select allowClear>
                 {ISSUE_ANOMALY_OPTIONS_WITH_NONE.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
@@ -478,8 +544,10 @@ export default function IssueList() {
                   {issueCategories.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
                 </Select>
               </Form.Item>
-              <Form.Item label="跟进责任（按状态自动判定）" style={{ marginBottom: 0, width: 320 }}>
-                <Input readOnly value={statusToFollow[modalForm.getFieldValue('issueStatus')] || '-'} />
+              <Form.Item name="followResponsibility" label="跟进责任" style={{ marginBottom: 0, width: 320 }}>
+                <Select allowClear>
+                  {followResponsibilities.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
+                </Select>
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
@@ -491,10 +559,8 @@ export default function IssueList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="issueStatus" label="问题状态" style={{ marginBottom: 0, width: 320 }}>
-                <Select allowClear>
-                  {issueStatuses.map(s => <Select.Option key={s} value={s}>{s}</Select.Option>)}
-                </Select>
+              <Form.Item label={currentRecord ? '问题状态（由admin导入）' : '问题状态'} style={{ marginBottom: 0, width: 320 }}>
+                <Input readOnly value={currentRecord ? currentRecord.issueStatus || '-' : '待分配'} />
               </Form.Item>
             </Space>
             <Form.Item name="currentProgress" label="目前进度" style={{ marginBottom: 0, width: 656 }}>

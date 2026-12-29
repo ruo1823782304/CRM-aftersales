@@ -32,7 +32,9 @@ public class CrmForecastOverviewUtilsTest
         assertEquals("商务款项", CrmForecastOverviewUtils.normalizeNewInvoiceCompletedCategory("新签工单"));
         assertEquals("标准维护", CrmForecastOverviewUtils.normalizeNewInvoiceCompletedCategory("新签标准维护开票"));
         assertEquals("制度升级", CrmForecastOverviewUtils.normalizeNewInvoiceCompletedCategory("新签开票制度升级"));
+        assertEquals("商务款项", CrmForecastOverviewUtils.normalizeNewInvoiceCompletedCategory("新签产品推广"));
         assertEquals("制度升级", CrmForecastOverviewUtils.normalizeStockInvoiceCompletedCategory("存量制度包"));
+        assertEquals("标准维护", CrmForecastOverviewUtils.normalizeStockInvoiceCompletedCategory("新签维护"));
 
         Map<String, Object> newInvoice = CrmForecastOverviewUtils.groupMetric(
             "xinqian_invoice", "新签开票", categories, "新签-");

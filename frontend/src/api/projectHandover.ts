@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface ProjectHandoverQuery {
+export interface ProjectHandoverQuery extends SortQuery {
   customerName?: string;
   projectNo?: string;
   projectName?: string;
@@ -47,7 +48,7 @@ export const importProjectHandovers = (formData: FormData) =>
 
 // ===== 异常 =====
 
-export interface HandoverAnomalyQuery {
+export interface HandoverAnomalyQuery extends SortQuery {
   customerName?: string;
   projectNo?: string;
   serviceManager?: string;

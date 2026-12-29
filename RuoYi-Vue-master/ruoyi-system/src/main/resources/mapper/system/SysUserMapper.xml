@@ -233,7 +233,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<select id="selectNickNamesByDeptId" parameterType="Long" resultType="String">
 		select distinct nick_name from sys_user
-		where dept_id = #{deptId} and status = '0' and del_flag = '0'
+		where dept_id = #{deptId} and del_flag = '0'
 		  and nick_name is not null and nick_name != ''
 	</select>
 
@@ -241,35 +241,43 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		select distinct u.nick_name from sys_user u
 		inner join sys_dept d on u.dept_id = d.dept_id
 		where (d.dept_id = #{deptId} or find_in_set(#{deptId}, d.ancestors))
-		  and u.status = '0' and u.del_flag = '0'
+		  and u.del_flag = '0'
 		  and u.nick_name is not null and u.nick_name != ''
 	</select>
 
 	<select id="selectUserIdsByDeptId" parameterType="Long" resultType="Long">
 		select distinct user_id from sys_user
-		where dept_id = #{deptId} and status = '0' and del_flag = '0'
+		where dept_id = #{deptId} and del_flag = '0'
 	</select>
 
 	<select id="selectUserIdsByDeptIdAndChildren" parameterType="Long" resultType="Long">
 		select distinct u.user_id from sys_user u
 		inner join sys_dept d on u.dept_id = d.dept_id
 		where (d.dept_id = #{deptId} or find_in_set(#{deptId}, d.ancestors))
-		  and u.status = '0' and u.del_flag = '0'
+		  and u.del_flag = '0'
 	</select>
 
 	<select id="selectUserIdsByDeptIds" resultType="Long">
 		select distinct user_id from sys_user
 		where dept_id in
 		<foreach collection="deptIds" item="deptId" open="(" separator="," close=")">#{deptId}</foreach>
-		and status = '0' and del_flag = '0'
+		and del_flag = '0'
 	</select>
 
 	<select id="selectNickNamesByUserIds" resultType="String">
 		select distinct nick_name from sys_user
-		where user_id in
-		<foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
-		  and status = '0' and del_flag = '0'
-		  and nick_name is not null and nick_name != ''
+		<choose>
+			<when test="userIds != null and !userIds.isEmpty()">
+				where user_id in
+				<foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+				  and del_flag = '0'
+				  and nick_name is not null and nick_name != ''
+				  and not exists (select 1 from sys_user same_name where same_name.del_flag='0'
+				      and same_name.nick_name=sys_user.nick_name and same_name.user_id not in
+				      <foreach collection="userIds" item="uid" open="(" separator="," close=")">#{uid}</foreach>)
+			</when>
+			<otherwise>where 1=0</otherwise>
+		</choose>
 	</select>
 
 	<select id="selectAllActiveUserBriefs" resultType="java.util.HashMap">
@@ -280,20 +288,58 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		order by user_id
 	</select>
 
+	<select id="selectManagerFilterOptions" resultType="java.util.HashMap">
+		select u.user_id as userId, u.nick_name as nickName, u.dept_id as deptId, d.dept_name as deptName
+		from sys_user u
+		left join sys_dept d on d.dept_id = u.dept_id
+		inner join sys_user_role ur on ur.user_id = u.user_id
+		inner join sys_role r on r.role_id = ur.role_id
+		where u.status = '0' and u.del_flag = '0' and u.user_id != 1 and u.user_name != 'admin'
+		  and trim(u.nick_name) != '' and r.status = '0' and r.del_flag = '0'
+		  and r.role_key in ('manager', 'team_lead', 'staff', 'admin', 'sysadmin', 'data_entry', 'director')
+		<if test="userIds != null and userIds.isEmpty()">
+		  and 1 = 0
+		</if>
+		<if test="userIds != null and !userIds.isEmpty()">
+		  and u.user_id in
+		  <foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+		</if>
+		group by u.user_id, u.nick_name, u.dept_id, d.dept_name
+		having max(case when r.role_key in ('admin', 'sysadmin', 'data_entry', 'director') then 1 else 0 end) = 0
+		order by min(case r.role_key when 'manager' then 1 when 'team_lead' then 2 else 3 end), u.user_id
+	</select>
+
+	<select id="selectAllRetainedUserBriefs" resultType="java.util.HashMap">
+		select user_id as userId, nick_name as nickName
+		from sys_user
+		where del_flag = '0'
+		  and nick_name is not null and nick_name != ''
+		order by status asc, user_id
+	</select>
+
 	<select id="selectUserBriefsByUserIds" resultType="java.util.HashMap">
 		select user_id as userId, nick_name as nickName
 		from sys_user
 		where user_id in
 		<foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
-		  and status = '0' and del_flag = '0'
+		  and del_flag = '0'
 		  and nick_name is not null and nick_name != ''
-		order by user_id
+		order by status asc, user_id
 	</select>
 
 	<select id="selectUserByNickName" parameterType="String" resultMap="SysUserResult">
 		<include refid="selectUserVo"/>
 		where u.nick_name = #{nickName} and u.del_flag = '0' and u.status = '0'
+		  and (select count(*) from sys_user same_name where same_name.nick_name=u.nick_name and same_name.del_flag='0')=1
 		order by u.user_id desc
+		limit 1
+	</select>
+
+	<select id="selectRetainedUserByNickName" parameterType="String" resultMap="SysUserResult">
+		<include refid="selectUserVo"/>
+		where u.nick_name = #{nickName} and u.del_flag = '0'
+		  and (select count(*) from sys_user same_name where same_name.nick_name=u.nick_name and same_name.del_flag='0')=1
+		order by u.status asc, u.user_id desc
 		limit 1
 	</select>
 
@@ -303,6 +349,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		inner join sys_user_role ur on u.user_id = ur.user_id
 		inner join sys_role r on ur.role_id = r.role_id
 		where u.status = '0' and u.del_flag = '0'
+		  and r.status = '0' and r.del_flag = '0'
+		  and r.role_key in
+		<foreach collection="roleKeys" item="rk" open="(" separator="," close=")">#{rk}</foreach>
+	</select>
+
+	<select id="selectRetainedUserIdsByRoleKeys" resultType="Long">
+		select distinct u.user_id
+		from sys_user u
+		inner join sys_user_role ur on u.user_id = ur.user_id
+		inner join sys_role r on ur.role_id = r.role_id
+		where u.del_flag = '0'
 		  and r.status = '0' and r.del_flag = '0'
 		  and r.role_key in
 		<foreach collection="roleKeys" item="rk" open="(" separator="," close=")">#{rk}</foreach>

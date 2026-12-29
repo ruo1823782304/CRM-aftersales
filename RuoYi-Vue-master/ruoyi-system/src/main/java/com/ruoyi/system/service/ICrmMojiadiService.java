@@ -18,6 +18,8 @@ public interface ICrmMojiadiService
 
     int update(CrmMojiadi mojiadi);
 
+    int completeOwnNewRecords();
+
     int deleteByIds(Long[] ids);
 
     /** 导入：纯增量插入，无业务主键、不去重 */

@@ -36,3 +36,50 @@ release/work/
 # Unused prototype project in this workspace
 Improve page aesthetics/
 /src/
+# 字段维护同步迁移文件的进程锁和异常恢复标记
+.crm-field-migration.lock
+.crm-field-migration.pending
+.crm-field-*.tmp
+
+# Local scratch files, generated previews, and agent state
+/tmp/
+/output/
+/.playwright-cli/
+/.specstory/
+/.agents/
+/.cursor/
+/.cursorindexingignore
+/design-demos/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+/tools/generate_taiwan_bid_v4.ps1
+
+# Keep documentation local; only PRD documents belong in Git
+*.[mM][dD]
+!*PRD*.md
+*.txt
+*.doc
+*.docx
+*.pdf
+*.ppt
+*.pptx
+*.xls
+*.xlsx
+*.xlsm
+*.odt
+*.ods
+*.rtf
+*.rst
+*.adoc
+*.rar
+/docs/
+/需求文档/
+/测试用例/
+/新签信息页面_操作逻辑说明书.html
+
+# These are application resources, not project documentation
+!/RuoYi-Vue-master/holidays.txt
+!/RuoYi-Vue-master/ruoyi-admin/src/main/resources/banner.txt
+!/RuoYi-Vue-master/ruoyi-ui/public/robots.txt
+!/RuoYi-Vue-master/ruoyi-admin/src/main/resources/templates/*.xlsx

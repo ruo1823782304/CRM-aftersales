@@ -84,6 +84,8 @@ public class SysPermissionService
                 perms.addAll(menuService.selectMenuPermsByUserId(user.getUserId()));
             }
         }
+        // 仅复制页面/操作权限；不赋予 admin 身份，业务范围仍由 CRM 部门规则裁剪。
+        if (com.ruoyi.system.utils.CrmRoleLevelUtils.isDataEntry(user)) perms.add(Constants.ALL_PERMISSION);
         return perms;
     }
 }

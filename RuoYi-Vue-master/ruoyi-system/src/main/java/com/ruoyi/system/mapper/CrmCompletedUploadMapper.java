@@ -9,6 +9,7 @@ import org.apache.ibatis.annotations.Param;
  */
 public interface CrmCompletedUploadMapper
 {
+    public Long lockImport();
     public CrmCompletedUpload selectById(Long id);
 
     public CrmCompletedUpload selectByBatchNo(@Param("batchNo") String batchNo);
@@ -20,6 +21,11 @@ public interface CrmCompletedUploadMapper
 
     public CrmCompletedUpload selectLatestCurrent();
 
+    public int insertImportNotice(CrmCompletedUpload notice);
+
+    public CrmCompletedUpload selectLatestImportNotice(@Param("uploadId") Long uploadId,
+                                                       @Param("viewerId") Long viewerId);
+
     public CrmCompletedUpload selectLatestCurrentConsolidated();
 
     public List<CrmCompletedUpload> selectList(CrmCompletedUpload upload);
@@ -28,9 +34,15 @@ public interface CrmCompletedUploadMapper
 
     public int updateCrmCompletedUpload(CrmCompletedUpload upload);
 
+    /** 更新共享快照的最后导入人及文件信息，不创建用户副本。 */
+    public int updateSharedSnapshot(CrmCompletedUpload upload);
+
     public int deleteByUploaderId(@Param("uploaderId") Long uploaderId);
 
     public int deleteCurrentByUploaderId(@Param("uploaderId") Long uploaderId);
+
+    /** 删除全部非历史当前快照。 */
+    public int deleteAllCurrent();
 
     public int deleteByUploaderIdAndStatus(@Param("uploaderId") Long uploaderId,
                                            @Param("status") String status);

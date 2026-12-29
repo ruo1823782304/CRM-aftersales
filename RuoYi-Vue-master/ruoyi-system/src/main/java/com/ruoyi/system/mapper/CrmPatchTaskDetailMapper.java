@@ -26,4 +26,8 @@ public interface CrmPatchTaskDetailMapper
     public int countByTaskIdAndStatus(@Param("taskId") Long taskId, @Param("status") String status);
 
     public int countByTaskId(Long taskId);
+
+    /** 是否存在下发时已经指定建议更新时间的对应明细。 */
+    public int countDispatchedWithSuggestion(@Param("customerName") String customerName,
+                                             @Param("patchVersion") String patchVersion);
 }

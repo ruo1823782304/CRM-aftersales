@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmBidInfoMapper">
+    <resultMap id="BidInfoResult" type="com.ruoyi.system.domain.CrmBidInfo">
+        <result property="id" column="id"/>
+        <result property="bidTimeType" column="bid_time_type"/>
+        <result property="bidDate" column="bid_date"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="leadNumber" column="lead_number"/>
+        <result property="leadName" column="lead_name"/>
+        <result property="customerRelationOwner" column="customer_relation_owner"/>
+        <result property="responsibleUserId" column="responsible_user_id"/>
+        <result property="bidAmount" column="bid_amount"/>
+        <result property="contractSigned" column="contract_signed"/>
+        <result property="contractNo" column="contract_no"/>
+        <result property="contractSignDate" column="contract_sign_date"/>
+        <result property="productName" column="product_name"/>
+        <result property="phaseStatus" column="phase_status"/>
+        <result property="importYear" column="import_year"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <sql id="selectColumns">
+        select id, bid_time_type, bid_date, customer_name, lead_number, lead_name,
+               customer_relation_owner, responsible_user_id, bid_amount,
+               contract_signed, contract_no, contract_sign_date, import_year,
+               create_by, create_time, update_by, update_time
+        from crm_bid_info
+    </sql>
+
+    <select id="selectList" parameterType="com.ruoyi.system.domain.CrmBidInfo" resultMap="BidInfoResult">
+        <include refid="bidProductCtes"/>
+        , bid_list AS (
+            SELECT id, bid_time_type, bid_date, customer_name, lead_number, lead_name,
+               customer_relation_owner, responsible_user_id, bid_amount,
+               contract_signed, contract_no, contract_sign_date, import_year,
+               create_by, create_time, update_by, update_time,
+               GROUP_CONCAT(product_name ORDER BY product_index SEPARATOR '\n') AS product_name,
+               CASE WHEN COUNT(product_name) &gt; 0 THEN
+                   GROUP_CONCAT(COALESCE(phase_status, '') ORDER BY product_index SEPARATOR '\n') END AS phase_status
+            FROM bid_products
+            GROUP BY id, bid_time_type, bid_date, customer_name, lead_number, lead_name,
+                     customer_relation_owner, responsible_user_id, bid_amount,
+                     contract_signed, contract_no, contract_sign_date, import_year,
+                     create_by, create_time, update_by, update_time
+        )
+        <!-- 仅本查询放宽拼接长度，防止多产品被 MySQL 默认的 1024 字节上限截断。 -->
+        SELECT /*+ SET_VAR(group_concat_max_len=4294967295) */ * FROM bid_list b
+        <where>
+            <if test="customerName != null and customerName != ''">and b.customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="leadName != null and leadName != ''">and b.lead_name like concat('%', #{leadName}, '%')</if>
+            <if test="bidTimeType != null and bidTimeType != ''">and b.bid_time_type = #{bidTimeType}</if>
+            <if test="bidMonth != null and bidMonth != ''">and date_format(b.bid_date, '%Y-%m') = #{bidMonth}</if>
+            <if test="bidYear != null">and year(b.bid_date) = #{bidYear}</if>
+            <if test="params != null and params.ids != null">
+                and b.id in <foreach collection="params.ids" item="_id" open="(" separator="," close=")">#{_id}</foreach>
+            </if>
+            <if test="params != null and params.responsibleUserIdScope != null">
+                and (responsible_user_id in
+                    <foreach collection="params.responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
+                    <if test="params.responsibleScope != null">
+                        or (responsible_user_id is null and customer_relation_owner in
+                        <foreach collection="params.responsibleScope" item="_name" open="(" separator="," close=")">#{_name}</foreach>)
+                    </if>)
+            </if>
+        </where>
+        order by bid_date desc, b.id desc
+    </select>
+
+    <!-- 分类仅来自当前已完成商务、工单，按合同编号＋客户匹配，以售卖金额分摊；不关联维护、制度包，不写中标主表。 -->
+    <sql id="bidProductCtes">
+        <!-- 先提取 JSON，避免分页/筛选解析器对深层嵌套函数反复回溯。 -->
+        WITH completed_product_values AS (
+            SELECT TRIM(JSON_UNQUOTE(JSON_EXTRACT(d.data_json, '$."合同编号"'))) AS contract_no,
+                   TRIM(JSON_UNQUOTE(JSON_EXTRACT(d.data_json, '$."实际客户名称"'))) AS actual_customer_name,
+                   TRIM(JSON_UNQUOTE(JSON_EXTRACT(d.data_json, '$."客户名称"'))) AS customer_name,
+                   TRIM(JSON_UNQUOTE(JSON_EXTRACT(d.data_json, '$."产品名称"'))) AS product_name,
+                   TRIM(JSON_UNQUOTE(JSON_EXTRACT(d.data_json, '$."产品编码"'))) AS product_code,
+                   TRIM(JSON_UNQUOTE(JSON_EXTRACT(d.data_json, '$."前后期状态"'))) AS phase_status,
+                   JSON_UNQUOTE(JSON_EXTRACT(d.data_json, '$."售卖金额"')) AS sale_amount
+            FROM crm_completed_data d
+            WHERE d.upload_id = (SELECT id FROM crm_completed_upload WHERE status IS NULL OR status NOT LIKE '历史导入-%'
+                ORDER BY update_time DESC, create_time DESC, id DESC LIMIT 1)
+              AND d.sheet_type IN ('xinqian_work_order', 'xinqian_commerce')
+        ), completed_products AS (
+            SELECT contract_no, customer_name, product_name, phase_status, SUM(sale_amount) AS sale_amount
+            FROM (
+                SELECT NULLIF(contract_no, 'null') AS contract_no,
+                       COALESCE(NULLIF(NULLIF(customer_name, 'null'), ''),
+                                NULLIF(actual_customer_name, 'null')) AS customer_name,
+                       CASE WHEN NULLIF(NULLIF(product_code, 'null'), '') IS NULL
+                                  OR NULLIF(NULLIF(product_name, 'null'), '') IS NULL
+                            THEN NULLIF(NULLIF(product_name, 'null'), '')
+                            WHEN LOCATE(CONCAT(IF(LEFT(product_code, 1) = '0', product_code, CONCAT('0', product_code)), '-'), product_name) = 1
+                            THEN product_name
+                            ELSE CONCAT(IF(LEFT(product_code, 1) = '0', product_code, CONCAT('0', product_code)),
+                                        IF(LEFT(product_name, 1) = '-', '', '-'), product_name) END AS product_name,
+                       NULLIF(NULLIF(phase_status, 'null'), '') AS phase_status,
+                       CASE WHEN REPLACE(REPLACE(sale_amount, ',', ''), '，', '') REGEXP '^[0-9]+([.][0-9]+)?$'
+                            THEN CAST(REPLACE(REPLACE(sale_amount, ',', ''), '，', '') AS DECIMAL(20, 2)) ELSE 0 END AS sale_amount
+                FROM completed_product_values
+            ) source_products
+            WHERE product_name IS NOT NULL
+            GROUP BY contract_no, customer_name, product_name, phase_status
+        ), bid_product_matches AS (
+            SELECT b.*, p.product_name, p.phase_status, p.sale_amount,
+                   SUM(p.sale_amount) OVER (PARTITION BY b.id) AS total_sale,
+                   ROW_NUMBER() OVER (PARTITION BY b.id ORDER BY p.product_name, p.phase_status) AS product_index
+            FROM crm_bid_info b LEFT JOIN completed_products p
+              ON b.contract_signed = '是' AND TRIM(b.contract_no) = p.contract_no AND TRIM(b.customer_name) = p.customer_name
+        ), bid_product_amounts AS (
+            SELECT b.*, CASE WHEN total_sale &gt; 0 THEN ROUND(bid_amount *
+                SUM(sale_amount) OVER (PARTITION BY id ORDER BY product_index) / total_sale, 2)
+                ELSE bid_amount END AS cumulative_amount
+            FROM bid_product_matches b
+        ), bid_products AS (
+            SELECT b.*, cumulative_amount - COALESCE(LAG(cumulative_amount) OVER (PARTITION BY id ORDER BY product_index), 0) AS product_bid_amount
+            FROM bid_product_amounts b
+        )
+    </sql>
+
+    <select id="selectById" parameterType="Long" resultMap="BidInfoResult">
+        <include refid="selectColumns"/> where id = #{id}
+    </select>
+
+    <sql id="selectByIdsSql">
+        <include refid="selectColumns"/> where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </sql>
+
+    <select id="selectByIds" resultMap="BidInfoResult">
+        <include refid="selectByIdsSql"/>
+    </select>
+
+    <select id="selectByIdsForUpdate" resultMap="BidInfoResult">
+        <include refid="selectByIdsSql"/> for update
+    </select>
+
+    <select id="selectByLeadNumber" resultMap="BidInfoResult">
+        <include refid="selectColumns"/>
+        where lead_number = #{leadNumber}
+        limit 1
+    </select>
+
+    <select id="selectByLeadNumberForUpdate" resultMap="BidInfoResult">
+        <include refid="selectColumns"/>
+        where lead_number = #{leadNumber}
+        limit 1 for update
+    </select>
+
+    <!-- 线索没有签署日期，只能用中标记录中同一合同的已有日期确认签署。 -->
+    <update id="updateLeadContract">
+        update crm_bid_info set contract_signed = #{contractSigned}
+        where lead_number = #{leadNumber}
+          and (#{contractSigned} = '否' or (contract_no = #{contractNo} and contract_sign_date is not null))
+    </update>
+
+    <insert id="insert" parameterType="com.ruoyi.system.domain.CrmBidInfo" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_bid_info
+        (bid_time_type, bid_date, customer_name, lead_number, lead_name, customer_relation_owner,
+         responsible_user_id, bid_amount, contract_signed, contract_no, contract_sign_date, import_year,
+         create_by, create_time, update_by, update_time)
+        values
+        (#{bidTimeType}, #{bidDate}, #{customerName}, #{leadNumber}, #{leadName}, #{customerRelationOwner},
+         #{responsibleUserId}, #{bidAmount}, #{contractSigned}, #{contractNo}, #{contractSignDate}, #{importYear},
+         #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="update" parameterType="com.ruoyi.system.domain.CrmBidInfo">
+        update crm_bid_info set
+          bid_time_type=#{bidTimeType}, bid_date=#{bidDate}, customer_name=#{customerName},
+          lead_number=#{leadNumber}, lead_name=#{leadName}, customer_relation_owner=#{customerRelationOwner},
+          responsible_user_id=#{responsibleUserId}, bid_amount=#{bidAmount}, contract_signed=#{contractSigned},
+          contract_no=#{contractNo}, contract_sign_date=#{contractSignDate},
+          import_year=#{importYear}, update_by=#{updateBy}, update_time=#{updateTime}
+        where id=#{id}
+    </update>
+
+    <delete id="deleteByIds">
+        delete from crm_bid_info where id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <select id="countTotal" resultType="int">select count(*) from crm_bid_info</select>
+    <select id="countCreatedBetween" resultType="int">
+        select count(*) from crm_bid_info where create_time &gt;= #{start} and create_time &lt; #{end}
+    </select>
+    <select id="countChangedBetween" resultType="int">
+        select count(*) from crm_bid_info
+        where update_time &gt;= #{start} and update_time &lt; #{end} and update_time &gt; create_time
+    </select>
+</mapper>

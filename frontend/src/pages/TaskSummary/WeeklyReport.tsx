@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Row, Col, Card, Table, Tag, Button, Space, Typography, Spin } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
+import { usePermission } from '../../contexts/PermissionContext';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer,
@@ -11,8 +12,8 @@ import {
 
 const { Title, Text } = Typography;
 
-const COLORS = ['#1890FF', '#52C41A', '#FAAD14', '#FF4D4F', '#722ED1', '#13C2C2', '#EB2F96', '#FA8C16', '#2F54EB', '#08979C'];
-const MODULES = ['合同新签', '开票管理', '回款管理', '售后问题', '补丁推送', '客户关怀', '结项转售后', '摸家底', '商务推广', '线索跟进'];
+const COLORS = ['#1890FF', '#52C41A', '#FAAD14', '#FF4D4F', '#722ED1', '#13C2C2', '#EB2F96', '#FA8C16', '#2F54EB', '#08979C', '#531DAB', '#D46B08'];
+const MODULES = ['合同新签', '开票管理', '回款管理', '售后问题', '补丁推送', '客户关怀', '结项转售后', '摸家底', '制度升级推广', '线索跟进', '中标信息', '线索动作预测', '市场调研推广'];
 
 const STATUS_DOT: Record<string, { color: string; label: string }> = {
   submitted_changed: { color: '#52C41A', label: '已提交' },
@@ -44,6 +45,7 @@ interface ModuleSummaryRow {
 }
 
 export default function WeeklyReport() {
+  const { isLeader } = usePermission();
   const [loading, setLoading] = useState(false);
   const [weekKey, setWeekKey] = useState<string>('');
   const [matrix, setMatrix] = useState<MatrixRow[]>([]);
@@ -85,7 +87,7 @@ export default function WeeklyReport() {
       fixed: 'left' as const,
       render: (v: string) => <span style={{ fontWeight: 500 }}>{v}</span>,
     },
-    ...MODULES.map((mod) => ({
+    ...[...MODULES, '短目标'].map((mod) => ({
       title: mod,
       key: mod,
       width: 90,
@@ -165,7 +167,7 @@ export default function WeeklyReport() {
             {weekKey && <Tag>{weekKey}</Tag>}
           </Space>
           <Space>
-            <Text type="secondary" style={{ fontSize: 12 }}>汇总操作请前往「周报分析」页面</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>{isLeader ? '汇总操作请前往「周报分析」页面' : '仅显示本人提交进度及增量；历史趋势暂无个人快照'}</Text>
             <Button icon={<ReloadOutlined />} onClick={() => fetchData(weekKey)}>
               刷新
             </Button>
@@ -177,7 +179,7 @@ export default function WeeklyReport() {
           styles={{ body: { padding: '12px 16px' } }}
           extra={
             <Text type="secondary" style={{ fontSize: 12 }}>
-              下属提交 → 组长汇总提交 → 经理汇总提交 → 总监查看
+              {isLeader ? '下属提交 → 组长汇总提交 → 经理汇总提交 → 总监查看' : '本人各模块提交进度'}
             </Text>
           }
         >
@@ -188,6 +190,7 @@ export default function WeeklyReport() {
                 {v.label}
               </span>
             ))}
+            <Text type="secondary" style={{ fontSize: 12 }}>短目标按自然周统计，周一零点切周</Text>
           </div>
           <Table
             columns={matrixColumns}
@@ -195,7 +198,7 @@ export default function WeeklyReport() {
             pagination={false}
             size="small"
             rowKey="name"
-            scroll={{ x: 1080 }}
+            scroll={{ x: 1300 }}
             bordered
           />
         </Card>

@@ -33,15 +33,18 @@ export interface Slicer {
   title: string;
   multiple: boolean;
   selected: string[];
+  options?: { value: string; label: string }[];
+  fixed?: boolean;
 }
 
-export type ViewMode = 'table' | 'chart' | 'split';
+export type ViewMode = 'table' | 'chart';
 export type ChartType = 'bar' | 'line' | 'pie' | 'stackedBar' | 'area';
 
 export interface PivotConfig {
   rows: FieldDef[];
   cols: FieldDef[];
   values: ValueField[];
+  /** 兼容服务器旧配置；读取时迁入切片器，后续保存为空数组。 */
   filters: FilterItem[];
   slicers?: Slicer[];
   viewMode?: ViewMode;
@@ -60,7 +63,11 @@ export interface PivotResult {
     children?: any[];
     width?: number;
     align?: string;
-    render?: (v: any) => any;
+    className?: string;
+    pivotColumnKey?: string;
+    metric?: ValueField;
+    onCell?: (record: Record<string, any>) => { className?: string; style?: { backgroundColor: string } };
+    render?: (value: any, record: Record<string, any>, index?: number) => any;
   }[];
   dataSource: Record<string, any>[];
   chartData: { name: string; [key: string]: any }[];
@@ -76,9 +83,9 @@ export const AGG_LABELS: Record<AggType, string> = {
 };
 
 export const CHART_TYPE_LABELS: Record<ChartType, string> = {
+  pie: '饼图',
   bar: '柱状图',
   line: '折线图',
-  pie: '饼图',
   stackedBar: '堆叠柱状图',
   area: '面积图',
 };
@@ -86,7 +93,6 @@ export const CHART_TYPE_LABELS: Record<ChartType, string> = {
 export const VIEW_MODE_LABELS: Record<ViewMode, string> = {
   table: '数据',
   chart: '图表',
-  split: '数据+图表',
 };
 
 export const DEFAULT_NUMBER_FORMAT: NumberFormat = { kind: 'number', decimals: 2, thousand: false };
@@ -97,8 +103,8 @@ export const EMPTY_CONFIG: PivotConfig = {
   values: [],
   filters: [],
   slicers: [],
-  viewMode: 'split',
-  chartType: 'bar',
+  viewMode: 'table',
+  chartType: 'pie',
   expandedRowKeys: [],
   expandedColKeys: [],
   showRowSubtotal: true,
@@ -106,7 +112,7 @@ export const EMPTY_CONFIG: PivotConfig = {
 };
 
 /** 把可能缺字段的旧 config 补齐为完整结构 */
-export function normalizeConfig(config: Partial<PivotConfig> | null | undefined): PivotConfig {
+export function normalizeConfig(config: Partial<PivotConfig> | null | undefined, fields: FieldDef[] = []): PivotConfig {
   if (!config) return { ...EMPTY_CONFIG };
   return {
     rows: config.rows || [],
@@ -116,10 +122,12 @@ export function normalizeConfig(config: Partial<PivotConfig> | null | undefined)
       format: v.format || DEFAULT_NUMBER_FORMAT,
       showAs: v.showAs || 'raw',
     })),
-    filters: config.filters || [],
-    slicers: config.slicers || [],
-    viewMode: config.viewMode || 'split',
-    chartType: config.chartType || 'bar',
+    filters: [],
+    slicers: [...(config.slicers || []), ...(config.filters || []).map(filter => ({
+      field: filter.field, title: filter.field, multiple: true, selected: filter.values,
+    }))].map(slicer => ({ ...slicer, title: fields.find(field => field.field === slicer.field)?.title || slicer.title })),
+    viewMode: config.viewMode === 'chart' ? 'chart' : 'table',
+    chartType: config.chartType || 'pie',
     expandedRowKeys: config.expandedRowKeys || [],
     expandedColKeys: config.expandedColKeys || [],
     showRowSubtotal: config.showRowSubtotal !== false,
@@ -128,4 +136,4 @@ export function normalizeConfig(config: Partial<PivotConfig> | null | undefined)
 }
 
 /** 拖拽区域类型 */
-export type DropZoneType = 'available' | 'rows' | 'cols' | 'values' | 'filters' | 'slicers';
+export type DropZoneType = 'available' | 'rows' | 'cols' | 'values' | 'slicers';

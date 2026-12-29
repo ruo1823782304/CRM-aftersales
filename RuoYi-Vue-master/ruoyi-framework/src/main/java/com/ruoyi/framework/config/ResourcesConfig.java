@@ -14,6 +14,11 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import com.ruoyi.common.config.RuoYiConfig;
 import com.ruoyi.common.constant.Constants;
 import com.ruoyi.framework.interceptor.RepeatSubmitInterceptor;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.servlet.HandlerInterceptor;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
  * 通用配置
@@ -45,6 +50,32 @@ public class ResourcesConfig implements WebMvcConfigurer
     @Override
     public void addInterceptors(InterceptorRegistry registry)
     {
+        registry.addInterceptor(new HandlerInterceptor()
+        {
+            @Override
+            public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
+            {
+                if (CrmRoleLevelUtils.isLeader()) return true;
+                String path = request.getServletPath();
+                String method = request.getMethod();
+                // 员工只开放页面实际使用的读取接口，导出、模板及任何写入均不随 list 权限放行。
+                if ("GET".equals(method) && path.matches("/crm/(weekly/(matrix|moduleSummary|trend)"
+                    + "|completed/(uploads|latest|sheetData|sheetColumns/[^/]+)"
+                    + "|completedAnalysis/(pivotData|pivotFields|pivotConfig)/[^/]+"
+                    + "|forecast/(months|sheetData|filterOptions|sheetColumns/[^/]+|analysis/(overview|detail|summary|summary/detail|diff|diff/detail)))")) return true;
+                // 新签预测保留本人新增、编辑、导入、导出、模板和校验；归属由 Service 再校验。
+                if (path.matches("/crm/signForecast/(options|list|importTemplate|export|check/export)") && "GET".equals(method)
+                    || path.matches("/crm/signForecast(/(importData|check))?") && "POST".equals(method)
+                    || path.matches("/crm/signForecast/[0-9]+") && "PUT".equals(method)) return true;
+                throw new AccessDeniedException("普通员工仅可查看本人数据；新签预测可维护本人记录");
+            }
+        }).addPathPatterns("/crm/forecast/**", "/crm/completed/**", "/crm/completedAnalysis/**",
+            "/crm/signForecast/**", "/crm/customer/**", "/crm/weekly/**", "/crm/dispatch/**",
+            "/crm/patchTask/**", "/crm/businessPromotionTask/**", "/crm/agent/**", "/crm/departmentReport/**")
+            // 周提交、客户名称及全员任务办理接口不属于管理页面。
+            .excludePathPatterns("/crm/weekly/currentWeek", "/crm/weekly/submitStatus", "/crm/weekly/submit", "/crm/customer/names",
+                "/crm/dispatch/myTasks", "/crm/dispatch/ledger", "/crm/dispatch/exportTask", "/crm/dispatch/process",
+                "/crm/dispatch/years", "/crm/dispatch/overdueAlert", "/crm/dispatch/overdueAlert/snooze");
         registry.addInterceptor(repeatSubmitInterceptor).addPathPatterns("/**");
     }
 

@@ -1,5 +1,6 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -49,7 +50,7 @@ public class CrmPatchTaskController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmPatchTask query)
     {
-        startPage();
+        CrmRecordSort.startPage("patchTask");
         List<CrmPatchTask> list = patchTaskService.selectCrmPatchTaskList(query);
         return getDataTable(list);
     }
@@ -95,7 +96,7 @@ public class CrmPatchTaskController extends BaseController
     public TableDataInfo myTasks(CrmPatchTaskDetail query)
     {
         CrmDataScopeUtils.setResponsibleScope(query);
-        startPage();
+        CrmRecordSort.startPage("patchTaskDetail");
         List<CrmPatchTaskDetail> list = patchTaskService.selectMyTaskDetails(query);
         return getDataTable(list);
     }

@@ -1,5 +1,5 @@
 import { RadioGroup, Radio } from '@douyinfe/semi-ui';
-import { IconList, IconHistogram, IconGridView } from '@douyinfe/semi-icons';
+import { IconList, IconHistogram } from '@douyinfe/semi-icons';
 import type { ViewMode } from './types';
 
 interface ViewSwitcherProps {
@@ -10,6 +10,7 @@ interface ViewSwitcherProps {
 export default function ViewSwitcher({ value, onChange }: ViewSwitcherProps) {
   return (
     <RadioGroup
+      aria-label="透视结果视图"
       type="button"
       buttonSize="small"
       value={value}
@@ -20,9 +21,6 @@ export default function ViewSwitcher({ value, onChange }: ViewSwitcherProps) {
       </Radio>
       <Radio value="chart">
         <IconHistogram style={{ marginRight: 4 }} />图表
-      </Radio>
-      <Radio value="split">
-        <IconGridView style={{ marginRight: 4 }} />数据+图表
       </Radio>
     </RadioGroup>
   );

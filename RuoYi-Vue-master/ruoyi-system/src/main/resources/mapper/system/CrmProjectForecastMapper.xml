@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmProjectForecastMapper">
+
+    <resultMap type="CrmProjectForecast" id="CrmProjectForecastResult">
+        <result property="id"                    column="id"                       />
+        <result property="completeStatus"        column="complete_status"          />
+        <result property="clueName"              column="clue_name"                />
+        <result property="customerName"          column="customer_name"            />
+        <result property="forecastAction"        column="forecast_action"           />
+        <result property="plannedActionDate"     column="planned_action_date"       />
+        <result property="actionMethod"          column="action_method"             />
+        <result property="customerContact"       column="customer_contact"          />
+        <result property="actualCompleteDate"    column="actual_complete_date"      />
+        <result property="customerManager"       column="customer_manager"          />
+        <result property="customerManagerUserId" column="customer_manager_user_id"  />
+        <result property="customerManagerDeptId" column="customer_manager_dept_id"  />
+        <result property="createBy"              column="create_by"                 />
+        <result property="createTime"            column="create_time"               />
+        <result property="updateBy"              column="update_by"                 />
+        <result property="updateTime"            column="update_time"               />
+    </resultMap>
+
+    <sql id="visibleScope">
+        <if test="visibleUserIds != null">
+            <choose>
+                <when test="visibleUserIds.size() > 0">
+                    and customer_manager_user_id in
+                    <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+                </when>
+                <otherwise>and 1 = 0</otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <select id="selectList" resultMap="CrmProjectForecastResult">
+        select * from crm_project_forecast
+        <where>
+            <if test="query != null and query.completeStatus != null and query.completeStatus != ''">
+                and complete_status = #{query.completeStatus}
+            </if>
+            <if test="query != null and query.clueName != null and query.clueName != ''">
+                and clue_name like concat('%', #{query.clueName}, '%')
+            </if>
+            <if test="query != null and query.customerName != null and query.customerName != ''">
+                and customer_name like concat('%', #{query.customerName}, '%')
+            </if>
+            <if test="query != null and query.customerManagerUserId != null">
+                and customer_manager_user_id = #{query.customerManagerUserId}
+            </if>
+            <include refid="visibleScope" />
+        </where>
+        order by update_time desc, id desc
+    </select>
+
+    <select id="selectDetail" resultMap="CrmProjectForecastResult">
+        select * from crm_project_forecast
+        <where>
+            <if test="completeStatus != null and completeStatus != '' and completeStatus != '合计'">
+                and complete_status = #{completeStatus}
+            </if>
+            <include refid="visibleScope" />
+        </where>
+        order by customer_manager, customer_name, clue_name
+    </select>
+
+    <select id="selectById" resultMap="CrmProjectForecastResult">
+        select * from crm_project_forecast where id = #{id}
+    </select>
+
+    <select id="selectByIds" resultMap="CrmProjectForecastResult">
+        select * from crm_project_forecast where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        for update
+    </select>
+
+    <select id="selectByClueName" resultMap="CrmProjectForecastResult">
+        select * from crm_project_forecast where clue_name = #{clueName} limit 1
+    </select>
+
+    <select id="selectProgressCounts" resultType="java.util.HashMap">
+        select complete_status as completeStatus, count(distinct customer_name) as customerCount
+        from crm_project_forecast
+        <where><include refid="visibleScope" /></where>
+        group by complete_status
+    </select>
+
+    <select id="selectTotalCustomerCount" resultType="Long">
+        select count(distinct customer_name) from crm_project_forecast
+        <where><include refid="visibleScope" /></where>
+    </select>
+
+    <insert id="insert" parameterType="CrmProjectForecast" useGeneratedKeys="true" keyProperty="id">
+        insert into crm_project_forecast
+        (complete_status, clue_name, customer_name, forecast_action, planned_action_date,
+         action_method, customer_contact, actual_complete_date, customer_manager,
+         customer_manager_user_id, customer_manager_dept_id, create_by, create_time, update_by, update_time)
+        values
+        (#{completeStatus}, #{clueName}, #{customerName}, #{forecastAction}, #{plannedActionDate},
+         #{actionMethod}, #{customerContact}, #{actualCompleteDate}, #{customerManager},
+         #{customerManagerUserId}, #{customerManagerDeptId}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateImported" parameterType="CrmProjectForecast">
+        update crm_project_forecast
+        set complete_status = #{completeStatus}, customer_name = #{customerName},
+            forecast_action = #{forecastAction}, planned_action_date = #{plannedActionDate},
+            action_method = #{actionMethod}, customer_contact = #{customerContact},
+            actual_complete_date = #{actualCompleteDate}, customer_manager = #{customerManager},
+            customer_manager_user_id = #{customerManagerUserId}, customer_manager_dept_id = #{customerManagerDeptId},
+            update_by = #{updateBy}, update_time = #{updateTime}
+        where id = #{id}
+    </update>
+
+    <update id="updateProgress" parameterType="CrmProjectForecast">
+        update crm_project_forecast
+        set complete_status = #{completeStatus}, actual_complete_date = #{actualCompleteDate},
+            update_by = #{updateBy}, update_time = #{updateTime}
+        where id = #{id}
+    </update>
+
+    <delete id="deleteByIds">
+        delete from crm_project_forecast where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+</mapper>

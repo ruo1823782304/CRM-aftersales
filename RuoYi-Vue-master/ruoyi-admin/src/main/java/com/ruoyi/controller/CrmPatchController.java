@@ -1,6 +1,8 @@
 package com.ruoyi.system.controller;
 
-import java.math.BigDecimal;
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.net.URLEncoder;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -8,6 +10,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddressList;
@@ -25,12 +30,14 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import com.ruoyi.common.annotation.Log;
+import com.ruoyi.common.annotation.Excel;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.system.utils.CrmRoleLevelUtils;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.system.domain.CrmPatch;
 import com.ruoyi.system.service.ICrmPatchService;
+import com.ruoyi.system.service.ICrmPatchTaskService;
 import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
@@ -42,8 +49,16 @@ import com.ruoyi.system.utils.CrmDataScopeUtils;
 @RequestMapping("/crm/patch")
 public class CrmPatchController extends BaseController
 {
+    // 导出、模板和导入校验共用实体中的表头，避免字段变更后各自维护一份。
+    private static final String[] EXCEL_HEADERS = new ExcelUtil<>(CrmPatch.class).getFields().stream()
+            .map(field -> (Excel) field[1]).sorted(Comparator.comparingInt(Excel::sort))
+            .map(Excel::name).toArray(String[]::new);
+
     @Autowired
     private ICrmPatchService crmPatchService;
+
+    @Autowired
+    private ICrmPatchTaskService crmPatchTaskService;
 
     @Autowired
     private com.ruoyi.system.service.ICrmContractService crmContractService;
@@ -54,7 +69,7 @@ public class CrmPatchController extends BaseController
     public TableDataInfo list(CrmPatch crmPatch)
     {
         CrmDataScopeUtils.setResponsibleScope(crmPatch, true);
-        startPage();
+        CrmRecordSort.startPage("patch");
         List<CrmPatch> list = crmPatchService.selectCrmPatchList(crmPatch);
         return getDataTable(list);
     }
@@ -73,7 +88,9 @@ public class CrmPatchController extends BaseController
                     .map(s -> Long.parseLong(s.trim()))
                     .toArray(Long[]::new);
             list = crmPatchService.selectCrmPatchByIds(idArr);
+            for (CrmPatch selected : list) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(selected.getServiceManagerUserId(), selected.getServiceManager()));
         } else {
+            CrmRecordSort.startExport("patch");
             list = crmPatchService.selectCrmPatchList(crmPatch);
         }
         ExcelUtil<CrmPatch> util = new ExcelUtil<>(CrmPatch.class);
@@ -98,15 +115,11 @@ public class CrmPatchController extends BaseController
         headerStyle.setFont(headerFont);
         headerStyle.setAlignment(HorizontalAlignment.CENTER);
 
-        String[] headers = {
-            "客服经理", "客户名称", "产品模块", "版本", "补丁版本编号",
-            "运维补丁版本号", "补丁通知时间", "补丁推送时间", "接收人", "接收人是否确认",
-            "建议更新时间", "客户更新时间", "是否已更新", "备注"
-        };
+        String[] headers = EXCEL_HEADERS;
         int[] colWidths = {
             3500, 4000, 3500, 3000, 4000,
-            4500, 5000, 5000, 3000, 4000,
-            4000, 4000, 3500, 8000
+            5000, 4500, 5000, 4000,
+            7000, 3000, 4500, 4500, 3500, 8000
         };
 
         Row headerRow = sheet.createRow(0);
@@ -128,14 +141,14 @@ public class CrmPatchController extends BaseController
         }
         // 版本 (col 3)
         addDropdown(sheet, dvHelper, new String[]{"UPRR", "UPS", "NUPS", "SUPS", "SUPRR", "其他"}, 1, maxRows, 3, 3);
-        // 接收人是否确认 (col 9)
-        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 9, 9);
-        // 是否已更新 (col 12)
-        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 12, 12);
+        addDropdown(sheet, dvHelper, new String[]{CrmPatch.PUSHED, CrmPatch.NOT_PUSHED, CrmPatch.NO_PUSH}, 1, maxRows, 8, 8);
+        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 11, 11);
+        addDropdown(sheet, dvHelper, new String[]{"是", "否"}, 1, maxRows, 13, 13);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
             "attachment;filename=" + URLEncoder.encode("补丁信息导入模板.xlsx", "UTF-8"));
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
         wb.write(response.getOutputStream());
         wb.close();
     }
@@ -147,6 +160,7 @@ public class CrmPatchController extends BaseController
     public AjaxResult importData(MultipartFile file) throws Exception
     {
         Workbook wb = WorkbookFactory.create(file.getInputStream());
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wb);
         Sheet sheet = wb.getSheetAt(0);
 
         Row headerRow = sheet.getRow(0);
@@ -160,16 +174,12 @@ public class CrmPatchController extends BaseController
             if (h != null && !h.isEmpty()) hMap.put(h, i);
         }
 
-        // 校验表头
-        String[] requiredHeaders = {
-            "客服经理", "客户名称", "产品模块", "版本", "补丁版本编号",
-            "运维补丁版本号", "补丁通知时间", "补丁推送时间", "接收人", "接收人是否确认",
-            "建议更新时间", "客户更新时间", "是否已更新", "备注"
-        };
-        for (String rh : requiredHeaders) {
+        // 旧模板仍可导入，缺少的推送状态由用户后续补填。
+        for (String rh : EXCEL_HEADERS) {
+            if ("推送状态".equals(rh) || "不推送原因".equals(rh)) continue;
             if (!hMap.containsKey(rh)) {
                 wb.close();
-                return AjaxResult.error("表样不一致 导入失败");
+                return AjaxResult.error("表样不一致 导入失败，缺少表头：" + rh);
             }
         }
 
@@ -180,29 +190,41 @@ public class CrmPatchController extends BaseController
 
         int successCount = 0;
         List<Map<String, Object>> failDetails = new ArrayList<>();
+        Set<String> seenBusinessKeys = new HashSet<>();
 
         for (int i = 1; i <= sheet.getLastRowNum(); i++) {
             Row row = sheet.getRow(i);
             if (row == null) continue;
 
             String customerName = getByHeaders(row, hMap, "客户名称");
-            if (customerName == null || customerName.isEmpty()) continue;
+            if (isRowEmpty(row, headerRow.getLastCellNum())) continue;
 
             try {
                 CrmPatch p = new CrmPatch();
                 p.setServiceManager(getByHeaders(row, hMap, "客服经理"));
+                p.setCustomerName(customerName);
+                p.setPatchVersion(getByHeaders(row, hMap, "补丁版本编号"));
+                if (customerName != null && !customerName.trim().isEmpty()
+                        && p.getPatchVersion() != null && !p.getPatchVersion().trim().isEmpty()) {
+                    String businessKey = customerName.trim() + "\u0000" + p.getPatchVersion().trim();
+                    if (!seenBusinessKeys.add(businessKey)) {
+                        throw new IllegalArgumentException("客户名称+补丁版本编号在导入文件内重复");
+                    }
+                }
                 // 客服经理须在当前用户可写范围内，否则跳过（不允许导入他人/员工数据）
                 if (writableUserIds != null) {
                     Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(p.getServiceManager());
                     if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
                 }
-                p.setCustomerName(customerName);
                 p.setProductModule(getByHeaders(row, hMap, "产品模块"));
                 p.setVersion(getByHeaders(row, hMap, "版本"));
-                p.setPatchVersion(getByHeaders(row, hMap, "补丁版本编号"));
-                p.setOpsPatchVersion(getByHeaders(row, hMap, "运维补丁版本号"));
                 p.setPatchNotifyTime(getDateByHeaders(row, hMap, "补丁通知时间"));
                 p.setPatchPushTime(getDateByHeaders(row, hMap, "补丁推送时间"));
+                p.setPushStatusLabel(getByHeaders(row, hMap, "推送状态"));
+                if (hMap.containsKey("推送状态") && (p.getPushStatusLabel() == null || p.getPushStatusLabel().isBlank())) {
+                    throw new IllegalArgumentException("推送状态必填");
+                }
+                p.setNoPushReason(getByHeaders(row, hMap, "不推送原因"));
                 p.setReceiver(getByHeaders(row, hMap, "接收人"));
                 p.setReceiverConfirmed(getByHeaders(row, hMap, "接收人是否确认"));
                 p.setSuggestUpdateTime(getDateByHeaders(row, hMap, "建议更新时间"));
@@ -215,7 +237,7 @@ public class CrmPatchController extends BaseController
             } catch (Exception e) {
                 Map<String, Object> fail = new HashMap<>();
                 fail.put("row", i + 1);
-                fail.put("msg", toFriendlyImportMsg(e));
+                fail.put("msg", CrmImportUtils.toFriendlyImportMsg(e));
                 failDetails.add(fail);
             }
         }
@@ -237,7 +259,20 @@ public class CrmPatchController extends BaseController
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
-        return success(crmPatchService.selectCrmPatchById(id));
+        CrmPatch row = crmPatchService.selectCrmPatchById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(row.getServiceManagerUserId(), row.getServiceManager()));
+        return success(row);
+    }
+
+    /** 获取建议更新时间是否被下发值锁定。 */
+    @PreAuthorize("@ss.hasPermi('system:patch:query')")
+    @GetMapping(value = "/{id}/suggestUpdateLock")
+    public AjaxResult getSuggestUpdateLock(@PathVariable("id") Long id)
+    {
+        CrmPatch patch = crmPatchService.selectCrmPatchById(id);
+        boolean locked = patch != null && crmPatchTaskService.isSuggestUpdateLocked(
+                patch.getCustomerName(), patch.getPatchVersion());
+        return success(java.util.Map.of("locked", locked));
     }
 
     /** 新增补丁管理 */
@@ -246,6 +281,7 @@ public class CrmPatchController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmPatch crmPatch)
     {
+        CrmNamedDataExemption.checkWrite((crmPatch.getServiceManager() != null && !crmPatch.getServiceManager().trim().isEmpty() ? CrmNamedDataExemption.ownerId(null, crmPatch.getServiceManager()) : crmPatch.getServiceManagerUserId()));
         // 写入范围校验：员工仅本人，管理层同部互写、不含员工
         java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         if (writableUserIds != null) {
@@ -266,13 +302,47 @@ public class CrmPatchController extends BaseController
     {
         // 写入范围校验：员工仅本人，管理层（总监/经理/组长）互相可写、不含员工
         java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
-        if (writableUserIds != null && crmPatch.getId() != null) {
-            CrmPatch cur = crmPatchService.selectCrmPatchById(crmPatch.getId());
-            if (cur != null && !CrmDataScopeUtils.isOperable(writableUserIds, cur.getServiceManagerUserId())) {
+        CrmPatch cur = crmPatch.getId() == null ? null : crmPatchService.selectCrmPatchById(crmPatch.getId());
+        if (writableUserIds != null && cur != null) {
+            if (!CrmDataScopeUtils.isOperable(writableUserIds, cur.getServiceManagerUserId())) {
                 return AjaxResult.error("无权修改该数据");
             }
         }
+        if (cur != null && !CrmRoleLevelUtils.canSystemSettings()
+                && crmPatchTaskService.isSuggestUpdateLocked(cur.getCustomerName(), cur.getPatchVersion())
+                && !isSameDate(cur.getSuggestUpdateTime(), crmPatch.getSuggestUpdateTime())) {
+            return AjaxResult.error("下发时已填写的建议更新时间仅管理员可修改");
+        }
+        if (CrmRoleLevelUtils.isDataEntry(CrmRoleLevelUtils.getCurrentResolvedUser()) && crmPatch.getServiceManager() != null)
+            CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(null, crmPatch.getServiceManager()));
+        applyEditFieldRules(crmPatch, cur, CrmRoleLevelUtils.canSystemSettings());
         return toAjax(crmPatchService.updateCrmPatch(crmPatch));
+    }
+
+    /** 客服经理仅管理员可改，用户ID由服务端按姓名解析。 */
+    static void applyEditFieldRules(CrmPatch incoming, CrmPatch current, boolean admin)
+    {
+        if (incoming == null || current == null) return;
+        if (admin && !java.util.Objects.equals(incoming.getServiceManager(), current.getServiceManager()))
+        {
+            String name = incoming.getServiceManager() == null ? null : incoming.getServiceManager().trim();
+            Long userId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(name);
+            if (userId == null) throw new IllegalArgumentException("请选择有效的客服经理");
+            incoming.setServiceManager(name);
+            incoming.setServiceManagerUserId(userId);
+        }
+        else
+        {
+            incoming.setServiceManager(current.getServiceManager());
+            incoming.setServiceManagerUserId(current.getServiceManagerUserId());
+        }
+    }
+
+    private boolean isSameDate(java.util.Date left, java.util.Date right)
+    {
+        if (left == null || right == null) return left == right;
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd");
+        return format.format(left).equals(format.format(right));
     }
 
     /** 删除补丁管理 */
@@ -312,6 +382,15 @@ public class CrmPatchController extends BaseController
         return null;
     }
 
+    private boolean isRowEmpty(Row row, int columnCount)
+    {
+        for (int col = 0; col < columnCount; col++) {
+            String value = getCellStr(row, col);
+            if (value != null && !value.trim().isEmpty()) return false;
+        }
+        return true;
+    }
+
     private java.util.Date getDateByHeaders(Row row, Map<String, Integer> hMap, String... headers)
     {
         for (String h : headers) {
@@ -326,95 +405,12 @@ public class CrmPatchController extends BaseController
 
     private String getCellStr(Row row, int col)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        switch (cell.getCellType()) {
-            case STRING:  return cell.getStringCellValue().trim();
-            case NUMERIC:
-                if (DateUtil.isCellDateFormatted(cell)) {
-                    return new SimpleDateFormat("yyyy-MM-dd").format(cell.getDateCellValue());
-                }
-                return String.valueOf((long) cell.getNumericCellValue());
-            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
-            default:      return null;
-        }
+        return row == null ? null : CrmImportUtils.cellText(row.getCell(col), null);
     }
 
     private java.util.Date getCellDate(Row row, int col, String fieldName)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getDateCellValue();
-        }
-        if (cell.getCellType() == CellType.STRING) {
-            String s = cell.getStringCellValue().trim();
-            if (s.isEmpty()) return null;
-            java.util.Date parsed = parseStrictDate(s, "yyyy-MM-dd HH:mm:ss");
-            if (parsed != null) return parsed;
-            parsed = parseStrictDate(s, "yyyy-MM-dd");
-            if (parsed != null) return parsed;
-            parsed = parseStrictDate(s, "yyyy/MM/dd");
-            if (parsed != null) return parsed;
-            throw new IllegalArgumentException("「" + fieldName + "」日期格式不正确：当前填写“" + s + "”，请使用 yyyy-MM-dd、yyyy/MM/dd 或 yyyy-MM-dd HH:mm:ss，不要混入文字或其他符号");
-        }
-        return null;
+        return CrmImportUtils.cellDate(row.getCell(col), fieldName);
     }
 
-    private java.util.Date parseStrictDate(String value, String pattern)
-    {
-        if ("yyyy-MM-dd HH:mm:ss".equals(pattern)
-                && !value.matches("\\d{4}-\\d{1,2}-\\d{1,2}\\s+\\d{1,2}:\\d{1,2}:\\d{1,2}")) {
-            return null;
-        }
-        if ("yyyy-MM-dd".equals(pattern)
-                && !value.matches("\\d{4}-\\d{1,2}-\\d{1,2}")) {
-            return null;
-        }
-        if ("yyyy/MM/dd".equals(pattern)
-                && !value.matches("\\d{4}/\\d{1,2}/\\d{1,2}")) {
-            return null;
-        }
-        try {
-            SimpleDateFormat sdf = new SimpleDateFormat(pattern);
-            sdf.setLenient(false);
-            return sdf.parse(value);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    /** 把行解析/入库异常转成对用户友好的中文提示，避免直接抛出数据库报错 */
-    private String toFriendlyImportMsg(Exception e)
-    {
-        if (e instanceof IllegalArgumentException && e.getMessage() != null) {
-            return e.getMessage();
-        }
-        String m = e.getMessage() == null ? "" : e.getMessage();
-        java.util.regex.Matcher tooLong = java.util.regex.Pattern
-                .compile("Data too long for column '([^']+)'").matcher(m);
-        if (tooLong.find()) {
-            return "「" + cnColumn(tooLong.group(1)) + "」内容过长，超出系统长度限制，请缩短后重试";
-        }
-        if (m.contains("Incorrect") && (m.contains("value") || m.contains("date") || m.contains("decimal"))) {
-            return "该行存在格式不正确的字段，请检查日期等是否按要求填写";
-        }
-        return "该行数据有误，请检查内容是否符合模板格式要求";
-    }
-
-    /** crm_patch 列名 → 中文字段名（用于友好提示） */
-    private String cnColumn(String col)
-    {
-        switch (col) {
-            case "service_manager":   return "客服经理";
-            case "customer_name":     return "客户名称";
-            case "product_module":    return "产品模块";
-            case "version":           return "版本";
-            case "patch_version":     return "补丁版本编号";
-            case "ops_patch_version": return "运维补丁版本号";
-            case "receiver":          return "接收人";
-            case "remark":            return "备注";
-            default:                  return col;
-        }
-    }
 }

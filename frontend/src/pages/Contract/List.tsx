@@ -1,21 +1,27 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import { DEFAULT_FOCUS } from '../../utils/listFilters';
+import { SemiFilterGrid, SemiFilterItem, SemiToolbar } from '../../components/SemiDataPage';
+import { FieldRuleContext } from '../../contexts/FieldRuleContext';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { App, Form, Input as AntInput, Select as AntSelect, Button as AntButton, Modal, InputNumber, DatePicker, Space as AntSpace } from '../../components/SemiAntCompat';
-import { IconSearch, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
+import { IconPlus, IconSearch, IconDelete } from '@douyinfe/semi-icons';
 import { Button, Card, Input, Select, Tag, Table } from '@douyinfe/semi-ui';
 import dayjs from 'dayjs';
-import { listContracts, updateContract, exportContracts, downloadContractTemplate, importContracts, deleteContracts } from '../../api/contract';
-import { getVisibleManagers, type ManagerOption } from '../../api/scope';
+import { listContracts, addContract, updateContract, exportContracts, downloadContractTemplate, importContracts, deleteContracts } from '../../api/contract';
+import { getCreateOwners, getVisibleManagers, type ManagerOption } from '../../api/scope';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
 import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
-import { getImportErrorMessage } from '../../utils/importError';
+import { showImportError } from '../../utils/importError';
 import ColumnFreezeControl, { getColumnKey, useColumnFreeze } from '../../components/ColumnFreezeControl';
 import ColumnVisibilityControl, { useHiddenColumns } from '../../components/ColumnVisibilityControl';
 import { useSearchParams } from 'react-router-dom';
 
 type ContractRecord = any;
 type SemiColumn = any;
+type FormRuleContext = { getFieldValue: (name: string) => any };
 
 type ContractFilterState = {
   customer: string;
@@ -23,21 +29,6 @@ type ContractFilterState = {
   focus?: string[];
   manager?: string;
 };
-
-const LAYOUT_HEADER_HEIGHT = 64;
-const LAYOUT_CONTENT_VERTICAL_PADDING = 40;
-const CONTRACT_TABLE_TOP_SCROLL_HEIGHT = 12;
-const CONTRACT_TABLE_HEADER_HEIGHT = 44;
-const CONTRACT_TABLE_PAGINATION_HEIGHT = 40;
-const CONTRACT_CONTENT_BOTTOM_GAP = 0;
-const CONTRACT_TABLE_MIN_BODY_HEIGHT = 320;
-const CONTRACT_TABLE_STATIC_HEIGHT =
-  LAYOUT_HEADER_HEIGHT +
-  LAYOUT_CONTENT_VERTICAL_PADDING +
-  CONTRACT_TABLE_TOP_SCROLL_HEIGHT +
-  CONTRACT_TABLE_HEADER_HEIGHT +
-  CONTRACT_TABLE_PAGINATION_HEIGHT +
-  CONTRACT_CONTENT_BOTTOM_GAP;
 
 const focusOptions = ['已超期', '不能签署', '2周', '4周', '6周', '60天内', '90天内', '大于90天', '已完成'];
 const focusColor: Record<string, 'amber' | 'blue' | 'cyan' | 'green' | 'grey' | 'light-blue' | 'orange' | 'red' | 'yellow'> = {
@@ -58,9 +49,9 @@ const plainAmount = (value: any) => {
 };
 
 const defaultWidths: Record<string, number> = {
-  focus: 90, responsible: 100, customerName: 150, productMode: 130,
-  canSign: 120, signDate: 120, estimatedAmount: 130, actualAmount: 130,
-  diffAmount: 120, maintainStart: 120, maintainEnd: 120,
+  focus: 106, responsible: 100, customerName: 244, productMode: 228,
+  canSign: 140, signDate: 132, estimatedAmount: 136, actualAmount: 164,
+  diffAmount: 108, annualInvoiceAmount: 164, maintainStart: 136, maintainEnd: 136,
   task90d: 150, task60d: 150, task30d: 150, task0d: 140,
   currentStatus: 130, contractNo: 160,
   specialAnomalyConfirm: 130, presaleSigned: 110, presaleExpireDate: 120,
@@ -76,7 +67,7 @@ const CONTRACT_DEFAULT_HIDDEN_COLUMNS = [
 const initialFilters: ContractFilterState = {
   customer: '',
   product: '',
-  focus: undefined,
+  focus: DEFAULT_FOCUS,
   manager: undefined,
 };
 
@@ -88,21 +79,32 @@ const normalizeStringValue = (value: unknown) => {
 
 export default function ContractList() {
   const { modal, message } = App.useApp();
+  const { fields: configuredFields, filterOptions: configuredFilters } = React.useContext(FieldRuleContext);
   const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('contract');
-  const { canDelete } = usePermission();
+  const { canDelete, canSystemSettings, roleLevel, currentUserId, loaded: permissionLoaded } = usePermission();
+  const isAdmin = ['admin', 'sysadmin', 'data_entry'].includes(roleLevel);
   const canWriteRow = useCanWriteRow();
   const [modalForm] = Form.useForm();
+  const contractCompleted = React.useSyncExternalStore(modalForm.__subscribe, () => modalForm.getFieldValue('focus') === '已完成', () => false);
+  useEffect(() => {
+    if (contractCompleted) modalForm.setFieldsValue({ task90d: '是', task60d: '是', task30d: '是', task0d: '是' });
+  }, [contractCompleted, modalForm]);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
+  const [createOwners, setCreateOwners] = useState<ManagerOption[]>([]);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
+  useEffect(() => { getCreateOwners('contract').then(({ data }) => setCreateOwners(data)).catch(() => {}); }, []);
   const [dataSource, setDataSource] = useState<ContractRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [modalOpen, setModalOpen] = useState(false);
   const [currentRecord, setCurrentRecord] = useState<ContractRecord | null>(null);
   const [filters, setFilters] = useState<ContractFilterState>(initialFilters);
 
-  const [searchParams, setSearchParams] = useState<Record<string, any>>({});
+  const [searchParams, setSearchParams] = useState<Record<string, any>>({ focus: JSON.stringify(DEFAULT_FOCUS) });
   const [routerQuery, setRouterQuery] = useSearchParams();
   const [drill, setDrill] = useState<{ forecastStatus?: string; amountChangeDirection?: string; focus?: string } | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<(string | number)[]>([]);
@@ -117,19 +119,9 @@ export default function ContractList() {
     }
   });
 
-  const searchCardRef = useRef<HTMLDivElement>(null);
   const topScrollRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
-  const [searchBarH, setSearchBarH] = useState(72);
-
-  useEffect(() => {
-    const el = searchCardRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setSearchBarH(el.offsetHeight));
-    ro.observe(el);
-    setSearchBarH(el.offsetHeight);
-    return () => ro.disconnect();
-  }, []);
+  const [tableBodyHeight, setTableBodyHeight] = useState(320);
 
   useEffect(() => {
     getVisibleManagers().then((res: any) => {
@@ -156,11 +148,13 @@ export default function ContractList() {
   }), [saveColumnWidth]);
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listContracts({ pageNum, pageSize, ...params })
-      .then((res) => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => { setLoading(false); refreshSubmitStatus(); });
-  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
+    listContracts({ ...sorting.query, pageNum, pageSize, ...params })
+      .then((res) => { if (!isCurrent()) return; setDataSource(res.rows); setTotal(res.total); })
+      .catch(() => {})
+      .finally(() => { if (!isCurrent()) return; setLoading(false); refreshSubmitStatus(); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -178,7 +172,7 @@ export default function ContractList() {
     if (Object.keys(next).length) {
       setSearchParams(next);
       setDrill({ forecastStatus: fs, amountChangeDirection: acd, focus: fc });
-      if (fc) setFilters((prev) => ({ ...prev, focus: [fc] }));
+      setFilters((prev) => ({ ...prev, focus: fc ? [fc] : undefined }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -187,8 +181,8 @@ export default function ContractList() {
     const params: Record<string, any> = {};
     if (nextFilters.customer.trim()) params.customerName = nextFilters.customer.trim();
     if (nextFilters.product.trim()) params.productMode = nextFilters.product.trim();
-    if (nextFilters.focus && nextFilters.focus.length) params.focus = nextFilters.focus.join(',');
-    if (nextFilters.manager) params['params[dataScope]'] = `user:${nextFilters.manager}`;
+    if (nextFilters.focus && nextFilters.focus.length) params.focus = JSON.stringify(nextFilters.focus);
+    params['params[dataScope]'] = nextFilters.manager ? `user:${nextFilters.manager}` : undefined;
     return params;
   }, []);
 
@@ -197,7 +191,7 @@ export default function ContractList() {
     setSearchParams(buildSearchParams(filters));
   };
 
-  const handleReset = () => {
+  const handleReset = () => { sorting.reset();
     const nextFilters = { ...initialFilters };
     setFilters(nextFilters);
     setSelectedRowKeys([]);
@@ -248,17 +242,19 @@ export default function ContractList() {
       setImportResult(res.data);
       fetchData();
     } catch (err: any) {
-      message.error(getImportErrorMessage(err));
+      showImportError(err, message.error);
     }
   };
 
-  const openModal = (record: ContractRecord) => {
+  const openModal = (record: ContractRecord | null = null) => {
     setCurrentRecord(record);
+    modalForm.resetFields();
+    const initial = record ?? { responsibleUserId: currentUserId };
     modalForm.setFieldsValue({
-      ...record,
-      signDate: record.signDate ? dayjs(record.signDate) : null,
-      maintainStart: record.maintainStart ? dayjs(record.maintainStart) : null,
-      maintainEnd: record.maintainEnd ? dayjs(record.maintainEnd) : null,
+      ...initial,
+      signDate: initial.signDate ? dayjs(initial.signDate) : null,
+      maintainStart: initial.maintainStart ? dayjs(initial.maintainStart) : null,
+      maintainEnd: initial.maintainEnd ? dayjs(initial.maintainEnd) : null,
     });
     setModalOpen(true);
   };
@@ -269,21 +265,43 @@ export default function ContractList() {
     modalForm.resetFields();
   };
 
-  const handleSave = () => {
-    const values = modalForm.getFieldsValue();
-    const data = {
-      ...currentRecord, ...values,
-      signDate: values.signDate ? dayjs(values.signDate).format('YYYY-MM-DD') : null,
-      maintainStart: values.maintainStart ? dayjs(values.maintainStart).format('YYYY-MM-DD') : null,
-      maintainEnd: values.maintainEnd ? dayjs(values.maintainEnd).format('YYYY-MM-DD') : null,
-    };
-    updateContract(data).then(() => { message.success('保存成功'); closeModal(); fetchData(); });
+  const handleSave = async () => {
+    if (savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
+    try {
+      const values = await modalForm.validateFields().catch(() => null);
+      if (!values) return;
+      const selectedOwner = createOwners.find(owner => owner.userId === values.responsibleUserId);
+      if (!currentRecord && !selectedOwner) { message.warning('请选择客户经理'); return; }
+      const data = {
+        ...(!currentRecord ? { responsible: selectedOwner!.nickName } : {}),
+        ...currentRecord, ...values,
+        signDate: values.signDate ? dayjs(values.signDate).format('YYYY-MM-DD') : null,
+        maintainStart: values.maintainStart ? dayjs(values.maintainStart).format('YYYY-MM-DD') : null,
+        maintainEnd: values.maintainEnd ? dayjs(values.maintainEnd).format('YYYY-MM-DD') : null,
+      };
+      if (currentRecord) await updateContract(data);
+      else await addContract(data);
+      message.success(currentRecord ? '保存成功' : '新增成功');
+      closeModal();
+      fetchData();
+    } catch { /* 校验和接口错误由现有提示展示，失败时保留表单。 */ }
+    finally { savePending.current = false; setSaving(false); }
   };
 
   const recalcDiff = () => {
-    const actual = Number(modalForm.getFieldValue('actualAmount') || 0);
-    const estimated = Number(modalForm.getFieldValue('estimatedAmount') || 0);
-    modalForm.setFieldsValue({ diffAmount: actual - estimated });
+    const actualValue = modalForm.getFieldValue('actualAmount');
+    const estimatedValue = modalForm.getFieldValue('estimatedAmount');
+    if (actualValue == null || estimatedValue == null) {
+      modalForm.setFieldsValue({ diffAmount: undefined, amountChangeDirection: undefined });
+      return;
+    }
+    const diffAmount = Number(actualValue) - Number(estimatedValue);
+    modalForm.setFieldsValue({
+      diffAmount,
+      amountChangeDirection: diffAmount > 0 ? '增加' : diffAmount < 0 ? '减少' : '相等',
+    });
   };
 
   const handleDelete = () => {
@@ -305,19 +323,9 @@ export default function ContractList() {
     });
   };
 
-  const handleSubmitWeek = () => {
-    modal.confirm({
-      title: '提交本周数据',
-      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
-      okText: '是', cancelText: '否',
-      onOk() {
-        return submitWeek('contract').then(() => {
-          markSubmitted();
-          message.success('本周数据已提交');
-        });
-      },
-    });
-  };
+  const handleSubmitWeek = () => submitWeek('contract').then(({ data }) => {
+    if (data.submitted) markSubmitted();
+  }).catch(() => { /* 请求拦截器显示校验或提交失败原因。 */ });
 
   const yesNoRender = (v: string) => <Tag color={v === '是' ? 'green' : 'red'} type="light" shape="circle">{v || '-'}</Tag>;
 
@@ -329,16 +337,18 @@ export default function ContractList() {
   const dataColumns: SemiColumn[] = [
     col('focus', '关注标识', { render: (v: string) => v ? <Tag color={focusColor[v] || 'grey'} type="light" shape="circle">{v}</Tag> : '-' }),
     col('responsible', '客户经理'),
-    col('customerName', '客户名称'),
-    col('productMode', '产品模块'),
+    col('customerName', '客户名称', { className: 'contract-text-cell' }),
+    col('productMode', '产品模块', { className: 'contract-text-cell' }),
     col('canSign', '是否能正常签署', { render: yesNoRender }),
     col('signDate', '预计签署时间'),
-    col('estimatedAmount', '预计维护金额', { align: 'right', render: plainAmount }),
-    col('actualAmount', '实际签署金额', { align: 'right', render: plainAmount }),
+    col('estimatedAmount', '预测维护金额', { align: 'right', className: 'contract-amount-cell', render: plainAmount }),
+    col('actualAmount', '预计/实际签署金额', { align: 'right', className: 'contract-amount-cell', render: plainAmount }),
     col('diffAmount', '差异金额', {
       align: 'right',
+      className: 'contract-amount-cell',
       render: (v: number) => <span style={{ color: v < 0 ? '#D92D20' : '#039855' }}>{plainAmount(v)}</span>,
     }),
+    col('annualInvoiceAmount', '本年预计开票金额', { align: 'right', className: 'contract-amount-cell', render: plainAmount }),
     col('maintainStart', '维护开始时间'),
     col('maintainEnd', '维护结束时间'),
     col('task90d', '90D 任务是否完成', { render: yesNoRender }),
@@ -397,82 +407,72 @@ export default function ContractList() {
     return [...frozenColumns, ...normalColumns, actionColumn];
   }, [dataColumns, frozenColumnKeys, hiddenColumnKeys, actionColumn]);
 
+  useEffect(() => { sorting.ensureVisible(tableColumns); }, [tableColumns, sorting.ensureVisible]);
   const totalWidth = useMemo(
     () => tableColumns.reduce((sum, column) => sum + (Number(column.width) || 120), 48),
     [tableColumns]
   );
-  const tableBodyHeight = useMemo(
-    () => `max(${CONTRACT_TABLE_MIN_BODY_HEIGHT}px, calc(100vh - ${searchBarH + CONTRACT_TABLE_STATIC_HEIGHT}px))`,
-    [searchBarH]
-  );
-
   useEffect(() => {
     const topScroll = topScrollRef.current;
     const tableWrap = tableWrapRef.current;
     if (!topScroll || !tableWrap) return;
 
-    let cleanup: (() => void) | null = null;
-    const timer = window.setTimeout(() => {
-      const tableBody = tableWrap.querySelector('.semi-table-body') as HTMLElement | null;
-      if (!tableBody) return;
-      let syncing = false;
-      const onTop = () => {
-        if (syncing) return;
-        syncing = true;
-        tableBody.scrollLeft = topScroll.scrollLeft;
-        syncing = false;
-      };
-      const onTable = () => {
-        if (syncing) return;
-        syncing = true;
-        topScroll.scrollLeft = tableBody.scrollLeft;
-        syncing = false;
-      };
-      topScroll.addEventListener('scroll', onTop);
-      tableBody.addEventListener('scroll', onTable);
-      cleanup = () => {
-        topScroll.removeEventListener('scroll', onTop);
-        tableBody.removeEventListener('scroll', onTable);
-      };
-    }, 100);
+    const tableBody = tableWrap.querySelector<HTMLElement>('.semi-table-body');
+    const header = tableWrap.querySelector<HTMLElement>('.semi-table-header');
+    const pagination = tableWrap.querySelector<HTMLElement>('.semi-table-pagination-outer');
+    const track = topScroll.firstElementChild as HTMLElement | null;
+    if (!tableBody || !track) return;
+
+    const measure = () => {
+      topScroll.hidden = tableBody.scrollWidth <= tableBody.clientWidth + 1;
+      topScroll.style.width = `${tableBody.clientWidth}px`;
+      track.style.width = `${tableBody.scrollWidth}px`;
+      topScroll.scrollLeft = tableBody.scrollLeft;
+      setTableBodyHeight(Math.max(1, tableWrap.clientHeight - (header?.offsetHeight ?? 0) - (pagination?.offsetHeight ?? 0)));
+    };
+    const onTop = () => {
+      if (Math.abs(tableBody.scrollLeft - topScroll.scrollLeft) > 1) tableBody.scrollLeft = topScroll.scrollLeft;
+    };
+    const onTable = () => {
+      if (Math.abs(topScroll.scrollLeft - tableBody.scrollLeft) > 1) topScroll.scrollLeft = tableBody.scrollLeft;
+    };
+    const observer = new ResizeObserver(measure);
+    [tableWrap, tableBody, header, pagination].forEach(element => { if (element) observer.observe(element); });
+    measure();
+    topScroll.addEventListener('scroll', onTop);
+    tableBody.addEventListener('scroll', onTable);
 
     return () => {
-      window.clearTimeout(timer);
-      cleanup?.();
+      observer.disconnect();
+      topScroll.removeEventListener('scroll', onTop);
+      tableBody.removeEventListener('scroll', onTable);
     };
-  }, [totalWidth, tableColumns, dataSource]);
-
-  const managerSelectOptions = useMemo(() =>
-    managers.map((m) => ({ value: String(m.userId), label: m.nickName })),
-  [managers]);
+  }, [totalWidth, dataSource, loading]);
 
   return (
-    <div className="semi-contract-page">
+    <div className="semi-contract-page contract-signing-page">
       <input ref={fileInputRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={handleFileChange} />
 
-      <div ref={searchCardRef} className="semi-contract-sticky-search">
+      <div className="semi-contract-sticky-search">
         <Card className="semi-contract-filter-card" shadows="hover">
-          <div className="semi-contract-filter-grid">
-            <label className="semi-contract-filter-item">
-              <span>客户名称</span>
+          <SemiFilterGrid>
+            <SemiFilterItem label="客户名称" name="customerName">
               <Input
                 placeholder="请输入客户名称"
                 showClear
                 value={filters.customer}
                 onChange={(value) => setFilters((prev) => ({ ...prev, customer: value }))}
               />
-            </label>
-            <label className="semi-contract-filter-item">
-              <span>产品模块</span>
+            </SemiFilterItem>
+            <SemiFilterItem label="产品模块" name="productMode">
               <Input
                 placeholder="请输入产品模块"
                 showClear
                 value={filters.product}
                 onChange={(value) => setFilters((prev) => ({ ...prev, product: value }))}
               />
-            </label>
-            <label className="semi-contract-filter-item">
-              <span>关注标识</span>
+            </SemiFilterItem>
+            <SemiFilterItem label="关注标识" name="focus">
               <Select
                 placeholder="全部"
                 showClear
@@ -480,33 +480,24 @@ export default function ContractList() {
                 maxTagCount={2}
                 value={filters.focus}
                 onChange={(value) => setFilters((prev) => ({ ...prev, focus: value as string[] }))}
-                optionList={focusOptions.map((value) => ({ label: value, value }))}
+                optionList={(configuredFilters?.focus ?? focusOptions).map((value) => ({ label: value, value }))}
               />
-            </label>
-            <label className="semi-contract-filter-item">
-              <span>客户经理</span>
-              <Select
-                placeholder="全部"
-                showClear
-                filter
-                value={filters.manager}
-                onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeStringValue(value) }))}
-                optionList={managerSelectOptions}
-              />
-            </label>
-          </div>
+            </SemiFilterItem>
+            <SemiFilterItem label="客户经理">
+              <ManagerFilter value={filters.manager} options={managers} onChange={(value) => setFilters((prev) => ({ ...prev, manager: value || undefined }))} />
+            </SemiFilterItem>
+          </SemiFilterGrid>
 
-          <div className="semi-contract-toolbar">
-            <div className="semi-contract-action-group">
+          <SemiToolbar actions={<>
               <Button theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</Button>
+              <Button theme="light" type="primary" icon={<IconPlus />} disabled={!permissionLoaded || currentUserId == null || !createOwners.length} onClick={() => openModal()}>新增</Button>
               <Button theme="light" type="tertiary" onClick={handleReset}>重置</Button>
               <Button theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</Button>
-              <Button theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</Button>
-              <Button theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</Button>
-              <Button theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>数据导入</Button>
+              <Button theme="light" type="secondary" onClick={handleExport}>导出</Button>
+              <Button theme="light" type="secondary" onClick={handleTemplateExport}>模板导出</Button>
+              <Button theme="light" type="secondary" onClick={handleImport}>数据导入</Button>
               {canDelete && <Button theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</Button>}
-            </div>
-            <div className="semi-contract-freeze-control">
+            </>} freeze={<>
               <ColumnVisibilityControl
                 options={visibilityOptions}
                 value={hiddenColumnKeys}
@@ -522,13 +513,12 @@ export default function ContractList() {
               {frozenColumnKeys.length > 0 && (
                 <span className="semi-contract-freeze-hint">冻结列已置于左侧，避免横向滑动缝隙</span>
               )}
-            </div>
-          </div>
+            </>} />
         </Card>
       </div>
 
       {drill && (
-        <div style={{ margin: '8px 0', padding: '8px 12px', background: '#e6f4ff', border: '1px solid #91caff', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="contract-signing-drill" style={{ margin: '8px 0', padding: '8px 12px', background: '#e6f4ff', border: '1px solid #91caff', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span>看板下钻筛选：</span>
           {drill.forecastStatus && <Tag color="blue" type="light">预测维度：{drill.forecastStatus}</Tag>}
           {drill.amountChangeDirection && <Tag color="blue" type="light">签署金额变更方向：{drill.amountChangeDirection}</Tag>}
@@ -538,20 +528,20 @@ export default function ContractList() {
       )}
 
       <Card className="semi-contract-table-card" shadows="hover">
-        <div ref={topScrollRef} className="semi-contract-top-scroll">
+        <div ref={topScrollRef} className="semi-contract-top-scroll" hidden>
           <div style={{ width: totalWidth, height: 1 }} />
         </div>
         <div
           ref={tableWrapRef}
           className="semi-contract-table-wrap"
-          style={{ '--semi-contract-body-height': tableBodyHeight } as React.CSSProperties}
+          style={{ '--semi-contract-body-height': `${tableBodyHeight}px` } as React.CSSProperties}
         >
           <Table
             className="semi-contract-table contract-list-table crm-pagination-compact"
             size="small"
             bordered
             loading={loading}
-            columns={tableColumns}
+            columns={sorting.columns(tableColumns.map((column: any) => ({ ...column, title: configuredFields[String(column.dataIndex ?? column.key)]?.label ?? column.title })))}
             dataSource={dataSource}
             rowKey="id"
             resizable={resizable}
@@ -577,15 +567,15 @@ export default function ContractList() {
       </Card>
 
       <Modal
-        title="修改合同信息"
+        title={currentRecord ? '修改合同信息' : '新增合同信息'}
         open={modalOpen}
-        onCancel={closeModal}
+        onCancel={() => { if (!saving) closeModal(); }}
         width={760}
         destroyOnHidden
         footer={
           <AntSpace>
-            <AntButton type="primary" onClick={handleSave}>保存</AntButton>
-            <AntButton onClick={closeModal}>取消</AntButton>
+            <AntButton type="primary" loading={saving} onClick={handleSave}>保存</AntButton>
+            <AntButton disabled={saving} onClick={closeModal}>取消</AntButton>
           </AntSpace>
         }
       >
@@ -593,17 +583,18 @@ export default function ContractList() {
           <AntSpace direction="vertical" size="middle" style={{ width: '100%' }}>
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="customerName" label="客户名称（不可修改）" style={{ marginBottom: 0, width: 320 }}>
-                <AntInput disabled />
+              <Form.Item name="customerName" label={currentRecord ? '客户名称（不可修改）' : '客户名称'} rules={currentRecord ? [] : [{ required: true, message: '请输入客户名称或简称' }]} style={{ marginBottom: 0, width: 320 }}>
+                <AntInput disabled={!!currentRecord} />
               </Form.Item>
-              <Form.Item name="responsible" label="客户经理（不可修改）" style={{ marginBottom: 0, width: 320 }}>
-                <AntInput disabled />
+              <Form.Item name={currentRecord ? 'responsible' : 'responsibleUserId'} label="客户经理" rules={!currentRecord || isAdmin ? [{ required: true, message: '请选择客户经理' }] : []} style={{ marginBottom: 0, width: 320 }}>
+                <AntSelect disabled={!!currentRecord && !isAdmin} showSearch
+                  optionList={(currentRecord ? managers : createOwners).map((m) => ({ value: currentRecord ? m.nickName : m.userId, label: m.nickName }))} />
               </Form.Item>
             </AntSpace>
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="productMode" label="产品模块（不可修改）" style={{ marginBottom: 0, width: 320 }}>
-                <AntInput disabled />
+              <Form.Item name="productMode" label={currentRecord ? '产品模块（不可修改）' : '产品模块'} rules={currentRecord ? [] : [{ required: true, message: '请输入产品模块' }]} style={{ marginBottom: 0, width: 320 }}>
+                <AntInput disabled={!!currentRecord} />
               </Form.Item>
               <Form.Item name="canSign" label="是否能正常签署" style={{ marginBottom: 0, width: 320 }}>
                 <AntSelect>
@@ -614,32 +605,52 @@ export default function ContractList() {
             </AntSpace>
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="focus" label="关注标识" style={{ marginBottom: 0, width: 320 }}>
+              <Form.Item
+                name="focus"
+                label="关注标识"
+                dependencies={['contractNo']}
+                rules={[({ getFieldValue }: FormRuleContext) => ({
+                  validator: (_rule: any, value: any) => {
+                    const hasContractNo = String(getFieldValue('contractNo') || '').trim() !== '';
+                    if (value === '已完成' && !hasContractNo) return Promise.reject(new Error('关注标识为已完成时，请填写合同编号'));
+                    if (hasContractNo && value !== '已完成') return Promise.reject(new Error('填写合同编号后，关注标识必须为已完成'));
+                    return Promise.resolve();
+                  },
+                })]}
+                style={{ marginBottom: 0, width: 320 }}
+              >
                 <AntSelect allowClear placeholder="请选择">
                   {focusOptions.map((v) => (
                     <AntSelect.Option key={v} value={v}>{v}</AntSelect.Option>
                   ))}
                 </AntSelect>
               </Form.Item>
-              <Form.Item name="signDate" label="预计签署时间" style={{ marginBottom: 0, width: 320 }}>
+              <Form.Item
+                name="signDate"
+                label="预计签署时间"
+                style={{ marginBottom: 0, width: 320 }}
+              >
                 <DatePicker style={{ width: '100%' }} />
               </Form.Item>
             </AntSpace>
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="estimatedAmount" label="预计维护金额" style={{ marginBottom: 0, width: 200 }}>
-                <InputNumber style={{ width: '100%' }} onChange={recalcDiff} />
+              <Form.Item name="estimatedAmount" label={currentRecord ? '预测维护金额（仅管理员可修改）' : '预测维护金额'} style={{ marginBottom: 0, width: 200 }}>
+                <InputNumber disabled={!!currentRecord && !canSystemSettings} style={{ width: '100%' }} onChange={recalcDiff} />
               </Form.Item>
-              <Form.Item name="actualAmount" label="实际签署金额" style={{ marginBottom: 0, width: 200 }}>
+              <Form.Item name="actualAmount" label="预计/实际签署金额" style={{ marginBottom: 0, width: 200 }}>
                 <InputNumber style={{ width: '100%' }} onChange={recalcDiff} />
               </Form.Item>
               <Form.Item name="diffAmount" label="差异金额" style={{ marginBottom: 0, width: 200 }}>
                 <InputNumber readOnly style={{ width: '100%' }} />
               </Form.Item>
+              <Form.Item name="annualInvoiceAmount" label="本年预计开票金额" style={{ marginBottom: 0, width: 200 }}>
+                <InputNumber precision={2} style={{ width: '100%' }} />
+              </Form.Item>
             </AntSpace>
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="maintainStart" label="维护开始时间" style={{ marginBottom: 0, width: 320 }}>
+              <Form.Item name="maintainStart" label="维护开始时间" rules={[{ required: true, message: '请选择维护开始时间' }]} style={{ marginBottom: 0, width: 320 }}>
                 <DatePicker style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="maintainEnd" label="维护结束时间" style={{ marginBottom: 0, width: 320 }}>
@@ -649,21 +660,35 @@ export default function ContractList() {
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="task90d" label="90D 任务是否完成" style={{ marginBottom: 0, width: 145 }}>
-                <AntSelect><AntSelect.Option value="是">是</AntSelect.Option><AntSelect.Option value="否">否</AntSelect.Option></AntSelect>
+                <AntSelect disabled={contractCompleted}><AntSelect.Option value="是">是</AntSelect.Option><AntSelect.Option value="否">否</AntSelect.Option></AntSelect>
               </Form.Item>
               <Form.Item name="task60d" label="60D 任务是否完成" style={{ marginBottom: 0, width: 145 }}>
-                <AntSelect><AntSelect.Option value="是">是</AntSelect.Option><AntSelect.Option value="否">否</AntSelect.Option></AntSelect>
+                <AntSelect disabled={contractCompleted}><AntSelect.Option value="是">是</AntSelect.Option><AntSelect.Option value="否">否</AntSelect.Option></AntSelect>
               </Form.Item>
               <Form.Item name="task30d" label="30D 任务是否完成" style={{ marginBottom: 0, width: 145 }}>
-                <AntSelect><AntSelect.Option value="是">是</AntSelect.Option><AntSelect.Option value="否">否</AntSelect.Option></AntSelect>
+                <AntSelect disabled={contractCompleted}><AntSelect.Option value="是">是</AntSelect.Option><AntSelect.Option value="否">否</AntSelect.Option></AntSelect>
               </Form.Item>
               <Form.Item name="task0d" label="0D 任务是否完成" style={{ marginBottom: 0, width: 145 }}>
-                <AntSelect><AntSelect.Option value="是">是</AntSelect.Option><AntSelect.Option value="否">否</AntSelect.Option></AntSelect>
+                <AntSelect disabled={contractCompleted}><AntSelect.Option value="是">是</AntSelect.Option><AntSelect.Option value="否">否</AntSelect.Option></AntSelect>
               </Form.Item>
             </AntSpace>
 
             <AntSpace size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="contractNo" label="合同编号" style={{ marginBottom: 0, width: 320 }}>
+              <Form.Item
+                name="contractNo"
+                label="合同编号"
+                dependencies={['focus']}
+                rules={[({ getFieldValue }: FormRuleContext) => ({
+                  validator: (_rule: any, value: any) => {
+                    const hasContractNo = String(value || '').trim() !== '';
+                    const focus = getFieldValue('focus');
+                    if (focus === '已完成' && !hasContractNo) return Promise.reject(new Error('关注标识为已完成时，请填写合同编号'));
+                    if (hasContractNo && focus !== '已完成') return Promise.reject(new Error('填写合同编号后，关注标识必须为已完成'));
+                    return Promise.resolve();
+                  },
+                })]}
+                style={{ marginBottom: 0, width: 320 }}
+              >
                 <AntInput />
               </Form.Item>
               <Form.Item name="specialAnomalyConfirm" label="特殊异常确认（不可修改，由异常页领导确认）" style={{ marginBottom: 0, width: 320 }}>
@@ -678,8 +703,12 @@ export default function ContractList() {
               <Form.Item name="amountChangeDirection" label="签署金额变更方向" style={{ marginBottom: 0, width: 200 }}>
                 <AntInput readOnly placeholder="系统自动计算" />
               </Form.Item>
-              <Form.Item name="amountChangeReason" label="签署金额变更原因（对账用）" style={{ marginBottom: 0, width: 540 }}>
-                <AntInput.TextArea rows={2} maxLength={500} showCount placeholder="实际签署金额与预计不一致时，填写原因，供年底合数据对账" />
+              <Form.Item
+                name="amountChangeReason"
+                label="签署金额变更原因（对账用）"
+                style={{ marginBottom: 0, width: 540 }}
+              >
+                <AntInput.TextArea rows={2} maxLength={500} showCount placeholder="预计/实际签署金额与预测不一致时，填写原因，供年底合数据对账" />
               </Form.Item>
             </AntSpace>
 

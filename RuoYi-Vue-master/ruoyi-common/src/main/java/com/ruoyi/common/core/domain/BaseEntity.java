@@ -42,6 +42,14 @@ public class BaseEntity implements Serializable
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private Map<String, Object> params;
 
+    /** 仅 HTTP 编辑请求中明确清空的字段；导入、定时任务和未提交字段仍保留原有局部更新行为。 */
+    @JsonIgnore
+    private final java.util.Set<String> clearedFields = new java.util.HashSet<>();
+
+    public void markFieldCleared(String field) { clearedFields.add(field); }
+
+    public boolean isFieldCleared(String field) { return clearedFields.contains(field); }
+
     public String getSearchValue()
     {
         return searchValue;

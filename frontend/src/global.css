@@ -47,6 +47,107 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* 表头控件沿用表格字体，只保留紧凑的排序与筛选图标。 */
+.crm-column-header {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.crm-column-sort,
+.crm-column-filter {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.crm-column-sort { gap: 3px; min-width: 0; }
+.crm-column-sort-icons { position: relative; width: 18px; height: 18px; flex: none; color: #8c8c8c; }
+.crm-column-sort-icons .semi-icon { position: absolute; inset: 0; font-size: 18px; height: 18px; }
+.crm-column-filter { flex: none; padding: 2px; color: #8c8c8c; border-radius: 3px; }
+.crm-column-filter .semi-icon { font-size: 18px; }
+.crm-column-sort-active,
+.crm-column-filter-active { color: var(--semi-color-primary, #1677ff); }
+.crm-column-filter:hover { background: var(--semi-color-fill-0); }
+.crm-column-sort:focus-visible,
+.crm-column-filter:focus-visible { outline: 2px solid var(--semi-color-primary, #1677ff); outline-offset: 2px; border-radius: 3px; }
+.crm-column-filter-panel { min-width: 160px; max-width: 320px; padding: 12px; }
+.crm-column-filter-options { max-height: 260px; overflow-y: auto; padding: 2px; }
+.crm-column-filter-actions { display: flex; justify-content: space-between; gap: 24px; margin-top: 12px; }
+
+/* Shared presentation wins over older page-specific alignment rules. */
+@layer crm-table-presentation {
+  :is(.ant-table, .semi-table, .split-freeze-pane-table, .ai-agent-report-table) :is(th, td):not(.mojiadi-group-header) {
+    text-align: center !important;
+    padding-inline: clamp(6px, 0.65vw, 12px) !important;
+  }
+
+  :is(.ant-table, .semi-table, .split-freeze-pane-table, .ai-agent-report-table) :is(th, td),
+  :is(.ant-table, .semi-table, .split-freeze-pane-table, .ai-agent-report-table) :is(th, td) * {
+    font-variant-numeric: tabular-nums !important;
+  }
+
+  :is(.ant-table, .semi-table, .split-freeze-pane-table, .ai-agent-report-table) td[data-crm-number] {
+    text-align: left !important;
+    /* The whole column's number block is centered; signs precede the shared first digit. */
+    text-indent: var(--crm-number-indent) !important;
+    font-variant-numeric: tabular-nums !important;
+    white-space: nowrap !important;
+    transition-property: background-color, color, border-color !important;
+  }
+
+  td[data-crm-number] * {
+    text-indent: 0 !important;
+    text-align: left !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+
+  td[data-crm-number] > :is(div, p) {
+    display: inline-block !important;
+    width: auto !important;
+    margin: 0 !important;
+  }
+
+  :is(.ant-table-column-sorters, .ant-table-filter-column, .semi-table-operate-wrapper, .semi-table-column-sorter-wrapper, .semi-table-column-title) {
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 4px !important;
+  }
+
+  :is(.ant-table-column-title, .semi-table-column-title) {
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  :is(.ant-table-column-sorter, .ant-table-filter-trigger, .semi-table-column-sorter, .semi-table-column-filter) {
+    flex: none !important;
+    margin-inline: 0 !important;
+  }
+
+  .ant-table-filter-trigger {
+    padding: 3px !important;
+    align-self: center !important;
+  }
+
+  .crm-column-header { gap: 4px !important; }
+  .crm-column-sort { gap: 4px !important; }
+  .crm-column-sort-icons { width: 14px !important; height: 18px !important; }
+  .crm-column-sort-icons .semi-icon { font-size: 14px !important; }
+  .crm-column-filter { padding: 3px !important; }
+  .crm-column-filter .semi-icon { font-size: 14px !important; }
+}
+
 /* ---------- Ant Design 卡片 ---------- */
 .ant-card {
   border-radius: 10px !important;
@@ -364,6 +465,64 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
   border-bottom-right-radius: 0 !important;
 }
 
+.crm-table-guide-inline {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.crm-table-guide-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--semi-color-text-2);
+  font-size: 20px;
+  cursor: help;
+}
+
+.crm-table-guide-trigger:hover,
+.crm-table-guide-trigger:focus-visible {
+  color: var(--semi-color-primary);
+  background: var(--semi-color-fill-0);
+}
+
+.crm-table-guide-trigger:focus-visible {
+  outline: 2px solid var(--semi-color-primary);
+  outline-offset: 2px;
+}
+
+.crm-table-guide-popover {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 100px));
+  overflow-y: auto;
+  padding: 12px 16px;
+}
+
+.crm-table-guide-text {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.crm-table-guide-text p {
+  margin: 0 0 10px;
+}
+
+.crm-table-guide-text p:last-child {
+  margin-bottom: 0;
+}
+
+.crm-table-guide-key {
+  display: block;
+}
+
 .semi-contract-filter-card .semi-card-body {
   padding: 14px 16px 12px !important;
 }
@@ -374,6 +533,13 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
   gap: 12px;
   align-items: end;
 }
+
+.semi-contract-filter-grid:has(> :last-child:nth-child(1)) { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+.semi-contract-filter-grid:has(> :last-child:nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.semi-contract-filter-grid:has(> :last-child:nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.semi-contract-filter-grid:has(> :last-child:nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.semi-contract-filter-grid:has(> :last-child:nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.semi-contract-filter-grid:has(> :last-child:nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 
 .semi-contract-filter-item {
   display: flex;
@@ -388,6 +554,15 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
 .semi-contract-filter-item .semi-input-wrapper,
 .semi-contract-filter-item .semi-select {
   width: 100%;
+}
+
+.semi-select-multiple .semi-select-content-wrapper:has(> .semi-select-content-wrapper-collapse) {
+  flex-wrap: nowrap;
+}
+
+.semi-select-multiple .semi-select-content-wrapper-collapse {
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .semi-contract-toolbar {
@@ -504,6 +679,51 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
   text-align: center !important;
 }
 
+.mojiadi-list-table.semi-contract-table .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  padding-inline: 4px !important;
+}
+
+.mojiadi-list-table.semi-contract-table .semi-table-thead > .semi-table-row > .mojiadi-group-header {
+  padding: 6px 12px !important;
+  text-align: left !important;
+}
+
+.mojiadi-list-table.semi-contract-table .semi-table-thead > .semi-table-row > .mojiadi-group-before {
+  background: #edf2fd !important;
+  color: #344b86 !important;
+  border-bottom-color: #d8e2fa !important;
+}
+
+.mojiadi-list-table.semi-contract-table .semi-table-thead > .semi-table-row > .mojiadi-group-after {
+  background: #eaf6f2 !important;
+  color: #215e51 !important;
+  border-bottom-color: #d0e9e0 !important;
+}
+
+.mojiadi-group-label {
+  position: sticky;
+  left: calc(var(--mojiadi-frozen-width, 0px) + 12px);
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.mojiadi-list-table .crm-column-sort {
+  gap: 2px;
+}
+
+.mojiadi-list-table .crm-column-sort-icons {
+  width: 12px;
+}
+
+.mojiadi-list-table .crm-column-sort-icons .semi-icon,
+.mojiadi-list-table .crm-column-filter .semi-icon {
+  font-size: 12px;
+}
+
+.mojiadi-list-table .crm-column-filter {
+  padding: 0;
+}
+
 .semi-contract-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
   color: #1f2933 !important;
   font-size: 13px !important;
@@ -555,7 +775,7 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
 
 .semi-contract-table .react-resizable-handle {
   width: 8px !important;
-  right: -4px !important;
+  right: 0 !important;
   background: transparent !important;
 }
 
@@ -621,6 +841,53 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
 .semi-compat-form-item .semi-select,
 .semi-compat-form-item .semi-datepicker {
   width: 100%;
+}
+
+/* 编辑表单统一提示；只读/禁用状态优先，查询栏不着色。 */
+.semi-compat-form-item {
+  --crm-form-field-fill: #eef0f3;
+}
+
+.semi-compat-form-item[data-required="true"][data-empty="true"] {
+  --crm-form-field-fill: #fff2f0;
+}
+
+.crm-form-required {
+  color: #d4380d;
+}
+
+.semi-compat-form-item :is(.semi-input-wrapper, .semi-input-number, .semi-select, .semi-input-textarea-wrapper) {
+  background-color: var(--crm-form-field-fill);
+}
+
+.semi-compat-form-item :is(.semi-input, .semi-input-textarea) {
+  background-color: transparent;
+}
+
+.semi-compat-form-item[data-readonly="true"],
+.semi-compat-form-item :is(.semi-input-wrapper-disabled, .semi-input-number-disabled, .semi-select-disabled, .semi-datepicker-disabled) {
+  --crm-form-field-fill: var(--semi-color-disabled-fill);
+}
+
+.semi-compat-form-item[data-readonly="true"] :is(input, textarea) {
+  color: var(--semi-color-disabled-text);
+}
+
+/* 仍使用 Ant Design 的业务编辑弹窗遵循同一配色，不影响登录和查询。 */
+.ant-modal .ant-form-item {
+  --crm-form-field-fill: #eef0f3;
+}
+
+.ant-modal .ant-form-item:has(.ant-form-item-required):has(.ant-input:placeholder-shown, .ant-input[value=""], .ant-input-number-input[value=""], .ant-select-selection-placeholder, .ant-picker-input > input:placeholder-shown) {
+  --crm-form-field-fill: #fff2f0;
+}
+
+.ant-modal .ant-form-item :is(.ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select-selector) {
+  background-color: var(--crm-form-field-fill) !important;
+}
+
+.ant-modal .ant-form-item:has(.ant-input[readonly], .ant-input-number-input[readonly], textarea[readonly], input:disabled, textarea:disabled, .ant-select-disabled) {
+  --crm-form-field-fill: #f5f5f5 !important;
 }
 
 @media (max-width: 1200px) {
@@ -1082,9 +1349,138 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
   margin: 2px 8px !important;
 }
 
+/* ---------- 仅侧栏的新配色；原版不应用这些覆盖 ---------- */
+.crm-sidebar[data-sidebar-theme='blue'] {
+  --crm-sidebar-line: #edf2f7;
+  --crm-sidebar-accent: #1890ff;
+}
+
+.crm-sidebar[data-sidebar-theme='blue'] .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: #344054;
+  font-weight: 600;
+}
+
+.crm-sidebar[data-sidebar-theme='blue'] .ant-menu-item-selected {
+  font-weight: 600;
+}
+
+.crm-sidebar[data-sidebar-theme='blue'] .ant-menu-item:not(.ant-menu-item-selected) .ant-menu-item-icon,
+.crm-sidebar[data-sidebar-theme='blue'] .ant-menu-submenu-title :is(.ant-menu-item-icon, .ant-menu-submenu-arrow) {
+  color: #667085;
+}
+
+.crm-sidebar[data-sidebar-theme='graphite'] {
+  --crm-sidebar-line: #394253;
+  --crm-sidebar-accent: #b4d2ff;
+}
+
+.crm-sidebar:is([data-sidebar-theme='blue'], [data-sidebar-theme='graphite']) {
+  border-right: 1px solid var(--crm-sidebar-line);
+}
+
+.crm-sidebar:is([data-sidebar-theme='blue'], [data-sidebar-theme='graphite'])::-webkit-scrollbar-thumb {
+  background: var(--crm-sidebar-line);
+}
+
+.crm-sidebar:is([data-sidebar-theme='blue'], [data-sidebar-theme='graphite']) .ant-menu-item-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 16px;
+  border-radius: 0 3px 3px 0;
+  background: var(--crm-sidebar-accent);
+}
+
+.crm-sidebar:is([data-sidebar-theme='blue'], [data-sidebar-theme='graphite']) .ant-menu-submenu > .ant-menu-sub {
+  background-image: linear-gradient(var(--crm-sidebar-line), var(--crm-sidebar-line));
+  background-position: 31px 4px;
+  background-size: 1px calc(100% - 8px);
+  background-repeat: no-repeat;
+}
+
+.crm-sidebar-theme-picker {
+  position: sticky;
+  bottom: 0;
+  padding: 8px;
+  z-index: 1;
+}
+
+.crm-sidebar-theme-picker button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.crm-sidebar-theme-picker button:hover {
+  background: rgba(128, 144, 168, 0.12);
+}
+
+.crm-sidebar-theme-picker button:focus-visible {
+  outline: 2px solid #1890ff;
+  outline-offset: -2px;
+}
+
+.crm-sidebar-theme-picker button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 /* ---------- 顶部导航栏 ---------- */
 .ant-layout-header {
   backdrop-filter: blur(8px);
+}
+
+/* 仅补齐尚未固定的七个筛选列表，沿用原 Ant 表格及业务操作。 */
+.ant-layout-content.crm-filtered-workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden !important;
+}
+
+.crm-filtered-workspace :is(.crm-fixed-card, .crm-fixed-page, .crm-fixed-loading, .crm-fixed-loading > .ant-spin-container,
+  .crm-fixed-card > .ant-card-body, .crm-fixed-tabs, .crm-fixed-tabs > .ant-tabs-content-holder,
+  .crm-fixed-tabs > .ant-tabs-content-holder > .ant-tabs-content,
+  .crm-fixed-tabs > .ant-tabs-content-holder > .ant-tabs-content > .ant-tabs-tabpane-active,
+  .crm-fixed-table, .crm-fixed-table > .ant-spin-nested-loading, .crm-fixed-table > .ant-spin-nested-loading > .ant-spin-container,
+  .crm-fixed-table .ant-table, .crm-fixed-table .ant-table-container, .crm-fixed-table .ant-table-body) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.crm-filtered-workspace .crm-fixed-card > .ant-card-body {
+  height: 0;
+}
+
+.crm-filtered-workspace :is(.crm-fixed-page, .crm-fixed-card > .ant-card-body) > :not(.crm-fixed-page):not(.crm-fixed-table):not(.crm-fixed-tabs):not(.crm-fixed-loading),
+.crm-filtered-workspace :is(.ant-card-head, .crm-fixed-tabs > .ant-tabs-nav, .crm-fixed-table .ant-table-header, .crm-fixed-table > .ant-spin-nested-loading > .ant-spin-container > .ant-pagination) {
+  flex: none;
+}
+
+.crm-filtered-workspace .crm-fixed-table .ant-table-body {
+  max-height: none !important;
+  overflow: auto !important;
+}
+
+/* scroll.y 已将表头与表体分开，横向滚动保留表体真实轨道。 */
+.crm-filtered-workspace .crm-fixed-table .ant-table-sticky-scroll {
+  display: none;
 }
 
 /* ---------- 通用过渡动画 ---------- */
@@ -1102,7 +1498,798 @@ div[style*="overflowX: scroll"]::-webkit-scrollbar-thumb:hover {
 }
 
 /* ---------- Form 标签 ---------- */
+.crm-service-type-switch.ant-segmented {
+  margin-top: 12px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.04);
+  color: #666;
+  font-weight: 500;
+}
+
+.crm-service-type-switch .ant-segmented-item-label {
+  padding-inline: 4px;
+  font-size: 13px;
+}
+
+.crm-service-type-switch .ant-segmented-item-selected {
+  color: #0071e3;
+  font-weight: 600;
+}
+
+.crm-finance-edit-grid,
+.crm-service-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.crm-finance-edit-grid > *,
+.crm-service-edit-grid > * {
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .crm-finance-edit-grid,
+  .crm-service-edit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .ant-form-item-label > label {
   color: #4a5568 !important;
   font-weight: 500;
+}
+
+/* 业务工作区沿用新签信息：固定查询、表头和分页，仅数据区滚动。 */
+.ant-layout-content.crm-record-workspace {
+  padding: 13px 20px !important;
+  overflow: hidden !important;
+}
+
+.ant-layout-content.crm-dispatch-workspace {
+  display: flex;
+  flex-direction: column;
+}
+
+.crm-task-dispatch,
+.crm-task-dispatch > .ant-card-body,
+.crm-dispatch-tabs,
+.crm-dispatch-tabs > .ant-tabs-content-holder,
+.crm-dispatch-tabs > .ant-tabs-content-holder > .ant-tabs-content,
+.crm-dispatch-tabs > .ant-tabs-content-holder > .ant-tabs-content > .ant-tabs-tabpane-active {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.crm-task-dispatch > .ant-card-body {
+  height: 0;
+}
+
+.crm-task-dispatch .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+.crm-dispatch-analysis {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.crm-record-workspace .semi-contract-page {
+  height: 100%;
+  min-height: 0;
+  margin-top: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-sticky-search,
+.contract-signing-drill {
+  flex: none;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-sticky-search {
+  position: relative;
+  top: auto;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-filter-card,
+.crm-record-workspace .semi-contract-page .semi-contract-table-card {
+  box-shadow: none !important;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-filter-item {
+  line-height: 18px;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-freeze-control {
+  min-width: 0;
+}
+
+.crm-record-workspace .semi-contract-page .column-visibility-control,
+.crm-record-workspace .semi-contract-page .column-freeze-control {
+  max-width: 100%;
+}
+
+.crm-record-workspace .semi-contract-page .column-visibility-control .semi-select,
+.crm-record-workspace .semi-contract-page .column-freeze-control .semi-select {
+  width: 170px !important;
+  min-width: 0 !important;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-table-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-table-card > .semi-card-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-table-card > .semi-card-body > .semi-contract-toolbar {
+  flex: none;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-top-scroll {
+  display: none;
+}
+
+.crm-record-workspace .semi-contract-page .semi-contract-table-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.crm-record-workspace .semi-contract-page .semi-table-container {
+  border: 0 !important;
+}
+
+.crm-record-workspace .semi-contract-table .semi-table-thead > .semi-table-row > .semi-table-row-head:not(.mojiadi-group-header) {
+  height: 42px;
+  padding: 6px 12px !important;
+  line-height: 18px;
+  font-weight: 600 !important;
+  border-right: 0;
+}
+
+.crm-record-workspace .semi-contract-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  height: 38px;
+  padding: 6px 12px !important;
+  line-height: 20px;
+  border-right: 0;
+}
+
+.crm-record-workspace .semi-contract-table .semi-table-tbody > .semi-table-row > .contract-text-cell {
+  text-align: left !important;
+}
+
+.crm-record-workspace .semi-contract-table .semi-table-tbody > .semi-table-row > .contract-amount-cell {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.crm-record-workspace .semi-contract-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell.semi-table-align-right {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.crm-record-workspace .semi-contract-table .semi-table-pagination-outer {
+  min-height: 44px;
+  padding: 6px 16px !important;
+  border-top: 1px solid #e6eaf0;
+}
+
+.crm-record-workspace .semi-contract-table .semi-table-pagination-info,
+.crm-record-workspace .semi-contract-table .semi-pagination {
+  font-size: 12px;
+}
+
+.crm-record-workspace .crm-freezable-table,
+.crm-record-workspace .crm-short-goal,
+.crm-record-workspace .weekly-analysis-page {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.crm-record-workspace .semi-contract-filter-card {
+  flex: none;
+}
+
+.crm-record-workspace .crm-freezable-top-scroll {
+  display: none;
+}
+
+/* Semi 的加载和内容包装层也要传递剩余高度，分页始终留在表体滚动区外。 */
+:is(.crm-record-workspace, .crm-drilldown-drawer) .crm-freezable-table :is(
+  .semi-contract-table-wrap,
+  .semi-table-wrapper,
+  .semi-table-wrapper > .semi-spin,
+  .semi-table-wrapper > .semi-spin > .semi-spin-children,
+  .semi-table-fixed-header,
+  .semi-table-container
+) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+:is(.crm-record-workspace, .crm-drilldown-drawer) .crm-freezable-table .semi-table-body {
+  flex: 1;
+  min-height: 0;
+  height: 0 !important;
+  max-height: none !important;
+}
+
+:is(.crm-record-workspace, .crm-drilldown-drawer) .crm-freezable-table :is(.semi-table-header, .semi-table-pagination-outer) {
+  flex: none;
+}
+
+/* 只去掉传输按钮的箭头；加载指示、禁用态和点击处理保持原样。 */
+.crm-record-workspace .semi-contract-action-group :is(.semi-icon-export, .semi-icon-import, .semi-icon-download) {
+  display: none;
+}
+
+.crm-record-workspace .semi-contract-action-group .semi-button:has(.semi-icon-export, .semi-icon-import, .semi-icon-download) .semi-button-content-right {
+  margin-left: 0;
+}
+
+.crm-record-workspace .mojiadi-list-table .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  padding-inline: 4px !important;
+}
+
+/* 页签占用固定空间，活动页签内的表格使用剩余高度。 */
+.crm-record-workspace :is(.semi-tabs, .ant-tabs):has(.semi-contract-table-card),
+.crm-record-workspace :is(.semi-tabs-content, .ant-tabs-content-holder, .ant-tabs-content):has(.semi-contract-table-card),
+.crm-record-workspace .semi-tabs-pane:not(.semi-tabs-pane-inactive) > .semi-tabs-pane-motion-overlay:has(.semi-contract-table-card),
+.crm-record-workspace :is(.semi-tabs-pane, .ant-tabs-tabpane):has(.semi-contract-table-card):not(.semi-tabs-pane-inactive):not(.ant-tabs-tabpane-hidden) {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.crm-record-workspace .semi-tabs-content:has(.semi-contract-table-card) {
+  padding: 0;
+}
+
+.crm-record-workspace :is(.semi-tabs-bar, .ant-tabs-nav) {
+  flex: none;
+}
+
+.crm-record-workspace .weekly-analysis-header {
+  flex: none;
+  margin-bottom: 12px;
+}
+
+.crm-record-workspace .weekly-analysis-page {
+  background: transparent;
+}
+
+.crm-record-workspace .weekly-analysis-page .weekly-section {
+  min-height: 0;
+  overflow: auto;
+  margin-bottom: 0;
+  background: #fff;
+  border: 1px solid #e6eaf0;
+  border-radius: 8px;
+  box-shadow: none;
+  padding: 16px;
+}
+
+.crm-record-workspace .weekly-section .ant-table {
+  font-size: 13px;
+}
+
+.crm-record-workspace .weekly-section .ant-table-thead > tr > th {
+  height: 42px;
+  padding: 10px 12px;
+}
+
+.crm-record-workspace .weekly-section .ant-table-tbody > tr > td {
+  height: 38px;
+  padding: 6px 12px;
+}
+
+@media (max-width: 1100px) {
+  .crm-record-workspace .semi-contract-page .semi-contract-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .crm-record-workspace .semi-contract-page .semi-contract-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 下钻靠右保留左侧页面，筛选与分页保留在表格滚动区之外。 */
+.crm-drilldown-drawer .ant-drawer-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.crm-drilldown-drawer .ant-drawer-body > :is(.contract-detail-range, .ant-input-affix-wrapper),
+.crm-drilldown-drawer :is(.ant-table-header, .ant-pagination, .crm-freezable-top-scroll) {
+  flex-shrink: 0;
+}
+
+.crm-drilldown-drawer :is(.ant-spin-nested-loading, .ant-spin-container, .contract-data-table,
+  .semi-contract-page, .semi-contract-table-card, .semi-card-body, .crm-freezable-table,
+  .semi-contract-table-wrap, .dashboard-resizable-table, .ant-table-wrapper, .ant-table,
+  .ant-table-container, .ant-table-body) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.crm-drilldown-drawer .ant-table-body {
+  max-height: none !important;
+  overflow: auto !important;
+}
+
+.pivot-workspace {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.pivot-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.pivot-config-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--semi-color-fill-0);
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+}
+
+.pivot-config-panel[hidden] {
+  display: none;
+}
+
+.pivot-field-heading,
+.pivot-result-toolbar,
+.pivot-result-heading,
+.pivot-chart-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pivot-field-heading {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+}
+
+.pivot-field-heading strong,
+.pivot-result-toolbar strong,
+.pivot-slicer-heading {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pivot-drop-zones {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+.pivot-field-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  max-height: 128px;
+  overflow-y: auto;
+}
+
+.pivot-field-item,
+.pivot-field-item .semi-tag {
+  max-width: 100%;
+  cursor: grab;
+  user-select: none;
+}
+
+.pivot-field-item .semi-tag {
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+}
+
+.pivot-field-item .semi-tag-content {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pivot-field-used {
+  flex: none;
+  font-size: 12px;
+}
+
+.pivot-field-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.pivot-drop-zone,
+.pivot-slicer-bar {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 6px;
+  background: var(--semi-color-bg-0);
+}
+
+.pivot-drop-active {
+  border-style: dashed;
+  border-color: var(--semi-color-primary);
+  background: var(--semi-color-primary-light-default);
+}
+
+.pivot-config-fields {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.pivot-slicer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.pivot-slicer-item {
+  flex: 0 1 240px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pivot-slicer-bar > .semi-button {
+  margin-left: auto;
+}
+
+.pivot-config-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 4px;
+  background: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+  font-size: 12px;
+  cursor: grab;
+  user-select: none;
+}
+
+.pivot-config-value {
+  flex-wrap: wrap;
+}
+
+.pivot-config-value > .pivot-field-name,
+.pivot-config-value > .pivot-field-actions {
+  flex-basis: 100%;
+}
+
+.pivot-field-actions,
+.pivot-slicer-control,
+.pivot-slicer-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pivot-field-actions .semi-button,
+.pivot-slicer-control .semi-button {
+  flex: none;
+}
+
+.pivot-agg-select,
+.pivot-slicer-control .semi-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.pivot-slicer-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.pivot-result-panel {
+  min-width: 0;
+}
+
+.pivot-metric-caption {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  cursor: help;
+}
+
+.pivot-metric-caption:focus-visible {
+  outline: 2px solid var(--semi-color-primary);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.pivot-cell-drilldown {
+  appearance: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--semi-color-primary);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.pivot-cell-drilldown:hover {
+  color: var(--semi-color-primary-hover);
+}
+
+.pivot-cell-drilldown:focus-visible,
+.pivot-detail-value:focus-visible {
+  outline: 2px solid var(--semi-color-primary);
+  outline-offset: 2px;
+}
+
+.pivot-detail-value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pivot-sheet-tabs > .ant-tabs-nav {
+  margin-bottom: 12px;
+}
+
+.pivot-sheet-tabs > .ant-tabs-nav::before {
+  border: 0;
+}
+
+.pivot-sheet-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab {
+  justify-content: center;
+  min-width: 100px;
+  padding: 10px 16px;
+  margin-right: 8px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background: var(--semi-color-fill-0);
+}
+
+.pivot-sheet-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active {
+  border-color: var(--semi-color-primary);
+  background: var(--semi-color-primary-light-default);
+}
+
+.pivot-sheet-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--semi-color-primary);
+  font-weight: 600;
+}
+
+.pivot-result-toolbar {
+  min-height: 32px;
+  padding-bottom: 12px;
+}
+
+.pivot-result-body {
+  min-width: 0;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.pivot-chart {
+  padding-top: 12px;
+}
+
+.pivot-chart-toolbar {
+  margin-bottom: 12px;
+  align-items: flex-start;
+}
+
+.pivot-chart-heading {
+  flex: 1;
+  min-width: 200px;
+  overflow-wrap: anywhere;
+}
+
+.pivot-chart-heading p,
+.pivot-chart-note {
+  margin: 6px 0 12px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.pivot-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pivot-chart-controls .semi-select {
+  min-width: 130px;
+  max-width: 260px;
+}
+
+.pivot-chart-content-pie {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+
+.pivot-chart-scroll {
+  min-width: 0;
+  max-height: 520px;
+  overflow: auto;
+}
+
+.pivot-chart-scroll:focus-visible {
+  outline: 2px solid var(--semi-color-primary);
+  outline-offset: -2px;
+}
+
+.pivot-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 12px 0;
+  margin: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.pivot-chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pivot-chart-legend i {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 2px;
+}
+
+.pivot-chart-legend span {
+  overflow-wrap: anywhere;
+}
+
+.pivot-chart-legend b,
+.pivot-chart-legend em {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pivot-chart-legend em {
+  color: var(--semi-color-text-2);
+  font-style: normal;
+}
+
+.pivot-chart-content-pie .pivot-chart-legend {
+  display: grid;
+  gap: 0;
+}
+
+.pivot-chart-content-pie .pivot-chart-legend li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto 60px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--semi-color-border);
+}
+
+.pivot-chart-legend-head {
+  color: var(--semi-color-text-2);
+}
+
+.pivot-chart-tooltip {
+  max-width: 420px;
+  padding: 12px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 6px;
+  background: var(--semi-color-bg-1);
+  box-shadow: var(--semi-shadow-elevated);
+  color: var(--semi-color-text-0);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.pivot-chart-tooltip > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.pivot-chart-empty {
+  padding: 32px;
+  text-align: center;
+  color: var(--semi-color-text-2);
+}
+
+.pivot-grid .semi-table {
+  min-width: 100%;
+  table-layout: fixed;
+}
+
+.pivot-grid .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+  border-bottom: 1px solid var(--semi-color-border);
+}
+
+.pivot-grid .semi-table :is(th, td) {
+  height: 44px;
+  border-bottom-width: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+@layer crm-table-presentation {
+  .pivot-grid .semi-table :is(th, td),
+  .pivot-grid .semi-table .pivot-number-cell * {
+    text-align: center !important;
+    text-indent: 0 !important;
+  }
+
+  .pivot-grid .semi-table-column-title,
+  .pivot-grid .semi-table-operate-wrapper {
+    justify-content: center !important;
+  }
+}
+
+@container (max-width: 760px) {
+  .pivot-drop-zones,
+  .pivot-chart-content-pie {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

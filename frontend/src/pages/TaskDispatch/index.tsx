@@ -1,22 +1,31 @@
+import { filterValues } from '../../utils/listFilters';
+import TableGuide from '../../components/TableGuide';
+import { SemiDataPage, SemiFilterGrid, SemiFilterItem, SemiStickyFilter, SemiTableCard } from '../../components/SemiDataPage';
+import FreezableTable from '../../components/FreezableTable';
+import ListFilterControl from '../../components/ListFilterControl';
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import {
   Tabs, Card, Button, Space, Input, Select, Table, Tag, Modal, Form,
-  DatePicker, Upload, Statistic, Row, Col, App, Typography, Segmented,
+  DatePicker, Upload, Statistic, Row, Col, App, Typography,
 } from 'antd';
 import {
   InboxOutlined, ReloadOutlined, ThunderboltOutlined, CopyOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { ColumnsType } from 'antd/es/table';
+import type { ColumnsType as SemiColumnsType } from '../../components/SemiAntCompat';
 import { usePermission } from '../../contexts/PermissionContext';
 import {
-  importContractTasks, importServiceTasks,
+  importContractTasks,
   downloadDispatchTemplate, getDispatchAnalysis, generateDispatchNodes,
   getDispatchPlan, dispatchNow, getMyDispatchTasks, getDispatchLedger,
   processDispatchTask, getDispatchYears,
 } from '../../api/taskDispatch';
 import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import PatchTask from '../Patch/PatchTask';
+import MarketResearch from '../BusinessPromotion/MarketResearch';
 import BusinessPromotionTask from '../BusinessPromotion/Task';
 
 const { Text } = Typography;
@@ -64,12 +73,10 @@ function Collapsible({ children, collapsedHeight = 260 }: { children: ReactNode;
   );
 }
 
-export default function TaskDispatch() {
+export default function TaskDispatch({ view }: { view: 'mine' | 'ledger' | 'assign' }) {
   const { message } = App.useApp();
   const permission = usePermission();
-  // 导入分析、下发计划、补丁下发、商务推广任务下发仅 admin/sysadmin 可见
-  const isAdmin = permission.roleLevel === 'admin' || permission.roleLevel === 'sysadmin';
-  const [activeTab, setActiveTab] = useState(isAdmin ? 'import' : 'mine');
+  const [activeTab, setActiveTab] = useState(view === 'assign' ? 'import' : view);
   // 年度来自服务端（当前年度 + 已有年度），避免前端按浏览器时钟取年导致看不到数据
   const [year, setYear] = useState<number>(dayjs().year());
   const [yearOptions, setYearOptions] = useState<number[]>([]);
@@ -83,8 +90,9 @@ export default function TaskDispatch() {
   }, []);
 
   return (
-    <Card styles={{ body: { padding: 12 } }}>
+    <Card className={view === 'assign' ? 'crm-record-workspace crm-task-dispatch' : 'crm-fixed-card'} styles={{ body: { padding: 12 } }}>
       <Tabs
+        className={view === 'assign' ? 'crm-dispatch-tabs' : 'crm-fixed-tabs'}
         activeKey={activeTab}
         onChange={setActiveTab}
         tabBarExtraContent={
@@ -94,21 +102,16 @@ export default function TaskDispatch() {
               options={(yearOptions.length ? yearOptions : [year]).map((y) => ({ value: y, label: `${y} 年` }))} />
           </Space>
         }
-        items={[
-          ...(isAdmin
-            ? [
-                { key: 'import', label: '导入分析', children: <ImportTab year={year} onConfirmed={() => setActiveTab('plan')} /> },
-                { key: 'plan', label: '下发计划', children: <PlanTab active={activeTab === 'plan'} year={year} /> },
-              ]
-            : []),
+        items={view === 'mine' ? [
           { key: 'mine', label: '我的任务', children: <MineTab active={activeTab === 'mine'} message={message} year={year} /> },
+        ] : view === 'ledger' ? [
           { key: 'ledger', label: '任务台账', children: <LedgerTab active={activeTab === 'ledger'} message={message} year={year} /> },
-          ...(isAdmin
-            ? [
-                { key: 'patch', label: '补丁下发', children: <PatchTask /> },
-                { key: 'businessPromotion', label: '商务推广任务下发', children: <BusinessPromotionTask /> },
-              ]
-            : []),
+        ] : [
+          { key: 'import', label: '导入分析', children: <ImportTab year={year} onConfirmed={() => setActiveTab('plan')} /> },
+          { key: 'plan', label: '下发计划', children: <PlanTab active={activeTab === 'plan'} year={year} /> },
+          { key: 'patch', label: '补丁下发', children: <PatchTask /> },
+          { key: 'businessPromotion', label: '制度升级推广任务下发', children: <BusinessPromotionTask /> },
+          ...(['admin', 'data_entry'].includes(permission.roleLevel) ? [{ key: 'marketResearch', label: '市场调研推广任务下发', children: <MarketResearch management /> }] : []),
         ]}
       />
     </Card>
@@ -120,7 +123,6 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
   const { message } = App.useApp();
   const [analysis, setAnalysis] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const [subTab, setSubTab] = useState<'contract' | 'service'>('contract');
 
   const refreshAnalysis = useCallback(() => {
     getDispatchAnalysis(year).then((res: any) => setAnalysis(res.data || res)).catch(() => {});
@@ -128,12 +130,12 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
 
   useEffect(() => { refreshAnalysis(); }, [refreshAnalysis]);
 
-  const doImport = async (file: File, kind: 'contract' | 'service') => {
+  const doImport = async (file: File) => {
     const fd = new FormData();
     fd.append('file', file);
     setLoading(true);
     try {
-      const res: any = kind === 'contract' ? await importContractTasks(fd) : await importServiceTasks(fd);
+      const res: any = await importContractTasks(fd);
       const data = res.data || {};
       message.success(`导入完成：成功 ${data.successCount ?? 0} 条${data.skipCount ? `，跳过越权 ${data.skipCount} 条` : ''}`);
       if (data.analysis) setAnalysis(data.analysis);
@@ -142,9 +144,9 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
     return false;
   };
 
-  const downloadTpl = async (type: 'contract' | 'service') => {
-    const blob: any = await downloadDispatchTemplate(type);
-    downloadBlob(blob, type === 'contract' ? '新签任务导入模板.xlsx' : '客户服务任务导入模板.xlsx');
+  const downloadTpl = async () => {
+    const blob: any = await downloadDispatchTemplate('contract');
+    downloadBlob(blob, '新签任务导入模板.xlsx');
   };
 
   const confirmToPlan = async () => {
@@ -160,42 +162,18 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
   };
 
   return (
-    <div>
-      <Segmented
-        value={subTab}
-        onChange={(v) => setSubTab(v as 'contract' | 'service')}
-        options={[
-          { label: '本年度新签任务表', value: 'contract' },
-          { label: '客户服务任务', value: 'service' },
-        ]}
-        style={{ marginBottom: 12 }}
-      />
-
-      {subTab === 'contract' ? (
-        <Card size="small" title="本年度新签任务表"
-          extra={<Button type="link" size="small" onClick={() => downloadTpl('contract')}>下载模板</Button>}>
-          <Upload.Dragger accept=".xlsx,.xls" showUploadList={false}
-            beforeUpload={(f) => doImport(f, 'contract')}>
-            <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-            <p className="ant-upload-text">点击或拖拽「新签任务导入模版」到此导入</p>
-            <p className="ant-upload-hint" style={{ fontSize: 12 }}>
-              字段：任务名称、客户经理、客户名称、产品模块、维护开始/结束时间、90D/60D/30D/0D 完成状态、合同编号等
-            </p>
-          </Upload.Dragger>
-        </Card>
-      ) : (
-        <Card size="small" title="客户服务任务"
-          extra={<Button type="link" size="small" onClick={() => downloadTpl('service')}>下载模板</Button>}>
-          <Upload.Dragger accept=".xlsx,.xls" showUploadList={false}
-            beforeUpload={(f) => doImport(f, 'service')}>
-            <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-            <p className="ant-upload-text">点击或拖拽「客户服务任务导入模版」到此导入</p>
-            <p className="ant-upload-hint" style={{ fontSize: 12 }}>
-              字段：客户经理、客户名称、客户分级、回访频率、巡检频率、问题追踪记录表、服务报告(年)
-            </p>
-          </Upload.Dragger>
-        </Card>
-      )}
+    <div className="crm-dispatch-analysis">
+      <Card size="small" title="本年度新签任务表"
+        extra={<Space><Button type="link" size="small" onClick={downloadTpl}>下载模板</Button><TableGuide guideKey="dispatchImport" /></Space>}>
+        <Upload.Dragger accept=".xlsx,.xls" showUploadList={false}
+          beforeUpload={doImport}>
+          <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+          <p className="ant-upload-text">点击或拖拽「新签任务导入模版」到此导入</p>
+          <p className="ant-upload-hint" style={{ fontSize: 12 }}>
+            字段：任务名称、客户经理、客户名称、产品模块、维护开始/结束时间、90D/60D/30D/0D 完成状态、合同编号等
+          </p>
+        </Upload.Dragger>
+      </Card>
 
       <Space style={{ margin: '12px 0' }}>
         <Button icon={<ReloadOutlined />} onClick={refreshAnalysis} loading={loading}>重新分析</Button>
@@ -206,7 +184,7 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
       </Space>
 
       {/* 新签任务：指标卡 + 按客户名称分析 / 责任人总览 / 任务对应模块与金额汇总 */}
-      {analysis && subTab === 'contract' && (
+      {analysis && (
         <>
           <Card size="small" title="分析完成" style={{ marginBottom: 12 }}>
             <Row gutter={12}>
@@ -216,8 +194,8 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
               <Col span={6}><Statistic title="待生成下发节点" value={analysis.pendingNodeCount} /></Col>
             </Row>
             <Row gutter={12} style={{ marginTop: 12 }}>
-              <Col span={6}><Statistic title="预计维护总金额" value={Number(analysis.estimatedTotal || 0)} precision={2} /></Col>
-              <Col span={6}><Statistic title="实际签署总金额" value={Number(analysis.actualTotal || 0)} precision={2} /></Col>
+              <Col span={6}><Statistic title="预测维护总金额" value={Number(analysis.estimatedTotal || 0)} precision={2} /></Col>
+              <Col span={6}><Statistic title="预计/实际签署总金额" value={Number(analysis.actualTotal || 0)} precision={2} /></Col>
             </Row>
           </Card>
 
@@ -228,7 +206,7 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
                   { title: '客户名称', dataIndex: 'customerName' },
                   { title: '产品数', dataIndex: 'productCount', width: 90 },
                   { title: '预计签署月份', dataIndex: 'signMonths', width: 200, render: (v) => v || '-' },
-                  { title: '预计维护金额', dataIndex: 'estimated', width: 140, render: (v) => Number(v || 0).toFixed(2) },
+                  { title: '预测维护金额', dataIndex: 'estimated', width: 140, render: (v) => Number(v || 0).toFixed(2) },
                 ]} />
             </Collapsible>
           </Card>
@@ -241,10 +219,8 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
                   { title: '客户数', dataIndex: 'customerCount', width: 80 },
                   { title: '模块数', dataIndex: 'moduleCount', width: 80 },
                   { title: '新签任务数', dataIndex: 'contractTaskCount', width: 100 },
-                  { title: '预计维护金额', dataIndex: 'estimated', width: 130, render: (v) => Number(v || 0).toFixed(2) },
-                  { title: '实际签署金额', dataIndex: 'actual', width: 130, render: (v) => Number(v || 0).toFixed(2) },
-                  { title: '服务客户数', dataIndex: 'serviceCustomerCount', width: 100 },
-                  { title: '服务任务数', dataIndex: 'serviceTaskCount', width: 100 },
+                  { title: '预测维护金额', dataIndex: 'estimated', width: 130, render: (v) => Number(v || 0).toFixed(2) },
+                  { title: '预计/实际签署金额', dataIndex: 'actual', width: 130, render: (v) => Number(v || 0).toFixed(2) },
                 ]} />
             </Collapsible>
           </Card>
@@ -256,8 +232,8 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
                   { title: '产品模块', dataIndex: 'module' },
                   { title: '任务数', dataIndex: 'taskCount', width: 90 },
                   { title: '客户数', dataIndex: 'customerCount', width: 90 },
-                  { title: '预计维护金额', dataIndex: 'estimated', width: 130, render: (v) => Number(v || 0).toFixed(2) },
-                  { title: '实际签署金额', dataIndex: 'actual', width: 130, render: (v) => Number(v || 0).toFixed(2) },
+                  { title: '预测维护金额', dataIndex: 'estimated', width: 130, render: (v) => Number(v || 0).toFixed(2) },
+                  { title: '预计/实际签署金额', dataIndex: 'actual', width: 130, render: (v) => Number(v || 0).toFixed(2) },
                   { title: '差异金额', dataIndex: 'diff', width: 130, render: (v) => Number(v || 0).toFixed(2) },
                 ]} />
             </Collapsible>
@@ -265,28 +241,6 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
         </>
       )}
 
-      {/* 客户服务任务：仅指标卡 + 客户服务任务频率汇总 */}
-      {analysis && subTab === 'service' && (
-        <>
-          <Card size="small" title="分析完成" style={{ marginBottom: 12 }}>
-            <Row gutter={12}>
-              <Col span={6}><Statistic title="客户服务客户数" value={analysis.serviceCustomerCount} /></Col>
-              <Col span={6}><Statistic title="客户服务任务数" value={analysis.serviceTaskCount} /></Col>
-            </Row>
-          </Card>
-
-          <Card size="small" title="客户服务任务频率汇总">
-            <Collapsible>
-              <Table size="small" rowKey="type" pagination={false} dataSource={analysis.serviceSummary || []}
-                columns={[
-                  { title: '任务类型', dataIndex: 'type', width: 120 },
-                  { title: '年度任务数', dataIndex: 'yearlyTaskCount', width: 120 },
-                  { title: '生成规则', dataIndex: 'rule' },
-                ]} />
-            </Collapsible>
-          </Card>
-        </>
-      )}
     </div>
   );
 }
@@ -295,17 +249,16 @@ function ImportTab({ onConfirmed, year }: { onConfirmed: () => void; year: numbe
 function PlanTab({ active, year }: { active: boolean; year: number }) {
   const { message } = App.useApp();
   const [rows, setRows] = useState<any[]>([]);
-  const [source, setSource] = useState<string>();
   const [status, setStatus] = useState<string>();
   const [loading, setLoading] = useState(false);
 
   const fetchData = useCallback(() => {
     setLoading(true);
-    getDispatchPlan({ year, source, status })
-      .then((res: any) => setRows(res.data || res || []))
+    getDispatchPlan({ year, source: '新签' })
+      .then((res: any) => { const selected = filterValues(status); setRows((res.data || res || []).filter((row: any) => !selected.length || selected.includes(row.status))); })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [year, source, status]);
+  }, [year, status]);
 
   useEffect(() => { if (active) fetchData(); }, [active, fetchData]);
 
@@ -328,7 +281,7 @@ function PlanTab({ active, year }: { active: boolean; year: number }) {
     } finally { setLoading(false); }
   };
 
-  const columns: ColumnsType<any> = [
+  const columns: SemiColumnsType<any> = [
     { title: '任务来源', dataIndex: 'source', width: 110 },
     { title: '任务节点/服务项', dataIndex: 'node', width: 180 },
     { title: '任务数', dataIndex: 'taskCount', width: 100 },
@@ -338,18 +291,21 @@ function PlanTab({ active, year }: { active: boolean; year: number }) {
   ];
 
   return (
-    <div>
-      <Space style={{ marginBottom: 12 }} wrap>
-        <Select placeholder="全部来源" allowClear style={{ width: 140 }} value={source} onChange={setSource}
-          options={[{ value: '新签', label: '新签' }, { value: '客户服务', label: '客户服务' }]} />
-        <Select placeholder="全部状态" allowClear style={{ width: 140 }} value={status} onChange={setStatus}
-          options={[{ value: '待下发', label: '待下发' }, { value: '部分下发', label: '部分下发' }, { value: '已下发', label: '已下发' }]} />
-        <Button onClick={fetchData}>查询</Button>
-        <Button icon={<ReloadOutlined />} onClick={onRegenerate} loading={loading}>生成/刷新计划</Button>
-        <Button type="primary" icon={<ThunderboltOutlined />} onClick={onDispatch}>一键下发</Button>
-      </Space>
-      <Table size="small" rowKey={(r) => `${r.source}-${r.node}`} loading={loading} dataSource={rows} columns={columns} pagination={false} />
-    </div>
+    <SemiDataPage>
+      <SemiStickyFilter>
+        <Space wrap>
+          <ListFilterControl name="businessStatus"><Select placeholder="全部状态" allowClear style={{ width: 140 }} value={status} onChange={setStatus}
+            options={[{ value: '待下发', label: '待下发' }, { value: '部分下发', label: '部分下发' }, { value: '已下发', label: '已下发' }]} /></ListFilterControl>
+          <Button onClick={fetchData}>查询</Button>
+          <Button icon={<ReloadOutlined />} onClick={onRegenerate} loading={loading}>生成/刷新计划</Button>
+          <Button type="primary" icon={<ThunderboltOutlined />} onClick={onDispatch}>一键下发</Button>
+        </Space>
+      </SemiStickyFilter>
+      <SemiTableCard>
+        <FreezableTable size="small" rowKey={(r) => `${r.source}-${r.node}`} loading={loading} dataSource={rows}
+          columns={columns} freezeOptions={[]} frozenColumnKeys={[]} scrollX={720} topOffset={0} fillViewport pagination={false} />
+      </SemiTableCard>
+    </SemiDataPage>
   );
 }
 
@@ -359,9 +315,9 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
   const [rows, setRows] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState({ pageNum: 1, pageSize: 20 });
+  const sorting = useRecordSort(() => setPage(p => ({ ...p, pageNum: 1 })));
   const [status, setStatus] = useState<string>();
   const [customerName, setCustomerName] = useState('');
-  const [source, setSource] = useState<string>();
   const [moduleKeyword, setModuleKeyword] = useState('');
   const [manager, setManager] = useState<string>();
   const [managers, setManagers] = useState<ManagerOption[]>([]);
@@ -377,60 +333,42 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
   }, []);
 
   const fetchData = useCallback(() => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    getMyDispatchTasks({
+    getMyDispatchTasks({ ...sorting.query,
       ...page,
       businessStatus: status,
       customerName,
-      source,
+      source: '新签',
       moduleKeyword,
-      responsible: manager,
+      'params[dataScope]': manager ? `user:${manager}` : undefined,
       taskYear: year,
     })
-      .then((res: any) => { setRows(res.rows || []); setTotal(res.total || 0); })
+      .then((res: any) => { if (!isCurrent()) return; setRows(res.rows || []); setTotal(res.total || 0); })
       .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [page, status, customerName, source, moduleKeyword, manager, year]);
+      .finally(() => { if (isCurrent()) setLoading(false); });
+  }, [sorting.query, sorting.beginRequest, page, status, customerName, moduleKeyword, manager, year]);
 
   useEffect(() => { if (active) fetchData(); }, [active, fetchData]);
 
   const openProcess = (row: any) => {
     setEditing(row);
     form.resetFields();
-    if (row.source === '客户服务') {
-      form.setFieldsValue({
-        completionMethod: undefined,
-        completionTime: undefined,
-        contact: '',
-        visitEmailFeedbackTime: undefined,
-        remainingIssues: '',
-      });
-    } else {
-      form.setFieldsValue({
-        processTime: row.processTime ? dayjs(row.processTime) : dayjs(),
-        processDesc: row.processDesc || '',
-        submitPath: row.submitPath || '',
-      });
-    }
+    form.setFieldsValue({
+      processTime: row.processTime ? dayjs(row.processTime) : dayjs(),
+      processDesc: row.processDesc || '',
+      submitPath: row.submitPath || '',
+    });
   };
 
   const saveProcess = () => {
     form.validateFields().then((v) => {
-      const payload = editing.source === '客户服务'
-        ? {
-            id: editing.id,
-            completionMethod: v.completionMethod as '现场' | '远程',
-            completionTime: v.completionTime.format('YYYY-MM-DD'),
-            contact: v.contact.trim(),
-            visitEmailFeedbackTime: v.visitEmailFeedbackTime?.format('YYYY-MM-DD'),
-            remainingIssues: v.remainingIssues?.trim(),
-          }
-        : {
-            id: editing.id,
-            processTime: v.processTime.format('YYYY-MM-DD'),
-            processDesc: v.processDesc,
-            submitPath: v.submitPath,
-          };
+      const payload = {
+        id: editing.id,
+        processTime: v.processTime.format('YYYY-MM-DD'),
+        processDesc: v.processDesc,
+        submitPath: v.submitPath,
+      };
       return processDispatchTask(payload).then((res: any) => {
         message.success(res.msg || '处理成功');
         setEditing(null);
@@ -469,32 +407,24 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
   ];
 
   return (
-    <div>
-      <Space style={{ marginBottom: 12 }} wrap>
-        <Select placeholder="全部状态" allowClear style={{ width: 130 }} value={status} onChange={(v) => { setStatus(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
+    <div className="crm-fixed-page">
+      <SemiFilterGrid style={{ marginBottom: 12 }}>
+        <SemiFilterItem label="状态"><ListFilterControl name="businessStatus"><Select placeholder="全部状态" allowClear style={{ width: '100%' }} value={status} onChange={(v) => { setStatus(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
           options={[
             { value: '已超期', label: '已超期' },
             { value: '即将到期', label: '即将到期' },
             { value: '待处理', label: '待处理' },
             { value: '未触发', label: '未触发' },
             { value: '已完成', label: '已完成' },
-          ]} />
-        <Select placeholder="全部客户经理" allowClear showSearch style={{ width: 160 }} value={manager}
-          filterOption={(input, opt) => (opt?.label as string)?.includes(input)}
-          onChange={(v) => { setManager(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
-          options={managers.map((m) => ({ value: m.nickName, label: m.nickName }))} />
-        <Input.Search placeholder="搜索客户" allowClear style={{ width: 170 }}
-          onSearch={(v) => { setCustomerName(v); setPage((p) => ({ ...p, pageNum: 1 })); }} />
-        <Select placeholder="全部任务来源" allowClear style={{ width: 170 }} value={source}
-          onChange={(v) => { setSource(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
-          options={[
-            { value: '新签', label: '新签' },
-            { value: '客户服务', label: '客户服务' },
-          ]} />
-        <Input.Search placeholder="搜索模块/服务项" allowClear style={{ width: 190 }}
-          onSearch={(v) => { setModuleKeyword(v); setPage((p) => ({ ...p, pageNum: 1 })); }} />
-      </Space>
-      <Table size="small" rowKey={(r) => `${r.source}:${r.id}`} loading={loading} dataSource={rows} columns={columns} scroll={{ x: 1300 }}
+          ]} /></ListFilterControl></SemiFilterItem>
+        <SemiFilterItem label="客户经理"><ManagerFilter options={managers} value={manager}
+          onChange={value => { setManager(value || undefined); setPage(p => ({ ...p, pageNum: 1 })); }} /></SemiFilterItem>
+        <SemiFilterItem label="客户名称"><ListFilterControl name="customerName" api="/crm/dispatch/myTasks" text><Input.Search placeholder="搜索客户" allowClear
+          onSearch={(v) => { setCustomerName(v); setPage((p) => ({ ...p, pageNum: 1 })); }} /></ListFilterControl></SemiFilterItem>
+        <SemiFilterItem label="产品模块/服务项"><ListFilterControl name="productMode" api="/crm/dispatch/myTasks" text><Input.Search placeholder="搜索模块/服务项" allowClear
+          onSearch={(v) => { setModuleKeyword(v); setPage((p) => ({ ...p, pageNum: 1 })); }} /></ListFilterControl></SemiFilterItem>
+      </SemiFilterGrid>
+      <Table className="crm-fixed-table" size="small" rowKey={(r) => `${r.source}:${r.id}`} loading={loading} dataSource={rows} columns={sorting.columns(columns)} scroll={{ x: 1300, y: '100%' }}
         pagination={{
           current: page.pageNum, pageSize: page.pageSize, total, showSizeChanger: true,
           pageSizeOptions: ['20', '50', '100'],
@@ -509,57 +439,15 @@ function MineTab({ active, message, year }: { active: boolean; message: any; yea
           </div>
         )}
         <Form form={form} layout="vertical">
-          {editing?.source === '客户服务' ? (
-            <>
-              <Form.Item label="客户经理">
-                <Input value={editing.responsible || ''} disabled />
-              </Form.Item>
-              <Form.Item label="客户名称">
-                <Input value={editing.customerName || ''} disabled />
-              </Form.Item>
-              <Form.Item label="服务类型">
-                <Input value={editing.taskName === '问题追踪' ? '问题追踪记录表' : (editing.taskName || '')} disabled />
-              </Form.Item>
-              <Form.Item name="completionMethod" label="完成方式" rules={[{ required: true, message: '请选择完成方式' }]}>
-                <Select placeholder="请选择现场或远程" options={[
-                  { value: '现场', label: '现场' },
-                  { value: '远程', label: '远程' },
-                ]} />
-              </Form.Item>
-              <Form.Item name="completionTime" label="完成时间" rules={[{ required: true, message: '请选择完成时间' }]}>
-                <DatePicker
-                  style={{ width: '100%' }}
-                  disabledDate={(current) => !!current && current.startOf('day').isAfter(dayjs().startOf('day'))}
-                />
-              </Form.Item>
-              <Form.Item name="contact" label="客户对接人" rules={[
-                { required: true, message: '请填写客户对接人' },
-                { whitespace: true, message: '客户对接人不能为空' },
-              ]}>
-                <Input maxLength={255} placeholder="请输入客户对接人" />
-              </Form.Item>
-              {editing.taskName === '回访' && (
-                <Form.Item name="visitEmailFeedbackTime" label="回访邮件反馈时间" rules={[{ required: true, message: '请选择回访邮件反馈时间' }]}>
-                  <DatePicker style={{ width: '100%' }} />
-                </Form.Item>
-              )}
-              <Form.Item name="remainingIssues" label="遗留事项" rules={[{ max: 1000, message: '遗留事项不能超过1000字' }]}>
-                <Input.TextArea rows={3} maxLength={1000} showCount placeholder="选填，不影响提交" />
-              </Form.Item>
-            </>
-          ) : (
-            <>
-              <Form.Item name="processTime" label="处理时间" rules={[{ required: true, message: '请选择处理时间' }]}>
-                <DatePicker style={{ width: '100%' }} />
-              </Form.Item>
-              <Form.Item name="processDesc" label="处理描述" rules={[{ required: true, message: '请填写处理描述' }]}>
-                <Input.TextArea rows={3} placeholder="例如：已完成客户新签意向确认……" />
-              </Form.Item>
-              <Form.Item name="submitPath" label="提交物路径" rules={[{ required: true, message: '请填写提交物路径' }]}>
-                <Input placeholder="例如：Z:\客服二部\2026任务\客户A\新签意向确认.pdf" />
-              </Form.Item>
-            </>
-          )}
+          <Form.Item name="processTime" label="处理时间" rules={[{ required: true, message: '请选择处理时间' }]}>
+            <DatePicker style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="processDesc" label="处理描述" rules={[{ required: true, message: '请填写处理描述' }]}>
+            <Input.TextArea rows={3} placeholder="例如：已完成客户新签意向确认……" />
+          </Form.Item>
+          <Form.Item name="submitPath" label="提交物路径" rules={[{ required: true, message: '请填写提交物路径' }]}>
+            <Input placeholder="例如：Z:\客服二部\2026任务\客户A\新签意向确认.pdf" />
+          </Form.Item>
         </Form>
       </Modal>
     </div>
@@ -571,17 +459,18 @@ function LedgerTab({ active, message, year }: { active: boolean; message: any; y
   const [rows, setRows] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState({ pageNum: 1, pageSize: 20 });
-  const [source, setSource] = useState<string>();
+  const sorting = useRecordSort(() => setPage(p => ({ ...p, pageNum: 1 })));
   const [keyword, setKeyword] = useState('');
   const [loading, setLoading] = useState(false);
 
   const fetchData = useCallback(() => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    getDispatchLedger({ ...page, source, keyword, taskYear: year })
-      .then((res: any) => { setRows(res.rows || []); setTotal(res.total || 0); })
+    getDispatchLedger({ ...sorting.query, ...page, source: '新签', keyword, taskYear: year })
+      .then((res: any) => { if (!isCurrent()) return; setRows(res.rows || []); setTotal(res.total || 0); })
       .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [page, source, keyword, year]);
+      .finally(() => { if (isCurrent()) setLoading(false); });
+  }, [sorting.query, sorting.beginRequest, page, keyword, year]);
 
   useEffect(() => { if (active) fetchData(); }, [active, fetchData]);
 
@@ -611,14 +500,12 @@ function LedgerTab({ active, message, year }: { active: boolean; message: any; y
   ];
 
   return (
-    <div>
+    <div className="crm-fixed-page">
       <Space style={{ marginBottom: 12 }} wrap>
-        <Input.Search placeholder="搜索客户/负责人/任务/模块" allowClear style={{ width: 260 }}
-          onSearch={(v) => { setKeyword(v); setPage((p) => ({ ...p, pageNum: 1 })); }} />
-        <Select placeholder="全部来源" allowClear style={{ width: 140 }} value={source} onChange={(v) => { setSource(v); setPage((p) => ({ ...p, pageNum: 1 })); }}
-          options={[{ value: '新签', label: '新签' }, { value: '客户服务', label: '客户服务' }]} />
+        <ListFilterControl name="keyword" api="/crm/dispatch/ledger" text><Input.Search placeholder="搜索客户/负责人/任务/模块" allowClear style={{ width: 260 }}
+          onSearch={(v) => { setKeyword(v); setPage((p) => ({ ...p, pageNum: 1 })); }} /></ListFilterControl>
       </Space>
-      <Table size="small" rowKey={(r) => `${r.source}:${r.id}`} loading={loading} dataSource={rows} columns={columns} scroll={{ x: 1400 }}
+      <Table className="crm-fixed-table" size="small" rowKey={(r) => `${r.source}:${r.id}`} loading={loading} dataSource={rows} columns={sorting.columns(columns)} scroll={{ x: 1400, y: '100%' }}
         pagination={{
           current: page.pageNum, pageSize: page.pageSize, total, showSizeChanger: true,
           pageSizeOptions: ['20', '50', '100'],

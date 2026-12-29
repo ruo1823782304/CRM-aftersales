@@ -1,12 +1,18 @@
 package com.ruoyi.system.service.impl;
 
+import com.ruoyi.system.utils.CrmCustomerNames;
+
 import java.util.List;
+import com.ruoyi.common.core.domain.entity.SysUser;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.system.domain.CrmMojiadi;
 import com.ruoyi.system.mapper.CrmCustomerMapper;
 import com.ruoyi.system.mapper.CrmMojiadiMapper;
+import com.ruoyi.system.mapper.SysUserMapper;
 import com.ruoyi.system.service.ICrmMojiadiService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
 import com.ruoyi.common.utils.SecurityUtils;
@@ -23,6 +29,9 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
 
     @Autowired
     private CrmCustomerMapper customerMapper;
+
+    @Autowired
+    private SysUserMapper userMapper;
 
     @Autowired
     private ICrmWeeklyReportService weeklyReportService;
@@ -48,6 +57,10 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
     @Override
     public int insert(CrmMojiadi mojiadi)
     {
+        if (mojiadi.getBeforeCustomerName() != null && !mojiadi.getBeforeCustomerName().isBlank())
+            mojiadi.setBeforeCustomerName(CrmCustomerNames.require(mojiadi.getBeforeCustomerName()));
+        if (mojiadi.getAfterCustomerName() != null && !mojiadi.getAfterCustomerName().isBlank())
+            mojiadi.setAfterCustomerName(CrmCustomerNames.require(mojiadi.getAfterCustomerName()));
         fillResponsibleUserId(mojiadi);
         mojiadi.setCreateTime(DateUtils.getNowDate());
         int rows = mojiadiMapper.insertMojiadi(mojiadi);
@@ -68,6 +81,33 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int completeOwnNewRecords()
+    {
+        Long userId = SecurityUtils.getUserId();
+        SysUser user = userMapper.selectUserById(userId);
+        String nickName = user == null ? null : trimToNull(user.getNickName());
+        if (nickName == null || !"0".equals(user.getDelFlag()) || !"0".equals(user.getStatus()))
+        {
+            throw new ServiceException("无法识别当前登录用户的客户经理姓名");
+        }
+        int rows;
+        if (com.ruoyi.system.utils.CrmRoleLevelUtils.isAdmin()
+            || com.ruoyi.system.utils.CrmRoleLevelUtils.isDataEntry(user))
+        {
+            CrmMojiadi query = new CrmMojiadi();
+            com.ruoyi.system.utils.CrmDataScopeUtils.setResponsibleScope(query);
+            rows = mojiadiMapper.completeScopedNewRecords(query);
+        }
+        else rows = mojiadiMapper.completeOwnNewRecords(userId, nickName);
+        if (rows > 0)
+        {
+            weeklyReportService.recordUpdate(userId, nickName, "mojiadi", rows);
+        }
+        return rows;
+    }
+
+    @Override
     public int deleteByIds(Long[] ids)
     {
         int rows = mojiadiMapper.deleteByIds(ids);
@@ -78,6 +118,10 @@ public class CrmMojiadiServiceImpl implements ICrmMojiadiService
     @Override
     public int importInsert(CrmMojiadi mojiadi)
     {
+        if (mojiadi.getBeforeCustomerName() != null && !mojiadi.getBeforeCustomerName().isBlank())
+            mojiadi.setBeforeCustomerName(CrmCustomerNames.require(mojiadi.getBeforeCustomerName()));
+        if (mojiadi.getAfterCustomerName() != null && !mojiadi.getAfterCustomerName().isBlank())
+            mojiadi.setAfterCustomerName(CrmCustomerNames.require(mojiadi.getAfterCustomerName()));
         fillResponsibleUserId(mojiadi);
         mojiadi.setCreateTime(DateUtils.getNowDate());
         int rows = mojiadiMapper.insertMojiadi(mojiadi);

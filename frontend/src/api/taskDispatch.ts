@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface DispatchContractQuery {
+export interface DispatchContractQuery extends SortQuery {
   taskName?: string;
   customerName?: string;
   productMode?: string;
@@ -10,7 +11,8 @@ export interface DispatchContractQuery {
   pageSize?: number;
 }
 
-export interface DispatchTaskQuery {
+export interface DispatchTaskQuery extends SortQuery {
+  'params[dataScope]'?: string;
   source?: string;
   status?: string;
   businessStatus?: string;

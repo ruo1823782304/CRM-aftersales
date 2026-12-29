@@ -10,6 +10,8 @@ import com.ruoyi.system.domain.SysConfig;
  */
 public interface ISysConfigService
 {
+    String SIDEBAR_THEME_KEY = "crm.sidebar.theme";
+
     /**
      * 查询参数配置信息
      * 

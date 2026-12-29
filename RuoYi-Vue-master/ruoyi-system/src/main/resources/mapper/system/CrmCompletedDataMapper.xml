@@ -33,15 +33,29 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <insert id="insertCrmCompletedData" parameterType="CrmCompletedData" useGeneratedKeys="true" keyProperty="id">
-        insert into crm_completed_data (upload_id, batch_no, sheet_type, row_index, data_json, responsible, create_time)
-        values (#{uploadId}, #{batchNo}, #{sheetType}, #{rowIndex}, #{dataJson}, #{responsible}, now())
+        insert into crm_completed_data (upload_id, batch_no, sheet_type, row_index, data_json, responsible, responsible_user_id, create_time)
+        values (#{uploadId}, #{batchNo}, #{sheetType}, #{rowIndex}, #{dataJson}, #{responsible}, #{responsibleUserId}, now())
     </insert>
 
+    <update id="updateCrmCompletedData" parameterType="CrmCompletedData">
+        update crm_completed_data
+        set data_json = #{dataJson},
+            responsible = #{responsible},
+            responsible_user_id = #{responsibleUserId}
+        where id = #{id}
+    </update>
+
+    <update id="moveToUpload">
+        update crm_completed_data
+        set upload_id = #{uploadId}, batch_no = #{batchNo}, row_index = #{rowIndex}
+        where id = #{id}
+    </update>
+
     <insert id="batchInsert">
-        insert into crm_completed_data (upload_id, batch_no, sheet_type, row_index, data_json, responsible, create_time)
+        insert into crm_completed_data (upload_id, batch_no, sheet_type, row_index, data_json, responsible, responsible_user_id, create_time)
         values
         <foreach collection="list" item="item" separator=",">
-            (#{item.uploadId}, #{item.batchNo}, #{item.sheetType}, #{item.rowIndex}, #{item.dataJson}, #{item.responsible}, now())
+            (#{item.uploadId}, #{item.batchNo}, #{item.sheetType}, #{item.rowIndex}, #{item.dataJson}, #{item.responsible}, #{item.responsibleUserId}, now())
         </foreach>
     </insert>
 
@@ -51,5 +65,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <delete id="deleteByBatchNo">
         delete from crm_completed_data where batch_no = #{batchNo}
+    </delete>
+    <delete id="deleteByIds">
+        delete from crm_completed_data where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
     </delete>
 </mapper>

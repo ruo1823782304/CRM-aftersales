@@ -26,6 +26,74 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         limit 1
     </select>
 
+    <!-- 员工汇总只取本人归属，兼容历史姓名字段，不读取全局统计。 -->
+    <select id="selectPersonalSummary" resultType="map">
+        select 'contract' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time), 0) as changed
+        from crm_contract where (responsible_user_id = #{userId} or (responsible_user_id is null and #{nickName} != '' and responsible = #{nickName}))
+        union all
+        select 'invoice' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time), 0) as changed
+        from crm_invoice where (responsible_user_id = #{userId} or (responsible_user_id is null and #{nickName} != '' and responsible = #{nickName}))
+        union all
+        select 'payment' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time), 0) as changed
+        from crm_payment where (responsible_user_id = #{userId} or (responsible_user_id is null and #{nickName} != '' and responsible = #{nickName}))
+        union all
+        select 'issue' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time), 0) as changed
+        from crm_issue where (primary_responsible_user_id = #{userId} or (primary_responsible_user_id is null and #{nickName} != '' and primary_responsible = #{nickName}))
+        union all
+        select 'patch' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time), 0) as changed
+        from crm_patch where (service_manager_user_id = #{userId} or (service_manager_user_id is null and #{nickName} != '' and service_manager = #{nickName}))
+        union all
+        select 'customer_service' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time), 0) as changed
+        from crm_customer_service where (responsible_user_id = #{userId} or (responsible_user_id is null and #{nickName} != '' and responsible = #{nickName}))
+        union all
+        select 'handover' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time), 0) as changed
+        from crm_project_handover where (responsible_user_id = #{userId} or (responsible_user_id is null and #{nickName} != '' and service_manager = #{nickName}))
+        union all
+        select 'mojiadi' as moduleType, count(*) as stock,
+            0 as added,
+            coalesce(sum(focus_type = '本周新增'), 0) as changed
+        from crm_mojiadi where (responsible_user_id = #{userId} or (responsible_user_id is null and #{nickName} != '' and service_manager = #{nickName}))
+        union all
+        select 'business_promotion' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time), 0) as changed
+        from crm_business_promotion where promotion_type='制度升级' and (responsible_user_id = #{userId} or (responsible_user_id is null and #{nickName} != '' and service_manager = #{nickName}))
+        union all
+        select 'business_lead' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time &gt; create_time), 0) as changed
+        from crm_business_lead where (find_in_set(cast(#{userId} as char), responsible_user_ids) &gt; 0 or ((responsible_user_ids is null or responsible_user_ids = '') and (responsible_user_id = #{userId} or (responsible_user_id is null and #{nickName} != '' and customer_relation_owner = #{nickName}))))
+        union all
+        select 'bid_info' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time), 0) as changed
+        from crm_bid_info where (responsible_user_id = #{userId} or (responsible_user_id is null and #{nickName} != '' and customer_relation_owner = #{nickName}))
+        union all
+        select 'market_research' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}),0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time),0) as changed
+        from crm_market_research_record where responsible_user_id=#{userId}
+        union all
+        select 'project_forecast' as moduleType, count(*) as stock,
+            coalesce(sum(create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}), 0) as added,
+            coalesce(sum(update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time &gt; create_time), 0) as changed
+        from crm_project_forecast where (customer_manager_user_id = #{userId})
+    </select>
+
     <!-- 各模块总数统计 -->
     <select id="countContractTotal" resultType="int">
         select count(*) from crm_contract
@@ -57,6 +125,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="countBusinessLeadTotal" resultType="int">
         select count(*) from crm_business_lead
     </select>
+    <select id="countProjectForecastTotal" resultType="int">
+        select count(*) from crm_project_forecast
+    </select>
     <!-- 摸家底周报仅统计「本周新增」 -->
     <select id="countMojiadiThisWeekAdjust" resultType="int">
         select count(*) from crm_mojiadi where focus_type = '本周新增'
@@ -85,10 +156,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select count(*) from crm_project_handover where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
     </select>
     <select id="countBusinessPromotionNewByWeek" resultType="int">
-        select count(*) from crm_business_promotion where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+        select count(*) from crm_business_promotion where promotion_type='制度升级' and create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
     </select>
     <select id="countBusinessLeadNewByWeek" resultType="int">
         select count(*) from crm_business_lead where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
+    </select>
+    <select id="countProjectForecastNewByWeek" resultType="int">
+        select count(*) from crm_project_forecast where create_time &gt;= #{weekStart} and create_time &lt; #{weekEnd}
     </select>
 
     <!-- 各模块本周变更（按 update_time，且 update_time != create_time） -->
@@ -114,10 +188,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select count(*) from crm_project_handover where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
     </select>
     <select id="countBusinessPromotionChangedByWeek" resultType="int">
-        select count(*) from crm_business_promotion where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
+        select count(*) from crm_business_promotion where promotion_type='制度升级' and update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time != create_time
     </select>
     <select id="countBusinessLeadChangedByWeek" resultType="int">
         select count(*) from crm_business_lead where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time &gt; create_time
+    </select>
+    <select id="countProjectForecastChangedByWeek" resultType="int">
+        select count(*) from crm_project_forecast where update_time &gt;= #{weekStart} and update_time &lt; #{weekEnd} and update_time &gt; create_time
     </select>
 
     <insert id="insertCrmWeeklyTrend" parameterType="CrmWeeklyTrend" useGeneratedKeys="true" keyProperty="id">

@@ -9,7 +9,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="productModule"   column="product_module"    />
         <result property="patchVersion"    column="patch_version"     />
         <result property="version"         column="version"           />
-        <result property="opsPatchVersion" column="ops_patch_version" />
         <result property="suggestUpdateTime" column="suggest_update_time" />
         <result property="customerTypeList" column="customer_type_list" />
         <result property="status"          column="status"            />
@@ -19,7 +18,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="selectCrmPatchTaskVo">
-        select id, product_module, patch_version, version, ops_patch_version,
+        select id, product_module, patch_version, version,
                suggest_update_time, customer_type_list, status, create_by, create_time, update_time
         from crm_patch_task
     </sql>
@@ -27,6 +26,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectCrmPatchTaskList" parameterType="CrmPatchTask" resultMap="CrmPatchTaskResult">
         <include refid="selectCrmPatchTaskVo"/>
         <where>
+            <if test="params.responsibleUserIdScope != null">
+                and (exists (select 1 from sys_user owner where binary owner.user_name=binary crm_patch_task.create_by and owner.user_id in
+                <foreach collection="params.responsibleUserIdScope" item="uid" open="(" separator="," close=")">#{uid}</foreach>)
+                or exists (select 1 from crm_patch_task_detail detail where detail.task_id=crm_patch_task.id and detail.service_manager in
+                <foreach collection="params.responsibleScope" item="name" open="(" separator="," close=")">#{name}</foreach>))
+            </if>
             <if test="productModule != null and productModule != ''"> and product_module = #{productModule}</if>
             <if test="patchVersion != null and patchVersion != ''"> and patch_version like concat('%', #{patchVersion}, '%')</if>
             <if test="version != null and version != ''"> and version = #{version}</if>
@@ -48,7 +53,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="productModule != null and productModule != ''">product_module,</if>
             <if test="patchVersion != null and patchVersion != ''">patch_version,</if>
             <if test="version != null and version != ''">version,</if>
-            <if test="opsPatchVersion != null">ops_patch_version,</if>
             <if test="suggestUpdateTime != null">suggest_update_time,</if>
             <if test="customerTypeList != null">customer_type_list,</if>
             <if test="status != null and status != ''">status,</if>
@@ -59,7 +63,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="productModule != null and productModule != ''">#{productModule},</if>
             <if test="patchVersion != null and patchVersion != ''">#{patchVersion},</if>
             <if test="version != null and version != ''">#{version},</if>
-            <if test="opsPatchVersion != null">#{opsPatchVersion},</if>
             <if test="suggestUpdateTime != null">#{suggestUpdateTime},</if>
             <if test="customerTypeList != null">#{customerTypeList},</if>
             <if test="status != null and status != ''">#{status},</if>
@@ -71,12 +74,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateCrmPatchTask" parameterType="CrmPatchTask">
         update crm_patch_task
         <trim prefix="SET" suffixOverrides=",">
-            <if test="productModule != null">product_module = #{productModule},</if>
-            <if test="patchVersion != null">patch_version = #{patchVersion},</if>
-            <if test="version != null">version = #{version},</if>
-            <if test="opsPatchVersion != null">ops_patch_version = #{opsPatchVersion},</if>
-            <if test="suggestUpdateTime != null">suggest_update_time = #{suggestUpdateTime},</if>
-            <if test="customerTypeList != null">customer_type_list = #{customerTypeList},</if>
+            <if test="productModule != null or _parameter.isFieldCleared('productModule')">product_module = #{productModule},</if>
+            <if test="patchVersion != null or _parameter.isFieldCleared('patchVersion')">patch_version = #{patchVersion},</if>
+            <if test="version != null or _parameter.isFieldCleared('version')">version = #{version},</if>
+            <if test="suggestUpdateTime != null or _parameter.isFieldCleared('suggestUpdateTime')">suggest_update_time = #{suggestUpdateTime},</if>
+            <if test="customerTypeList != null or _parameter.isFieldCleared('customerTypeList')">customer_type_list = #{customerTypeList},</if>
             <if test="status != null and status != ''">status = #{status},</if>
             update_time = NOW(),
         </trim>

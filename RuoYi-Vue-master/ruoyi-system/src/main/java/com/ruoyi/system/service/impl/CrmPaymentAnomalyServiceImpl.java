@@ -7,6 +7,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
+import com.ruoyi.common.core.domain.entity.SysUser;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +20,10 @@ import com.ruoyi.system.domain.CrmPaymentAnomaly;
 import com.ruoyi.system.mapper.CrmPaymentAnomalyMapper;
 import com.ruoyi.system.mapper.CrmPaymentMapper;
 import com.ruoyi.system.service.ICrmPaymentAnomalyService;
+import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+import com.ruoyi.system.utils.CrmResponsibleUserUtils;
+import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
  * 回款异常Service业务层处理
@@ -33,13 +40,41 @@ public class CrmPaymentAnomalyServiceImpl implements ICrmPaymentAnomalyService
     @Override
     public List<CrmPaymentAnomaly> selectAnomalyList(CrmPaymentAnomaly query)
     {
-        return anomalyMapper.selectAnomalyList(query);
+        List<CrmPaymentAnomaly> rows = anomalyMapper.selectAnomalyList(query);
+        Set<Long> delegatedIds = CrmNamedDataExemption.currentDelegatedTargetUserIds(
+            CrmNamedDataExemption.MODULE_PAYMENT);
+        rows.forEach(row -> fillRowPermissions(row, delegatedIds));
+        return rows;
     }
 
     @Override
     public CrmPaymentAnomaly selectAnomalyById(Long id)
     {
-        return anomalyMapper.selectAnomalyById(id);
+        CrmPaymentAnomaly row = anomalyMapper.selectAnomalyById(id);
+        fillRowPermissions(row, CrmNamedDataExemption.currentDelegatedTargetUserIds(
+            CrmNamedDataExemption.MODULE_PAYMENT));
+        return row;
+    }
+
+    @Override
+    public int saveDraft(CrmPaymentAnomaly anomaly)
+    {
+        CrmPaymentAnomaly existing = requireExisting(anomaly == null ? null : anomaly.getId());
+        Long ownerId = resolveOwnerId(existing);
+        if (!canEdit(ownerId, existing.getStatus()))
+        {
+            throw new ServiceException("无权修改该回款异常记录，或记录状态已变化");
+        }
+        if (isBlank(anomaly.getAnomalyCategory()) || isBlank(anomaly.getAnomalyDetail()))
+        {
+            throw new ServiceException("异常类别和异常明细不能为空");
+        }
+        CrmPaymentAnomaly update = new CrmPaymentAnomaly();
+        update.setId(existing.getId());
+        update.setAnomalyCategory(anomaly.getAnomalyCategory().trim());
+        update.setAnomalyDetail(anomaly.getAnomalyDetail().trim());
+        update.setUpdateTime(DateUtils.getNowDate());
+        return anomalyMapper.updateAnomaly(update);
     }
 
     private String nowStr() {
@@ -56,10 +91,19 @@ public class CrmPaymentAnomalyServiceImpl implements ICrmPaymentAnomalyService
     @Override
     public int submitProgress(CrmPaymentAnomaly anomaly)
     {
+        CrmPaymentAnomaly existing = requireExisting(anomaly == null ? null : anomaly.getId());
+        Long ownerId = resolveOwnerId(existing);
+        if (!canSubmit(ownerId, existing.getStatus()))
+        {
+            throw new ServiceException("只能提交本人且状态为待提交的回款异常记录");
+        }
+        if (isBlank(anomaly.getProgress()))
+        {
+            throw new ServiceException("目前进度不能为空");
+        }
         String username = SecurityUtils.getUsername();
         String entry = nowStr() + " " + username + "：" + anomaly.getProgress().trim();
-        CrmPaymentAnomaly existing = anomalyMapper.selectAnomalyById(anomaly.getId());
-        anomaly.setProgress(appendHistory(existing != null ? existing.getProgress() : null, entry));
+        anomaly.setProgress(appendHistory(existing.getProgress(), entry));
         anomaly.setStatus("已提交");
         anomaly.setUpdateTime(DateUtils.getNowDate());
         return anomalyMapper.updateAnomaly(anomaly);
@@ -68,10 +112,19 @@ public class CrmPaymentAnomalyServiceImpl implements ICrmPaymentAnomalyService
     @Override
     public int submitNote(CrmPaymentAnomaly anomaly)
     {
+        CrmPaymentAnomaly existing = requireExisting(anomaly == null ? null : anomaly.getId());
+        Long ownerId = resolveOwnerId(existing);
+        if (!canProcess(ownerId, existing.getStatus()))
+        {
+            throw new ServiceException("无权处理该回款异常记录，或记录状态已变化");
+        }
+        if (isBlank(anomaly.getLeaderNote()))
+        {
+            throw new ServiceException("处理意见不能为空");
+        }
         String username = SecurityUtils.getUsername();
         String entry = nowStr() + " " + username + "：" + anomaly.getLeaderNote().trim();
-        CrmPaymentAnomaly existing = anomalyMapper.selectAnomalyById(anomaly.getId());
-        anomaly.setLeaderNote(appendHistory(existing != null ? existing.getLeaderNote() : null, entry));
+        anomaly.setLeaderNote(appendHistory(existing.getLeaderNote(), entry));
         anomaly.setStatus("已批注");
         anomaly.setUpdateTime(DateUtils.getNowDate());
         return anomalyMapper.updateAnomaly(anomaly);
@@ -80,8 +133,16 @@ public class CrmPaymentAnomalyServiceImpl implements ICrmPaymentAnomalyService
     @Override
     public int dispatch(Long id, String leaderNote)
     {
-        CrmPaymentAnomaly existing = anomalyMapper.selectAnomalyById(id);
-        if (existing == null) return 0;
+        CrmPaymentAnomaly existing = requireExisting(id);
+        Long ownerId = resolveOwnerId(existing);
+        if (!canProcess(ownerId, existing.getStatus()))
+        {
+            throw new ServiceException("无权处理该回款异常记录，或记录状态已变化");
+        }
+        if (isBlank(leaderNote))
+        {
+            throw new ServiceException("处理意见不能为空");
+        }
         String username = SecurityUtils.getUsername();
         String entry = nowStr() + " " + username + "：" + leaderNote.trim();
         CrmPaymentAnomaly upd = new CrmPaymentAnomaly();
@@ -92,13 +153,98 @@ public class CrmPaymentAnomalyServiceImpl implements ICrmPaymentAnomalyService
         return anomalyMapper.updateAnomaly(upd);
     }
 
+    private CrmPaymentAnomaly requireExisting(Long id)
+    {
+        CrmPaymentAnomaly existing = id == null ? null : anomalyMapper.selectAnomalyById(id);
+        if (existing == null)
+        {
+            throw new ServiceException("回款异常记录不存在");
+        }
+        return existing;
+    }
+
+    private Long resolveOwnerId(CrmPaymentAnomaly row)
+    {
+        return row.getResponsibleUserId() != null ? row.getResponsibleUserId()
+            : CrmResponsibleUserUtils.resolveUserIdByNickName(row.getResponsible());
+    }
+
+    private boolean canEdit(Long ownerId, String status)
+    {
+        return canEdit(ownerId, status, CrmNamedDataExemption.isCurrentDelegatedTarget(
+            CrmNamedDataExemption.MODULE_PAYMENT, ownerId));
+    }
+
+    private boolean canEdit(Long ownerId, String status, boolean delegated)
+    {
+        if (!"待提交".equals(status) || ownerId == null) return false;
+        SysUser current = CrmRoleLevelUtils.getCurrentResolvedUser();
+        return current != null && (current.getUserId().equals(ownerId)
+            || isWorkflowSuper(ownerId)
+            || delegated);
+    }
+
+    private boolean canSubmit(Long ownerId, String status)
+    {
+        return canSubmit(ownerId, status, CrmNamedDataExemption.isCurrentDelegatedTarget(
+            CrmNamedDataExemption.MODULE_PAYMENT, ownerId));
+    }
+
+    private boolean canSubmit(Long ownerId, String status, boolean delegated)
+    {
+        if (!"待提交".equals(status) || ownerId == null) return false;
+        SysUser current = CrmRoleLevelUtils.getCurrentResolvedUser();
+        return current != null && (current.getUserId().equals(ownerId) || isWorkflowSuper(ownerId) || delegated);
+    }
+
+    private boolean canProcess(Long ownerId, String status)
+    {
+        return canProcess(ownerId, status, CrmNamedDataExemption.isCurrentDelegatedTarget(
+            CrmNamedDataExemption.MODULE_PAYMENT, ownerId));
+    }
+
+    private boolean canProcess(Long ownerId, String status, boolean delegated)
+    {
+        if (!"已提交".equals(status) || ownerId == null || !CrmRoleLevelUtils.isLeader()
+            || delegated) return false;
+        SysUser current = CrmRoleLevelUtils.getCurrentResolvedUser();
+        return current != null && (current.getUserId().equals(ownerId)
+            || isWorkflowSuper(ownerId)
+            || CrmDataScopeUtils.canCurrentUserViewResponsible(ownerId));
+    }
+
+    private boolean isWorkflowSuper(Long ownerId)
+    {
+        String level = CrmRoleLevelUtils.getCurrentRoleLevel();
+        return CrmRoleLevelUtils.LEVEL_ADMIN.equals(level)
+            || CrmRoleLevelUtils.LEVEL_SYSADMIN.equals(level)
+            || CrmRoleLevelUtils.LEVEL_DIRECTOR.equals(level)
+            || CrmRoleLevelUtils.LEVEL_DATA_ENTRY.equals(level) && CrmDataScopeUtils.canCurrentUserViewResponsible(ownerId);
+    }
+
+    private void fillRowPermissions(CrmPaymentAnomaly row, Set<Long> delegatedIds)
+    {
+        if (row == null) return;
+        Long ownerId = resolveOwnerId(row);
+        boolean delegated = ownerId != null && delegatedIds.contains(ownerId);
+        row.setResponsibleUserId(ownerId);
+        row.setCanEdit(canEdit(ownerId, row.getStatus(), delegated));
+        row.setCanSubmit(canSubmit(ownerId, row.getStatus(), delegated));
+        row.setCanProcess(canProcess(ownerId, row.getStatus(), delegated));
+    }
+
+    private boolean isBlank(String value)
+    {
+        return value == null || value.trim().isEmpty();
+    }
+
     /**
      * 定时任务：每天凌晨 1:25 自动扫描回款记录，为满足异常条件且无活跃异常记录的回款创建异常记录。
      * 异常条件：focus='已超期' 或 距到期<7天 或 变更次数>=3。
      */
     @Override
-    @Scheduled(cron = "0 25 1 * * ?")
-    public void generateAnomalies()
+    @Scheduled(cron = "0 0 9 * * MON", zone = "Asia/Shanghai")
+    public synchronized void generateAnomalies()
     {
         // 1. 清理孤儿异常记录（回款已被删除但异常记录残留）
         anomalyMapper.deleteOrphaned();

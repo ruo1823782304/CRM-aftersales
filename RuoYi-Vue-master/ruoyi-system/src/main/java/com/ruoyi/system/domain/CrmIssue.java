@@ -51,7 +51,7 @@ public class CrmIssue extends BaseEntity
 
     /** 问题状态 */
     @Excel(name = "问题状态", sort = 9, combo = {
-            "已解决", "技术支持处理中", "研发处理中", "客户验证中", "客服沟通中", "挂起"
+            "待分配", "待解决", "待审核", "待验证", "审核打回到分配人", "验证打回到分配人", "关闭"
     })
     private String issueStatus;
 
@@ -134,11 +134,24 @@ public class CrmIssue extends BaseEntity
     @Excel(name = "预估工时", sort = 27)
     private BigDecimal estimatedHours;
 
+    /** 登记人 */
+    @Excel(name = "登记人", sort = 28)
+    private String registrant;
+
+    /** 登记人用户ID */
+    private Long registrantUserId;
+
     /** 领导批注 */
     private String leaderNote;
 
     /** 提交状态 */
     private String submitStatus;
+
+    /** 系统共享星标（0未标星，1已标星）。 */
+    private Integer starred;
+
+    /** 当前登录用户是否可快捷修改星标（非数据库字段）。 */
+    private Boolean canStar;
 
     // ===================== getters / setters =====================
 
@@ -224,9 +237,19 @@ public class CrmIssue extends BaseEntity
     public BigDecimal getEstimatedHours() { return estimatedHours; }
     public void setEstimatedHours(BigDecimal estimatedHours) { this.estimatedHours = estimatedHours; }
 
+    public String getRegistrant() { return registrant; }
+    public void setRegistrant(String registrant) { this.registrant = registrant; }
+    public Long getRegistrantUserId() { return registrantUserId; }
+    public void setRegistrantUserId(Long registrantUserId) { this.registrantUserId = registrantUserId; }
+
     public String getLeaderNote() { return leaderNote; }
     public void setLeaderNote(String leaderNote) { this.leaderNote = leaderNote; }
 
     public String getSubmitStatus() { return submitStatus; }
     public void setSubmitStatus(String submitStatus) { this.submitStatus = submitStatus; }
+
+    public Integer getStarred() { return starred; }
+    public void setStarred(Integer starred) { this.starred = starred; }
+    public Boolean getCanStar() { return canStar; }
+    public void setCanStar(Boolean canStar) { this.canStar = canStar; }
 }

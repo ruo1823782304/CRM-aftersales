@@ -38,8 +38,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                    WHEN '服务报告' THEN s.service_report_freq
                 END AS frequency,
                (SELECT COUNT(*) FROM crm_customer_service_done d
-                WHERE d.customer_name = s.customer_name AND d.service_type = a.service_type
-                AND YEAR(d.completion_time) = s.service_year) AS done_count
+                WHERE d.service_requirement_id = s.id AND d.service_type = a.service_type
+                AND d.plan_year = s.service_year AND d.focus IN ('本周新增', '历史完成')) AS done_count
         from crm_customer_service_anomaly a
         left join crm_customer_service s on a.service_id = s.id
     </sql>
@@ -50,8 +50,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <!-- 实时过滤：仅显示截止前实际完成次数仍低于应完成次数的记录；补录完成记录后自动从列表消失 -->
             and (
                 SELECT COUNT(*) FROM crm_customer_service_done d
-                WHERE d.customer_name = s.customer_name AND d.service_type = a.service_type
-                AND YEAR(d.completion_time) = s.service_year
+                WHERE d.service_requirement_id = s.id AND d.service_type = a.service_type
+                AND d.plan_year = s.service_year AND d.focus IN ('本周新增', '历史完成')
             ) &lt; a.expected_count
             <if test="customerName != null and customerName != ''"> and s.customer_name like concat('%', #{customerName}, '%')</if>
             <if test="responsible != null and responsible != ''"> and s.responsible like concat('%', #{responsible}, '%')</if>
@@ -121,10 +121,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateAnomaly" parameterType="com.ruoyi.system.domain.CrmCustomerServiceAnomaly">
         update crm_customer_service_anomaly
         <trim prefix="SET" suffixOverrides=",">
-            <if test="anomalyCategory != null">anomaly_category = #{anomalyCategory},</if>
-            <if test="anomalyDetail != null">anomaly_detail = #{anomalyDetail},</if>
-            <if test="progress != null">progress = #{progress},</if>
-            <if test="leaderNote != null">leader_note = #{leaderNote},</if>
+            <if test="anomalyCategory != null or _parameter.isFieldCleared('anomalyCategory')">anomaly_category = #{anomalyCategory},</if>
+            <if test="anomalyDetail != null or _parameter.isFieldCleared('anomalyDetail')">anomaly_detail = #{anomalyDetail},</if>
+            <if test="progress != null or _parameter.isFieldCleared('progress')">progress = #{progress},</if>
+            <if test="leaderNote != null or _parameter.isFieldCleared('leaderNote')">leader_note = #{leaderNote},</if>
             <if test="status != null">status = #{status},</if>
             update_time = NOW(),
         </trim>

@@ -1,3 +1,5 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { App, Input as AntInput, Button as AntButton, Tag, Modal } from '../../components/SemiAntCompat';
@@ -56,12 +58,13 @@ export default function ProjectHandoverAnomaly() {
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState<HandoverAnomalyFilterState>(() => ({
     ...initialFilters,
     anomalySituation: searchParams.get('anomalySituation') || undefined,
   }));
-  const { isLeader, roleLevel } = usePermission();
+  const { isLeader, roleLevel, delegatedOwnerNames } = usePermission();
 
   const [editingProgress, setEditingProgress] = useState<Record<number, string>>({});
   const searchCardRef = useRef<HTMLDivElement>(null);
@@ -78,8 +81,9 @@ export default function ProjectHandoverAnomaly() {
   useEffect(() => { getInfo().then((res: any) => setCurrentNick(res?.user?.nickName || res?.user?.userName || '')).catch(() => {}); }, []);
   // 仅“客户经理是本人”的待提交数据可由本人填写并提交（含领导自己名下的数据）；领导对下属数据只读
   // admin/系统管理员/总监：拥有全部数据的全部操作权限
-  const isSuper = ['admin', 'sysadmin', 'director'].includes(roleLevel);
-  const canEditRow = (record: any) => isSuper || (!!currentNick && record.serviceManager === currentNick);
+  const isSuper = ['admin', 'sysadmin', 'director', 'data_entry'].includes(roleLevel);
+  const isDelegatedRow = (record: any) => delegatedOwnerNames.includes(record.serviceManager);
+  const canEditRow = (record: any) => isDelegatedRow(record) || isSuper || (!!currentNick && record.serviceManager === currentNick);
 
   useEffect(() => {
     const el = searchCardRef.current;
@@ -91,28 +95,30 @@ export default function ProjectHandoverAnomaly() {
   }, []);
 
   const fetchData = useCallback(async (page?: number, size?: number) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
     try {
-      const params: Record<string, any> = {
+      const params: Record<string, any> = { ...sorting.query,
         projectNo: filters.projectNo.trim() || undefined,
         customerName: filters.customerName.trim() || undefined,
         anomalySituation: filters.anomalySituation,
-        serviceManager: filters.serviceManager.trim() || undefined,
+        'params[dataScope]': filters.serviceManager ? `user:${filters.serviceManager}` : undefined,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
       const res = await listHandoverAnomalies(params);
+      if (!isCurrent()) return;
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
       const cp: Record<number, string> = {};
       (res.rows || []).forEach((r: any) => { cp[r.id] = ''; });
       setEditingProgress(cp);
-    } finally {
-      setLoading(false);
+    } catch { /* Request errors are reported by the shared client. */ } finally {
+      if (isCurrent()) setLoading(false);
     }
-  }, [filters, pageNum, pageSize]);
+  }, [sorting.query, sorting.beginRequest, filters, pageNum, pageSize]);
 
-  useEffect(() => { fetchData(); }, [pageNum, pageSize]);
+  useEffect(() => { fetchData(); }, [pageNum, pageSize, sorting.query]);
 
   const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
 
@@ -153,7 +159,7 @@ export default function ProjectHandoverAnomaly() {
       projectNo: filters.projectNo.trim() || undefined,
       customerName: filters.customerName.trim() || undefined,
       anomalySituation: filters.anomalySituation,
-      serviceManager: filters.serviceManager.trim() || undefined,
+      'params[dataScope]': filters.serviceManager ? `user:${filters.serviceManager}` : undefined,
     };
     const blob = await exportHandoverAnomalies(params);
     triggerDownload(blob as unknown as Blob, '结项转售后异常数据.xlsx');
@@ -239,7 +245,7 @@ export default function ProjectHandoverAnomaly() {
           {canEditRow(record) && record.status === '待提交' && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleSubmitProgress(record)}>提交</Button>
           )}
-          {canNote && record.status === '已提交' && (
+          {canNote && !isDelegatedRow(record) && record.status === '已提交' && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>处理</Button>
           )}
         </div>
@@ -258,7 +264,7 @@ export default function ProjectHandoverAnomaly() {
     <SemiDataPage>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="项目编号">
+          <SemiFilterItem label="项目编号" name="projectNo">
             <Input
               placeholder="请输入项目编号"
               showClear
@@ -266,7 +272,7 @@ export default function ProjectHandoverAnomaly() {
               onChange={(value) => setFilters((prev) => ({ ...prev, projectNo: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <Input
               placeholder="请输入客户名称"
               showClear
@@ -274,7 +280,7 @@ export default function ProjectHandoverAnomaly() {
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="异常情况">
+          <SemiFilterItem label="异常情况" name="anomalySituation">
             <Select
               placeholder="全部"
               showClear
@@ -284,12 +290,7 @@ export default function ProjectHandoverAnomaly() {
             />
           </SemiFilterItem>
           <SemiFilterItem label="客户经理">
-            <Input
-              placeholder="请输入客户经理"
-              showClear
-              value={filters.serviceManager}
-              onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))}
-            />
+            <ManagerFilter value={filters.serviceManager} onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))} />
           </SemiFilterItem>
         </SemiFilterGrid>
         <SemiToolbar
@@ -314,7 +315,7 @@ export default function ProjectHandoverAnomaly() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           sticky={{ offsetHeader: searchBarH + 6 }}
           columns={columns}
           freezeOptions={freezeOptions}

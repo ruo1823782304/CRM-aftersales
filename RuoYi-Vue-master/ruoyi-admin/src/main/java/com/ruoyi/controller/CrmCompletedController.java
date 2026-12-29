@@ -19,6 +19,8 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.system.domain.CrmCompletedData;
 import com.ruoyi.system.domain.CrmCompletedUpload;
 import com.ruoyi.system.service.ICrmCompletedService;
+import com.ruoyi.system.utils.CrmCompletedTemplateConfig;
+import com.ruoyi.system.utils.CrmCompletedWorkbookUtils;
 import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 /**
@@ -39,25 +41,7 @@ public class CrmCompletedController extends BaseController
     {
         try
         {
-            // 读取模板文件
-            InputStream is = getClass().getClassLoader().getResourceAsStream("templates/completed_template.xlsx");
-            if (is == null)
-            {
-                // 如果资源中没有，动态生成模板
-                generateTemplate(response);
-                return;
-            }
-            response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-            response.setHeader("Content-Disposition", "attachment; filename=" +
-                URLEncoder.encode("已完成数据导入模板.xlsx", "UTF-8"));
-            try (OutputStream os = response.getOutputStream())
-            {
-                byte[] buf = new byte[4096];
-                int len;
-                while ((len = is.read(buf)) > 0) os.write(buf, 0, len);
-                os.flush();
-            }
-            is.close();
+            generateTemplate(response);
         }
         catch (Exception e)
         {
@@ -84,9 +68,9 @@ public class CrmCompletedController extends BaseController
     public AjaxResult importHistory(@RequestParam("file") MultipartFile file,
                                     @RequestParam("year") Integer year)
     {
-        if (!CrmRoleLevelUtils.canSystemSettings())
+        if (!CrmRoleLevelUtils.isAdmin() && !CrmRoleLevelUtils.isDataEntry(CrmRoleLevelUtils.getCurrentResolvedUser()))
         {
-            return AjaxResult.error("无权限：历史数据仅管理员可维护");
+            return AjaxResult.error("无权限：历史数据仅管理员或部门管理员可维护");
         }
         LoginUser loginUser = SecurityUtils.getLoginUser();
         Long userId = loginUser.getUserId();
@@ -188,29 +172,28 @@ public class CrmCompletedController extends BaseController
             response.setHeader("Content-Disposition", "attachment; filename=" +
                 URLEncoder.encode("已完成数据导出.xlsx", "UTF-8"));
 
-            String[] sheetTypes = {"xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce", "kaipiao", "huikuan"};
-            String[] sheetNames = {"新签-标准维护", "新签制度包-产品维度", "新签-工单", "新签-商务", "开票", "回款"};
-
-            try (XSSFWorkbook wb = new XSSFWorkbook();
+            try (XSSFWorkbook wb = loadTemplateWorkbook();
                  OutputStream os = response.getOutputStream())
             {
-                // 金额列统一两位小数显示（仅展示，不改底层数值）
-                org.apache.poi.ss.usermodel.CellStyle amountStyle = wb.createCellStyle();
-                amountStyle.setDataFormat(wb.createDataFormat().getFormat("0.00"));
-                org.apache.poi.ss.usermodel.CellStyle dateStyle = wb.createCellStyle();
-                dateStyle.setDataFormat(wb.createDataFormat().getFormat("yyyy/m/d"));
+                Map<String, CellStyle[]> templateStyles = CrmCompletedWorkbookUtils.clearDataRows(wb);
 
-                for (int s = 0; s < sheetTypes.length; s++)
+                for (String sheetType : CrmCompletedTemplateConfig.sheetTypes())
                 {
-                    Sheet sheet = wb.createSheet(sheetNames[s]);
-                    List<Map<String, String>> cols = completedService.getSheetColumns(sheetTypes[s]);
-                    List<CrmCompletedData> data = completedService.getSheetData(uploadId, sheetTypes[s]);
+                    Sheet sheet = wb.getSheet(CrmCompletedTemplateConfig.sheetName(sheetType));
+                    List<Map<String, String>> cols = completedService.getSheetColumns(sheetType);
+                    List<CrmCompletedData> data = completedService.getSheetData(uploadId, sheetType);
+                    CellStyle[] baseStyles = templateStyles.get(sheetType);
+                    CellStyle[] amountStyles = new CellStyle[cols.size()];
+                    CellStyle[] percentStyles = new CellStyle[cols.size()];
+                    CellStyle[] dateStyles = new CellStyle[cols.size()];
 
-                    // 写表头
-                    Row headerRow = sheet.createRow(0);
+                    Row headerRow = sheet.getRow(0);
+                    if (headerRow == null) headerRow = sheet.createRow(0);
                     for (int c = 0; c < cols.size(); c++)
                     {
-                        headerRow.createCell(c).setCellValue(cols.get(c).get("title"));
+                        Cell headerCell = headerRow.getCell(c);
+                        if (headerCell == null) headerCell = headerRow.createCell(c);
+                        headerCell.setCellValue(cols.get(c).get("title"));
                     }
 
                     // 写数据
@@ -228,24 +211,54 @@ public class CrmCompletedController extends BaseController
                                 String title = cols.get(c).get("title");
                                 Object val = rowData.get(title);
                                 Cell cell = row.createCell(c);
+                                if (baseStyles != null && c < baseStyles.length && baseStyles[c] != null)
+                                {
+                                    cell.setCellStyle(baseStyles[c]);
+                                }
                                 String sval = val == null ? "" : val.toString();
                                 if (sval.isEmpty())
                                 {
                                     cell.setCellValue("");
                                 }
-                                else if (title != null && title.contains("金额"))
+                                else if (CrmCompletedTemplateConfig.isNumberField(sheetType, title))
                                 {
                                     Double amt = parseExportAmount(sval);
-                                    if (amt != null) { cell.setCellValue(amt); cell.setCellStyle(amountStyle); }
+                                    if (amt != null)
+                                    {
+                                        cell.setCellValue(amt);
+                                        if (amountStyles[c] == null)
+                                        {
+                                            amountStyles[c] = wb.createCellStyle();
+                                            if (baseStyles != null && c < baseStyles.length && baseStyles[c] != null)
+                                                amountStyles[c].cloneStyleFrom(baseStyles[c]);
+                                            amountStyles[c].setDataFormat(wb.createDataFormat().getFormat("0.00"));
+                                        }
+                                        cell.setCellStyle(amountStyles[c]);
+                                        if (sval.trim().endsWith("%")) {
+                                            if (percentStyles[c] == null) {
+                                                percentStyles[c] = wb.createCellStyle();
+                                                percentStyles[c].cloneStyleFrom(amountStyles[c]);
+                                                percentStyles[c].setDataFormat(wb.createDataFormat().getFormat("0.00%"));
+                                            }
+                                            cell.setCellStyle(percentStyles[c]);
+                                        }
+                                    }
                                     else cell.setCellValue(sval);
                                 }
-                                else if (title != null && (title.contains("时间") || title.contains("日期")))
+                                else if (CrmCompletedTemplateConfig.isDateField(sheetType, title))
                                 {
-                                    Date date = parseExportDate(sval);
+                                    Date date = com.ruoyi.common.utils.poi.CrmExcelDates.parse(sval, title);
                                     if (date != null)
                                     {
-                                        cell.setCellValue(date);
-                                        cell.setCellStyle(dateStyle);
+                                        com.ruoyi.common.utils.poi.CrmExcelDates.write(cell, date);
+                                        if (dateStyles[c] == null)
+                                        {
+                                            dateStyles[c] = wb.createCellStyle();
+                                            if (baseStyles != null && c < baseStyles.length && baseStyles[c] != null)
+                                                dateStyles[c].cloneStyleFrom(baseStyles[c]);
+                                            dateStyles[c].setDataFormat(wb.createDataFormat().getFormat("yyyy-mm-dd"));
+                                        }
+                                        cell.setCellStyle(dateStyles[c]);
                                     }
                                     else
                                     {
@@ -258,9 +271,14 @@ public class CrmCompletedController extends BaseController
                                 }
                             }
                         }
-                        catch (Exception ignored) {}
+                        catch (Exception error) {
+                            throw new com.ruoyi.common.exception.ServiceException("导出「" + sheet.getSheetName()
+                                + "」第" + (row.getRowNum() + 1) + "行失败：" + error.getMessage());
+                        }
                     }
                 }
+                CrmCompletedWorkbookUtils.applyDropdowns(wb);
+                com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
                 wb.write(os);
                 os.flush();
             }
@@ -268,6 +286,7 @@ public class CrmCompletedController extends BaseController
         catch (Exception e)
         {
             logger.error("导出已完成数据失败", e);
+            throw new com.ruoyi.common.exception.ServiceException("导出已完成数据失败：" + e.getMessage());
         }
     }
 
@@ -277,29 +296,8 @@ public class CrmCompletedController extends BaseController
         if (s == null) return null;
         String t = s.replace(",", "").replace("，", "").trim();
         if (t.isEmpty()) return null;
-        try { return Double.valueOf(t); }
+        try { return t.endsWith("%") ? new java.math.BigDecimal(t.substring(0, t.length() - 1)).movePointLeft(2).doubleValue() : Double.valueOf(t); }
         catch (Exception e) { return null; }
-    }
-
-    /** 把各种日期字符串转为 Excel 日期值；无法解析返回 null */
-    private Date parseExportDate(String s)
-    {
-        if (s == null) return null;
-        String t = s.trim();
-        if (t.isEmpty()) return null;
-        String[] patterns = { "yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss",
-                "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm", "yyyy-MM-dd", "yyyy/MM/dd" };
-        for (String p : patterns)
-        {
-            try
-            {
-                java.text.SimpleDateFormat in = new java.text.SimpleDateFormat(p);
-                in.setLenient(false);
-                return in.parse(t);
-            }
-            catch (Exception ignored) {}
-        }
-        return null;
     }
 
     private boolean isHistoryUpload(CrmCompletedUpload upload)
@@ -314,28 +312,36 @@ public class CrmCompletedController extends BaseController
         response.setHeader("Content-Disposition", "attachment; filename=" +
             URLEncoder.encode("已完成数据导入模板.xlsx", "UTF-8"));
 
-        String[] sheetTypes = {"xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce", "kaipiao", "huikuan"};
-        String[] sheetNames = {"新签-标准维护", "新签制度包-产品维度", "新签-工单", "新签-商务", "开票", "回款"};
-
-        try (XSSFWorkbook wb = new XSSFWorkbook();
+        try (XSSFWorkbook wb = loadTemplateWorkbook();
              OutputStream os = response.getOutputStream())
         {
-            for (int s = 0; s < sheetTypes.length; s++)
-            {
-                Sheet sheet = wb.createSheet(sheetNames[s]);
-                List<Map<String, String>> cols = completedService.getSheetColumns(sheetTypes[s]);
-
-                // 表头
-                Row headerRow = sheet.createRow(0);
-                for (int c = 0; c < cols.size(); c++)
-                {
-                    headerRow.createCell(c).setCellValue(cols.get(c).get("title"));
-                }
-                // 提示行
-                sheet.createRow(1);
-            }
+            CrmCompletedWorkbookUtils.clearDataRows(wb);
+            CrmCompletedWorkbookUtils.applyDropdowns(wb);
+            com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
             wb.write(os);
             os.flush();
         }
+    }
+
+    private XSSFWorkbook loadTemplateWorkbook() throws Exception
+    {
+        InputStream is = getClass().getClassLoader().getResourceAsStream("templates/completed_template.xlsx");
+        if (is != null)
+        {
+            try (InputStream templateStream = is)
+            {
+                return new XSSFWorkbook(templateStream);
+            }
+        }
+
+        XSSFWorkbook workbook = new XSSFWorkbook();
+        for (String sheetType : CrmCompletedTemplateConfig.sheetTypes())
+        {
+            Sheet sheet = workbook.createSheet(CrmCompletedTemplateConfig.sheetName(sheetType));
+            Row header = sheet.createRow(0);
+            String[] headers = CrmCompletedTemplateConfig.headers(sheetType);
+            for (int c = 0; c < headers.length; c++) header.createCell(c).setCellValue(headers[c]);
+        }
+        return workbook;
     }
 }

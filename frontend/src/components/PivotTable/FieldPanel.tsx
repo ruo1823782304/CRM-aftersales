@@ -1,4 +1,5 @@
 import { Tag } from '@douyinfe/semi-ui';
+import { IconCalendar, IconHash, IconText, IconTick } from '@douyinfe/semi-icons';
 import type { FieldDef, DropZoneType } from './types';
 
 interface FieldPanelProps {
@@ -12,27 +13,24 @@ export default function FieldPanel({ fields, usedFields }: FieldPanelProps) {
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  const colorFor = (type: FieldDef['type']) => {
-    if (type === 'number') return 'blue' as const;
-    if (type === 'date') return 'orange' as const;
-    return 'grey' as const;
-  };
-
   return (
-    <div style={{ padding: '8px 0' }}>
-      <div style={{ fontSize: 12, color: 'var(--semi-color-text-2)', marginBottom: 6 }}>
-        字段列表（可重复拖到行/列/值/筛选）
+    <div className="pivot-field-panel">
+      <div className="pivot-field-heading">
+        <strong>可用字段</strong><span>拖入下方分组、指标或筛选条件</span>
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minHeight: 28 }}>
+      <div className="pivot-field-list">
         {fields.map(f => (
           <div
             key={f.field}
             draggable
             onDragStart={e => handleDragStart(e, f)}
-            style={{ cursor: 'grab' }}
+            className="pivot-field-item"
+            title={`${f.title} · ${f.type === 'number' ? '数字' : f.type === 'date' ? '日期' : '文本'}${usedFields.has(f.field) ? ' · 已使用' : ''}`}
           >
-            <Tag color={colorFor(f.type)} size="large" style={{ userSelect: 'none' }}>
-              {f.title}
+            <Tag color={usedFields.has(f.field) ? 'light-blue' : 'grey'} size="large"
+              prefixIcon={f.type === 'number' ? <IconHash /> : f.type === 'date' ? <IconCalendar /> : <IconText />}>
+              <span className="pivot-field-name" title={f.title}>{f.title}</span>
+              {usedFields.has(f.field) && <IconTick aria-label="已使用" className="pivot-field-used" />}
             </Tag>
           </div>
         ))}

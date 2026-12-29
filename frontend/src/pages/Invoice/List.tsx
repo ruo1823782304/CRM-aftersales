@@ -1,19 +1,22 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import { DEFAULT_FOCUS } from '../../utils/listFilters';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, DatePicker, Tooltip } from '../../components/SemiAntCompat';
-import { IconSearch, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
+import { App, Card, Form, Input, Select, Button, Table, Tag, Modal, DatePicker, Tooltip } from '../../components/SemiAntCompat';
+import { IconPlus, IconSearch, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
 import { Button as SemiButton, Card as SemiCard, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
 import {
-  listInvoices, updateInvoice, exportInvoices,
+  listInvoices, addInvoice, updateInvoice, exportInvoices,
   downloadInvoiceTemplate, importInvoices, deleteInvoices,
 } from '../../api/invoice';
-import { getVisibleManagers, type ManagerOption } from '../../api/scope';
-import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
+import { getCreateOwners, getVisibleManagers, type ManagerOption } from '../../api/scope';
+import { usePermission, useCanWriteModuleRow } from '../../contexts/PermissionContext';
 import { submitWeek } from '../../api/weeklyReport';
 import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
-import { getImportErrorMessage } from '../../utils/importError';
+import { showImportError } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze, getColumnKey } from '../../components/ColumnFreezeControl';
 import ColumnVisibilityControl, { useHiddenColumns } from '../../components/ColumnVisibilityControl';
 import FreezableTable from '../../components/FreezableTable';
@@ -37,8 +40,8 @@ const defaultWidths: Record<string, number> = {
   changeCount: 110,
   cumulativeChangeTime: 120,
   focus: 100,
+  expectedInvoiceTime: 120,
   invoiceDueDate: 120,
-  actualInvoiceTime: 120,
   customerName: 130,
   contractNo: 130,
   contractName: 160,
@@ -59,15 +62,13 @@ const focusColor: Record<string, string> = {
 
 const changeColor: Record<string, string> = { '是': 'red', '否': 'green' };
 
-// G-4：实开票时间为隐藏字段，列表默认不显示（用户可在「列显隐」中勾出）
-const INVOICE_DEFAULT_HIDDEN_COLUMNS = ['actualInvoiceTime'];
-
 type InvoiceFilterState = {
   customerName: string;
   paymentType?: string;
   manager?: string;
   needChange?: string;
   focus?: string[];
+  expectedInvoiceTime?: string;
 };
 
 const initialFilters: InvoiceFilterState = {
@@ -75,30 +76,36 @@ const initialFilters: InvoiceFilterState = {
   paymentType: undefined,
   manager: undefined,
   needChange: undefined,
-  focus: undefined,
+  focus: DEFAULT_FOCUS,
+  expectedInvoiceTime: undefined,
 };
 
 export default function InvoiceList() {
   const { modal, message } = App.useApp();
   const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('invoice');
-  const { canDelete, roleLevel } = usePermission();
-  const isAdmin = roleLevel === 'admin' || roleLevel === 'sysadmin';
-  const canWriteRow = useCanWriteRow();
+  const { canDelete, roleLevel, currentUserId, loaded: permissionLoaded } = usePermission();
+  const isAdmin = ['admin', 'sysadmin', 'data_entry'].includes(roleLevel);
+  const canWriteRow = useCanWriteModuleRow('invoice');
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<InvoiceRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [modalOpen, setModalOpen] = useState(false);
   const [currentRecord, setCurrentRecord] = useState<InvoiceRecord | null>(null);
-  const [searchParams, setSearchParams] = useState<Record<string, any>>({});
+  const [searchParams, setSearchParams] = useState<Record<string, any>>({ focus: JSON.stringify(DEFAULT_FOCUS) });
   const [filters, setFilters] = useState<InvoiceFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
+  const [createOwners, setCreateOwners] = useState<ManagerOption[]>([]);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
+  useEffect(() => { getCreateOwners('invoice').then(({ data }) => setCreateOwners(data)).catch(() => {}); }, []);
 
   useEffect(() => {
-    getVisibleManagers().then((res: any) => {
+    getVisibleManagers('invoice').then((res: any) => {
       const list = res?.data || res || [];
       setManagers(Array.isArray(list) ? list : []);
     }).catch(() => {});
@@ -164,11 +171,13 @@ export default function InvoiceList() {
 
   // 关注标识：写入时原样保留，仅每周五定时任务统一修正；仅管理员可手动改，无需在打开列表页时刷新
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listInvoices({ pageNum, pageSize, ...params })
-      .then((res) => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => { setLoading(false); refreshSubmitStatus(); });
-  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
+    listInvoices({ ...sorting.query, pageNum, pageSize, ...params })
+      .then((res) => { if (!isCurrent()) return; setDataSource(res.rows); setTotal(res.total); })
+      .catch(() => {})
+      .finally(() => { if (!isCurrent()) return; setLoading(false); refreshSubmitStatus(); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -176,9 +185,10 @@ export default function InvoiceList() {
     const params: Record<string, any> = {};
     if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
     if (filters.paymentType) params.paymentType = filters.paymentType;
-    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+    params['params[dataScope]'] = filters.manager ? `user:${filters.manager}` : undefined;
     if (filters.needChange) params.needChange = filters.needChange;
-    if (filters.focus && filters.focus.length) params.focus = filters.focus.join(',');
+    if (filters.focus && filters.focus.length) params.focus = JSON.stringify(filters.focus);
+    if (filters.expectedInvoiceTime) params.expectedInvoiceTime = filters.expectedInvoiceTime;
     setPageNum(1);
     setSearchParams(params);
   };
@@ -216,23 +226,13 @@ export default function InvoiceList() {
       setImportResult(res.data);
       fetchData();
     } catch (err: any) {
-      message.error(getImportErrorMessage(err));
+      showImportError(err, message.error);
     }
   };
 
-  const handleSubmitWeek = () => {
-    modal.confirm({
-      title: '提交本周数据',
-      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
-      okText: '是', cancelText: '否',
-      onOk() {
-        return submitWeek('invoice').then(() => {
-          markSubmitted();
-          message.success('本周数据已提交');
-        });
-      },
-    });
-  };
+  const handleSubmitWeek = () => submitWeek('invoice').then(({ data }) => {
+    if (data.submitted) markSubmitted();
+  }).catch(() => { /* 请求拦截器显示校验或提交失败原因。 */ });
 
   const handleDelete = () => {
     console.log('[DELETE] selectedRowKeys:', selectedRowKeys);
@@ -257,14 +257,17 @@ export default function InvoiceList() {
   };
 
   // ---- 编辑弹窗 ----
-  const openModal = (record: InvoiceRecord) => {
+  const openModal = (record: InvoiceRecord | null = null) => {
     setCurrentRecord(record);
+    modalForm.resetFields();
+    const initial = record ?? { responsibleUserId: currentUserId };
     modalForm.setFieldsValue({
-      ...record,
-      expectedChangeTime: record.expectedChangeTime ? dayjs(record.expectedChangeTime) : null,
-      invoiceDueDate: record.invoiceDueDate ? dayjs(record.invoiceDueDate) : null,
-      firstInvoiceTime: record.firstInvoiceTime ? dayjs(record.firstInvoiceTime) : null,
-      changeCount: record.changeCount == null || Number(record.changeCount) === 0 ? null : record.changeCount,
+      ...initial,
+      expectedChangeTime: initial.expectedChangeTime ? dayjs(initial.expectedChangeTime) : null,
+      expectedInvoiceTime: initial.expectedInvoiceTime ? dayjs(initial.expectedInvoiceTime) : null,
+      invoiceDueDate: initial.invoiceDueDate ? dayjs(initial.invoiceDueDate) : null,
+      firstInvoiceTime: initial.firstInvoiceTime ? dayjs(initial.firstInvoiceTime) : null,
+      changeCount: initial.changeCount == null || Number(initial.changeCount) === 0 ? null : initial.changeCount,
     });
     setModalOpen(true);
   };
@@ -275,17 +278,31 @@ export default function InvoiceList() {
     modalForm.resetFields();
   };
 
-  const handleSave = () => {
-    const values = modalForm.getFieldsValue();
-    const data = {
-      ...currentRecord,
-      ...values,
-      expectedChangeTime: values.expectedChangeTime ? dayjs(values.expectedChangeTime).format('YYYY-MM-DD') : null,
-      invoiceDueDate: values.invoiceDueDate ? dayjs(values.invoiceDueDate).format('YYYY-MM-DD') : null,
-      firstInvoiceTime: values.firstInvoiceTime ? dayjs(values.firstInvoiceTime).format('YYYY-MM-DD') : null,
-      changeCount: values.changeCount === '' || values.changeCount == null ? null : Number(values.changeCount),
-    };
-    updateInvoice(data).then(() => { message.success('保存成功'); closeModal(); fetchData(); });
+  const handleSave = async () => {
+    if (savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
+    try {
+      const values = await modalForm.validateFields();
+      const selectedOwner = createOwners.find(owner => owner.userId === values.responsibleUserId);
+      if (!currentRecord && !selectedOwner) { message.warning('请选择责任人'); return; }
+      const data = {
+        ...(!currentRecord ? { responsible: selectedOwner!.nickName } : {}),
+        ...currentRecord,
+        ...values,
+        expectedChangeTime: values.expectedChangeTime ? dayjs(values.expectedChangeTime).format('YYYY-MM-DD') : null,
+        expectedInvoiceTime: values.expectedInvoiceTime ? dayjs(values.expectedInvoiceTime).format('YYYY-MM-DD') : null,
+        invoiceDueDate: values.invoiceDueDate ? dayjs(values.invoiceDueDate).format('YYYY-MM-DD') : null,
+        firstInvoiceTime: values.firstInvoiceTime ? dayjs(values.firstInvoiceTime).format('YYYY-MM-DD') : null,
+        changeCount: values.changeCount === '' || values.changeCount == null ? null : Number(values.changeCount),
+      };
+      if (currentRecord) await updateInvoice(data);
+      else await addInvoice(data);
+      message.success(currentRecord ? '保存成功' : '新增成功');
+      closeModal();
+      fetchData();
+    } catch { /* 校验和接口错误由现有提示展示，失败时保留表单。 */ }
+    finally { savePending.current = false; setSaving(false); }
   };
 
   const baseCols: ColumnsType<InvoiceRecord> = [
@@ -305,8 +322,8 @@ export default function InvoiceList() {
       title: '关注标识', dataIndex: 'focus', width: colWidths.focus,
       render: (v: string) => v ? <Tag color={focusColor[v] || 'default'}>{v}</Tag> : '-',
     },
+    { title: '预计开票时间', dataIndex: 'expectedInvoiceTime', width: colWidths.expectedInvoiceTime },
     { title: '应开票时间', dataIndex: 'invoiceDueDate', width: colWidths.invoiceDueDate },
-    { title: '实开票时间', dataIndex: 'actualInvoiceTime', width: colWidths.actualInvoiceTime },
     { title: '客户名称', dataIndex: 'customerName', width: colWidths.customerName, ellipsis: true },
     { title: '合同编号', dataIndex: 'contractNo', width: colWidths.contractNo, ellipsis: true },
     { title: '合同名称', dataIndex: 'contractName', width: colWidths.contractName, ellipsis: true },
@@ -324,7 +341,7 @@ export default function InvoiceList() {
       title: '应付金额', dataIndex: 'amount', width: colWidths.amount, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
     },
-    { title: '客户经理', dataIndex: 'responsible', width: colWidths.responsible },
+    { title: '开票责任人', dataIndex: 'responsible', width: colWidths.responsible },
     {
       title: '操作', width: 80, fixed: 'right',
       render: (_: any, record: InvoiceRecord) => (
@@ -346,7 +363,7 @@ export default function InvoiceList() {
     visibilityOptions,
     hiddenColumnKeys,
     setHiddenColumnKeys,
-  } = useHiddenColumns<InvoiceRecord>('crm_invoice_hidden_columns', columns as any, INVOICE_DEFAULT_HIDDEN_COLUMNS);
+  } = useHiddenColumns<InvoiceRecord>('crm_invoice_hidden_columns', columns as any);
 
   const visibleColumns = useMemo(() => {
     const hiddenSet = new Set(hiddenColumnKeys);
@@ -369,7 +386,7 @@ export default function InvoiceList() {
 
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <SemiInput
               placeholder="请输入客户名称"
               showClear
@@ -377,7 +394,7 @@ export default function InvoiceList() {
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="款项类型">
+          <SemiFilterItem label="款项类型" name="paymentType">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -386,17 +403,10 @@ export default function InvoiceList() {
               optionList={paymentTypes.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客户经理">
-            <SemiSelect
-              placeholder="全部"
-              showClear
-              filter
-              value={filters.manager}
-              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
-              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
-            />
+          <SemiFilterItem label="开票责任人">
+            <ManagerFilter value={filters.manager} options={managers} onChange={(value) => setFilters((prev) => ({ ...prev, manager: value || undefined }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="是否需要变更">
+          <SemiFilterItem label="是否需要变更" name="needChange">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -405,7 +415,7 @@ export default function InvoiceList() {
               optionList={['是', '否'].map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="关注标识">
+          <SemiFilterItem label="关注标识" name="focus">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -413,7 +423,18 @@ export default function InvoiceList() {
               maxTagCount={2}
               value={filters.focus}
               onChange={(value) => setFilters((prev) => ({ ...prev, focus: value as string[] }))}
-              optionList={focusOptions.map((value) => ({ label: value, value }))}
+              optionList={[...new Set([...DEFAULT_FOCUS, ...focusOptions])].map((value) => ({ label: value, value }))}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="预计开票时间">
+            <DatePicker
+              allowClear
+              style={{ width: '100%' }}
+              value={filters.expectedInvoiceTime ? dayjs(filters.expectedInvoiceTime) : null}
+              onChange={(value: any) => setFilters((prev) => ({
+                ...prev,
+                expectedInvoiceTime: value ? dayjs(value).format('YYYY-MM-DD') : undefined,
+              }))}
             />
           </SemiFilterItem>
         </SemiFilterGrid>
@@ -421,6 +442,7 @@ export default function InvoiceList() {
           actions={
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
+              <SemiButton theme="light" type="primary" icon={<IconPlus />} disabled={!permissionLoaded || currentUserId == null || !createOwners.length} onClick={() => openModal()}>新增</SemiButton>
               <SemiButton theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板下载</SemiButton>
@@ -448,7 +470,7 @@ export default function InvoiceList() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<InvoiceRecord>
+        <FreezableTable<InvoiceRecord> recordSort={sorting}
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
           columns={visibleColumns}
@@ -472,99 +494,112 @@ export default function InvoiceList() {
 
       {/* 编辑弹窗 */}
       <Modal
-        title="编辑开票信息"
+        title={currentRecord ? '编辑开票信息' : '新增开票信息'}
         open={modalOpen}
         onOk={handleSave}
-        onCancel={closeModal}
-        width={720}
+        onCancel={() => { if (!saving) closeModal(); }}
+        confirmLoading={saving}
+        width={960}
+        centered
+        style={{ maxWidth: 'calc(100vw - 32px)' }}
+        bodyStyle={{ maxHeight: 'calc(100vh - 180px)', overflowY: 'auto' }}
         destroyOnClose
         okText="保存"
       >
         <Form form={modalForm} layout="vertical" style={{ marginTop: 16 }}>
-          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="focus" label={isAdmin ? '关注标识' : '关注标识（仅管理员可改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Select allowClear placeholder="请选择" disabled={!isAdmin}>
-                  {focusOptions.map((v) => (
-                    <Select.Option key={v} value={v}>{v}</Select.Option>
-                  ))}
-                </Select>
-              </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="customerName" label={isAdmin ? '客户名称' : '客户名称（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled={!isAdmin} />
-              </Form.Item>
-              <Form.Item name="paymentType" label="款项类型" style={{ marginBottom: 0, width: 310 }}>
-                <Select>
-                  {paymentTypes.map(p => <Select.Option key={p} value={p}>{p}</Select.Option>)}
-                </Select>
-              </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="contractNo" label={isAdmin ? '合同编号' : '合同编号（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled={!isAdmin} />
-              </Form.Item>
-              <Form.Item name="contractName" label={isAdmin ? '合同名称' : '合同名称（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled={!isAdmin} />
-              </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="contractAmount" label={isAdmin ? '合同金额' : '合同金额（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Input type="number" disabled={!isAdmin} />
-              </Form.Item>
-              <Form.Item name="amount" label={isAdmin ? '应付金额' : '应付金额（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Input type="number" disabled={!isAdmin} />
-              </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="paymentRound" label={isAdmin ? '回款笔次' : '回款笔次（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled={!isAdmin} />
-              </Form.Item>
-              <Form.Item name="paymentCondition" label={isAdmin ? '支付条件' : '支付条件（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled={!isAdmin} />
-              </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="responsible" label={isAdmin ? '客户经理' : '客户经理（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled={!isAdmin} />
-              </Form.Item>
-              <Form.Item name="invoiceDueDate" label={isAdmin ? '应开票时间' : '应开票时间（不可修改）'} style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker disabled={!isAdmin} style={{ width: '100%' }} />
-              </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="firstInvoiceTime" label="第一次应开票时间" style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker style={{ width: '100%' }} />
-              </Form.Item>
-              <Form.Item name="needChange" label="是否需要变更" style={{ marginBottom: 0, width: 310 }}>
-                <Select onChange={(v) => { if (v === '否') modalForm.setFieldsValue({ generateChange: undefined, expectedChangeTime: null, cumulativeChangeTime: null }); }}>
-                  <Select.Option value="是">是</Select.Option>
-                  <Select.Option value="否">否</Select.Option>
-                </Select>
-              </Form.Item>
-              <Form.Item name="generateChange" label="是否生成变更（需要变更=是时填）" style={{ marginBottom: 0, width: 310 }}>
-                <Select placeholder="否">
-                  <Select.Option value="是">是</Select.Option>
-                  <Select.Option value="否">否</Select.Option>
-                </Select>
-              </Form.Item>
-              <Form.Item name="expectedChangeTime" label="预计变更时间" style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker style={{ width: '100%' }} />
-              </Form.Item>
-            </Space>
-            <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="changeCount" label="本次变更次数" style={{ marginBottom: 0, width: 310 }}>
-                <Input type="number" min={1} step={1} />
-              </Form.Item>
-              <Form.Item name="cumulativeChangeTime" label="累积变更时间" style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled placeholder="根据预计变更时间自动计算" />
-              </Form.Item>
-            </Space>
-            <Form.Item name="changeReason" label="变更原因" style={{ marginBottom: 0 }}>
-              <Input.TextArea rows={3} maxLength={2000} placeholder="请输入变更原因（最多2000字）" />
+          <div className="crm-finance-edit-grid">
+            <Form.Item name="focus" label={!currentRecord || isAdmin ? '关注标识' : '关注标识（仅管理员可改）'} style={{ marginBottom: 0 }}>
+              <Select allowClear placeholder="请选择" disabled={!!currentRecord && !isAdmin}>
+                {focusOptions.map((v) => (
+                  <Select.Option key={v} value={v}>{v}</Select.Option>
+                ))}
+              </Select>
             </Form.Item>
-          </Space>
+            <Form.Item name="customerName" label={!currentRecord || isAdmin ? '客户名称' : '客户名称（不可修改）'} rules={currentRecord ? [] : [{ required: true, message: '请输入客户名称或简称' }]} style={{ marginBottom: 0 }}>
+              <Input disabled={!!currentRecord && !isAdmin} />
+            </Form.Item>
+            <Form.Item name="paymentType" label="款项类型" style={{ marginBottom: 0 }}>
+              <Select>
+                {paymentTypes.map(p => <Select.Option key={p} value={p}>{p}</Select.Option>)}
+              </Select>
+            </Form.Item>
+            <Form.Item name={currentRecord ? 'responsible' : 'responsibleUserId'} label={currentRecord && !isAdmin ? '开票责任人（不可修改）' : '开票责任人'} rules={currentRecord ? [] : [{ required: true, message: '请选择责任人' }]} style={{ marginBottom: 0 }}>
+              {currentRecord ? <Input disabled={!isAdmin} /> : <Select showSearch options={createOwners.map(owner => ({ value: owner.userId, label: owner.nickName }))} />}
+            </Form.Item>
+            <Form.Item name="contractNo" label={!currentRecord || isAdmin ? '合同编号' : '合同编号（不可修改）'} style={{ marginBottom: 0 }}>
+              <Input disabled={!!currentRecord && !isAdmin} />
+            </Form.Item>
+            <Form.Item name="contractName" label={!currentRecord || isAdmin ? '合同名称' : '合同名称（不可修改）'} style={{ marginBottom: 0 }}>
+              <Input disabled={!!currentRecord && !isAdmin} />
+            </Form.Item>
+            <Form.Item name="contractAmount" label={!currentRecord || isAdmin ? '合同金额' : '合同金额（不可修改）'} style={{ marginBottom: 0 }}>
+              <Input type="number" disabled={!!currentRecord && !isAdmin} />
+            </Form.Item>
+            <Form.Item name="amount" label={!currentRecord || isAdmin ? '应付金额' : '应付金额（不可修改）'} style={{ marginBottom: 0 }}>
+              <Input type="number" disabled={!!currentRecord && !isAdmin} />
+            </Form.Item>
+            <Form.Item name="paymentRound" label={!currentRecord || isAdmin ? '回款笔次' : '回款笔次（不可修改）'} style={{ marginBottom: 0 }}>
+              <Input disabled={!!currentRecord && !isAdmin} />
+            </Form.Item>
+            <Form.Item name="paymentCondition" label={!currentRecord || isAdmin ? '支付条件' : '支付条件（不可修改）'} style={{ marginBottom: 0 }}>
+              <Input disabled={!!currentRecord && !isAdmin} />
+            </Form.Item>
+            <Form.Item name="invoiceDueDate" label={!currentRecord || isAdmin ? '应开票时间' : '应开票时间（不可修改）'} style={{ marginBottom: 0 }}>
+              <DatePicker disabled={!!currentRecord && !isAdmin} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item
+              name="firstInvoiceTime"
+              label="第一次应开票时间（自动计算）"
+              style={{ marginBottom: 0 }}
+            >
+              <DatePicker disabled style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="expectedInvoiceTime" label="预计开票时间" style={{ marginBottom: 0 }}>
+              <DatePicker style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="cumulativeChangeTime" label="累积变更时间" style={{ marginBottom: 0 }}>
+              <Input disabled placeholder="根据预计变更时间自动计算" />
+            </Form.Item>
+            <Form.Item name="needChange" label="是否需要变更" style={{ marginBottom: 0 }}>
+              <Select onChange={(v) => { if (v === '否') modalForm.setFieldsValue({ generateChange: '否', expectedChangeTime: null, cumulativeChangeTime: null }); }}>
+                <Select.Option value="是">是</Select.Option>
+                <Select.Option value="否">否</Select.Option>
+              </Select>
+            </Form.Item>
+            <Form.Item name="generateChange" label="是否生成变更（需要变更=是时填）" style={{ marginBottom: 0 }}>
+              <Select placeholder="否" disabled={currentRecord?.changeRevocable === false}>
+                <Select.Option value="是">是</Select.Option>
+                <Select.Option value="否">否</Select.Option>
+              </Select>
+            </Form.Item>
+            <Form.Item
+              name="expectedChangeTime"
+              label="预计变更时间"
+              dependencies={['needChange']}
+              rules={[({ getFieldValue }: { getFieldValue: (name: string) => any }) => ({ required: getFieldValue('needChange') === '是', message: '请选择预计变更时间' })]}
+              style={{ marginBottom: 0 }}
+            >
+              <DatePicker style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item
+              name="changeCount"
+              label="本次变更次数"
+              dependencies={['needChange']}
+              rules={[({ getFieldValue }: { getFieldValue: (name: string) => any }) => ({ required: getFieldValue('needChange') === '是', message: '请输入本次变更次数' })]}
+              style={{ marginBottom: 0 }}
+            >
+              <Input type="number" min={1} step={1} />
+            </Form.Item>
+            <Form.Item
+              name="changeReason"
+              label="变更原因"
+              dependencies={['needChange']}
+              rules={[({ getFieldValue }: { getFieldValue: (name: string) => any }) => ({ required: getFieldValue('needChange') === '是', whitespace: true, message: '请输入变更原因' })]}
+              style={{ marginBottom: 0, gridColumn: '1 / -1' }}
+            >
+              <Input.TextArea rows={3} autosize={{ minRows: 3, maxRows: 14 }} showCount maxLength={2000} placeholder="请输入变更原因（最多2000字）" />
+            </Form.Item>
+          </div>
         </Form>
       </Modal>
       <ImportResultModal open={!!importResult} result={importResult} onClose={() => setImportResult(null)} />

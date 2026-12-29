@@ -51,7 +51,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <update id="updateCrmForecastUpload" parameterType="CrmForecastUpload">
         update crm_forecast_upload
-        set uploader_name = #{uploaderName},
+        set uploader_id = #{uploaderId},
+            uploader_name = #{uploaderName},
             dept_id = #{deptId},
             batch_no = #{batchNo},
             file_name = #{fileName},

@@ -26,9 +26,6 @@ public class CrmPatchTask extends BaseEntity
     /** 版本（多选，非持久化） */
     private List<String> versions;
 
-    /** 运维补丁版本号 */
-    private String opsPatchVersion;
-
     /** 建议更新时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
     private Date suggestUpdateTime;
@@ -68,8 +65,6 @@ public class CrmPatchTask extends BaseEntity
     public List<String> getVersions() { return versions; }
     public void setVersions(List<String> versions) { this.versions = versions; }
 
-    public String getOpsPatchVersion() { return opsPatchVersion; }
-    public void setOpsPatchVersion(String opsPatchVersion) { this.opsPatchVersion = opsPatchVersion; }
 
     public Date getSuggestUpdateTime() { return suggestUpdateTime; }
     public void setSuggestUpdateTime(Date suggestUpdateTime) { this.suggestUpdateTime = suggestUpdateTime; }

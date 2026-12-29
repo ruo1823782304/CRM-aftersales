@@ -1,15 +1,19 @@
+import { filterValues } from '../../utils/listFilters';
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { App, Card, Form, Input, Select, Button, Table, Space, Modal, InputNumber } from '../../components/SemiAntCompat';
+import { App, Card, Form, Input, Select, Button, Table, Space, Modal, InputNumber, Tooltip } from '../../components/SemiAntCompat';
 import { IconSearch, IconExport, IconImport, IconDownload, IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import {
   listCustomerServices, updateCustomerService, addCustomerService,
   exportCustomerServices, downloadServiceTemplate, importCustomerServices, deleteCustomerServices,
+  previewCustomerServiceTasks, generateCustomerServiceTasks,
 } from '../../api/customerService';
 import { usePermission } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
-import { getImportErrorMessage } from '../../utils/importError';
+import { showImportError } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
 import {
@@ -33,37 +37,38 @@ const defaultWidths: Record<string, number> = {
   inspectionFreq: 90, inspectionDoneCount: 120,
   issueTrackingFreq: 130, issueTrackingDoneCount: 160,
   serviceReportFreq: 110, serviceReportDoneCount: 140,
-  remark: 150,
+  taskConfirmed: 110, remark: 150, operation: 80,
 };
 
 type ServiceFilterState = {
   customerName: string;
   responsible: string;
   customerGrade?: string;
-  serviceYear: number;
+  serviceYear: string;
 };
 
 const initialFilters: ServiceFilterState = {
   customerName: '',
   responsible: '',
   customerGrade: undefined,
-  serviceYear: new Date().getFullYear(),
+  serviceYear: '',
 };
 
 export default function ServiceList() {
   const { modal, message } = App.useApp();
   const { roleLevel } = usePermission();
-  const isAdmin = roleLevel === 'admin' || roleLevel === 'sysadmin';
+  const isAdmin = ['admin', 'sysadmin', 'data_entry'].includes(roleLevel);
   const [modalForm] = Form.useForm();
   const [dataSource, setDataSource] = useState<ServiceRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('edit');
   const [currentRecord, setCurrentRecord] = useState<ServiceRecord | null>(null);
-  const [searchParams, setSearchParams] = useState<Record<string, any>>({ serviceYear: new Date().getFullYear() });
+  const [searchParams, setSearchParams] = useState<Record<string, any>>({});
   const [filters, setFilters] = useState<ServiceFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
@@ -118,20 +123,22 @@ export default function ServiceList() {
   );
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listCustomerServices({ pageNum, pageSize, ...params })
-      .then(res => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => setLoading(false));
-  }, [pageNum, pageSize, searchParams]);
+    listCustomerServices({ ...sorting.query, pageNum, pageSize, ...params })
+      .then(res => { if (!isCurrent()) return; setDataSource(res.rows); setTotal(res.total); })
+      .catch(() => {})
+      .finally(() => { if (isCurrent()) setLoading(false); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSearch = () => {
     const params: Record<string, any> = {};
     if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
-    if (filters.responsible.trim()) params.responsible = filters.responsible.trim();
+    params['params[dataScope]'] = filters.responsible ? `user:${filters.responsible}` : undefined;
     if (filters.customerGrade) params.customerGrade = filters.customerGrade;
-    params.serviceYear = filters.serviceYear || new Date().getFullYear();
+    if (filters.serviceYear) params.serviceYear = filters.serviceYear;
     setPageNum(1);
     setSearchParams(params);
   };
@@ -159,6 +166,37 @@ export default function ServiceList() {
 
   const handleImport = () => fileInputRef.current?.click();
 
+  const previewText = (data: any) =>
+    `服务要求 ${data.requirementCount ?? 0} 条，计划任务 ${data.desiredTaskCount ?? 0} 条；` +
+    `已关联 ${data.alreadyLinkedCount ?? 0} 条，待关联历史完成记录 ${data.linkableCount ?? 0} 条` +
+    `（补入未生成计划 ${data.linkMissingCount ?? 0} 条，替换已有空任务 ${data.replaceExistingCount ?? 0} 条）；` +
+    `本次生成可激活 ${data.pendingTaskCount ?? 0} 条，本次生成未激活 ${data.futureTaskCount ?? 0} 条；` +
+    `无法自动关联 ${data.unableToLinkCount ?? data.unmatchedCount ?? 0} 条` +
+    `（无对应年度计划 ${data.unmatchedNoPlanCount ?? 0} 条，超过年度计划频次 ${data.unmatchedExcessCount ?? 0} 条，` +
+    `对应计划已完成 ${data.unmatchedOccupiedCount ?? 0} 条）。`;
+
+  const handleTaskPreview = async () => {
+    if (filterValues(filters.serviceYear).length !== 1) { message.warning('请先选择一个服务年度再预览任务'); return; }
+    const res = await previewCustomerServiceTasks(Number(filterValues(filters.serviceYear)[0]));
+    modal.info({ title: `${filterValues(filters.serviceYear)[0]} 年任务预览`, content: previewText(res.data) });
+  };
+
+  const handleTaskGenerate = async () => {
+    if (filterValues(filters.serviceYear).length !== 1) { message.warning('请先选择一个服务年度再生成任务'); return; }
+    const preview = await previewCustomerServiceTasks(Number(filterValues(filters.serviceYear)[0]));
+    modal.confirm({
+      title: `生成 ${filterValues(filters.serviceYear)[0]} 年客户服务任务`,
+      content: `${previewText(preview.data)} 未自动关联的历史记录会原样保留；正式生成还会按今天重新计算该年度已完成数据的关注标识。确认正式生成？`,
+      okText: '正式生成',
+      cancelText: '取消',
+      onOk: async () => {
+        const res = await generateCustomerServiceTasks(Number(filterValues(filters.serviceYear)[0]));
+        message.success(`生成完成：确认 ${res.data.confirmedRequirementCount ?? 0} 条要求，新增 ${res.data.createdCount ?? 0} 条，关联 ${res.data.linkedCount ?? 0} 条，重算关注标识 ${res.data.focusRecalculatedCount ?? 0} 条`);
+        fetchData();
+      },
+    });
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -170,7 +208,7 @@ export default function ServiceList() {
       setImportResult(res.data);
       fetchData();
     } catch (err: any) {
-      message.error(getImportErrorMessage(err, '导入失败'));
+      showImportError(err, message.error, '导入失败');
     }
   };
 
@@ -184,13 +222,21 @@ export default function ServiceList() {
 
   const closeModal = () => { setModalOpen(false); setCurrentRecord(null); modalForm.resetFields(); };
 
+  const openEditModal = (record: ServiceRecord) => {
+    setModalMode('edit');
+    setCurrentRecord(record);
+    modalForm.resetFields();
+    modalForm.setFieldsValue(record);
+    setModalOpen(true);
+  };
+
   const handleSave = async () => {
-    const values = modalForm.getFieldsValue();
+    const values = await modalForm.validateFields();
     if (modalMode === 'add') {
       await addCustomerService(values);
       message.success('新增成功');
     } else {
-      await updateCustomerService({ ...currentRecord, ...values });
+      await updateCustomerService({ id: currentRecord.id, ...values });
       message.success('保存成功');
     }
     closeModal();
@@ -232,8 +278,18 @@ export default function ServiceList() {
     col('issueTrackingDoneCount', '问题追踪记录表已完成次数', { align: 'center', render: (_: any, r: any) => renderCompletionCountTag(r.issueTrackingFreq, r.issueTrackingDoneCount) }),
     col('serviceReportFreq', '服务报告(年)', { align: 'center' }),
     col('serviceReportDoneCount', '服务报告已完成次数', { align: 'center', render: (_: any, r: any) => renderCompletionCountTag(r.serviceReportFreq, r.serviceReportDoneCount) }),
+    col('taskConfirmed', '任务下发情况', {
+      key: 'taskConfirmed', dataIndex: 'taskDispatchSummary', sortable: false,
+      render: (value: string) => (
+        <Tooltip style={{ maxWidth: 'none' }} title={<div style={{ whiteSpace: 'pre' }}>{value || '-'}</div>}>
+          <div tabIndex={0} style={{ whiteSpace: 'pre', overflow: 'hidden', textOverflow: 'ellipsis', maxHeight: 28, lineHeight: '14px' }}>{value || '-'}</div>
+        </Tooltip>
+      ),
+    }),
     col('remark', '备注', { ellipsis: true }),
-    // 客户服务数据由导入的频率 + 已完成情况自动生成，不提供行内「修改」，故无操作列
+    ...(isAdmin ? [{ title: '操作', key: 'operation', width: 80, fixed: 'right' as const,
+      render: (_: any, record: ServiceRecord) => <SemiButton theme="borderless" size="small" type="primary" onClick={() => openEditModal(record)}>修改</SemiButton>,
+    }] : []),
   ];
   const {
     freezeOptions,
@@ -254,7 +310,7 @@ export default function ServiceList() {
 
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <SemiInput
               placeholder="请输入客户名称"
               showClear
@@ -263,14 +319,9 @@ export default function ServiceList() {
             />
           </SemiFilterItem>
           <SemiFilterItem label="客户经理">
-            <SemiInput
-              placeholder="请输入客户经理"
-              showClear
-              value={filters.responsible}
-              onChange={(value) => setFilters((prev) => ({ ...prev, responsible: value }))}
-            />
+            <ManagerFilter value={filters.responsible} onChange={(value) => setFilters((prev) => ({ ...prev, responsible: value }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="客户分级">
+          <SemiFilterItem label="客户分级" name="customerGrade">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -279,10 +330,10 @@ export default function ServiceList() {
               optionList={gradeOptions.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="服务年度">
+          <SemiFilterItem label="服务年度" name="serviceYear">
             <SemiSelect
               value={filters.serviceYear}
-              onChange={(value) => setFilters((prev) => ({ ...prev, serviceYear: Number(value) || currentYear }))}
+              onChange={(value) => setFilters((prev) => ({ ...prev, serviceYear: String(value || '') }))}
               optionList={yearOptions.map((value) => ({ label: String(value), value }))}
             />
           </SemiFilterItem>
@@ -297,6 +348,8 @@ export default function ServiceList() {
                   <SemiButton theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</SemiButton>
                   <SemiButton theme="light" type="secondary" icon={<IconDownload />} onClick={handleTemplateExport}>模板导出</SemiButton>
                   <SemiButton theme="light" type="secondary" icon={<IconImport />} onClick={handleImport}>数据导入</SemiButton>
+                  <SemiButton theme="light" type="secondary" onClick={handleTaskPreview}>任务预览</SemiButton>
+                  <SemiButton theme="light" type="secondary" onClick={handleTaskGenerate}>正式生成任务</SemiButton>
                   <SemiButton theme="light" type="danger" icon={<IconDelete />} disabled={!selectedRowKeys.length} onClick={handleDelete}>删除</SemiButton>
                 </>
               )}
@@ -315,7 +368,7 @@ export default function ServiceList() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<ServiceRecord>
+        <FreezableTable<ServiceRecord> recordSort={sorting}
           sticky={{ offsetHeader: searchBarH + 6 }}
           rowSelection={isAdmin ? { selectedRowKeys, onChange: setSelectedRowKeys } : undefined}
           columns={columns}
@@ -348,9 +401,9 @@ export default function ServiceList() {
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="customerName" label="客户名称" style={{ marginBottom: 0, width: 280 }}>
-                <Input />
+                <Input disabled={modalMode === 'edit'} />
               </Form.Item>
-              <Form.Item name="responsible" label="客户经理" style={{ marginBottom: 0, width: 200 }}>
+              <Form.Item name="responsible" label="客户经理" rules={[{ required: true, message: '请填写客户经理' }]} style={{ marginBottom: 0, width: 200 }}>
                 <Input />
               </Form.Item>
               <Form.Item name="customerGrade" label="客户分级" style={{ marginBottom: 0, width: 120 }}>
@@ -361,21 +414,21 @@ export default function ServiceList() {
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="visitFreq" label="回访频率" style={{ marginBottom: 0, width: 120 }}>
-                <InputNumber min={0} style={{ width: '100%' }} />
+                <InputNumber min={0} max={4} precision={0} style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="inspectionFreq" label="巡检频率" style={{ marginBottom: 0, width: 120 }}>
-                <InputNumber min={0} style={{ width: '100%' }} />
+                <InputNumber min={0} max={4} precision={0} style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="issueTrackingFreq" label="问题追踪记录表" style={{ marginBottom: 0, width: 140 }}>
-                <InputNumber min={0} style={{ width: '100%' }} />
+                <InputNumber min={0} max={4} precision={0} style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="serviceReportFreq" label="服务报告(年)" style={{ marginBottom: 0, width: 120 }}>
-                <InputNumber min={0} style={{ width: '100%' }} />
+                <InputNumber min={0} max={4} precision={0} style={{ width: '100%' }} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="serviceYear" label="服务年度" style={{ marginBottom: 0, width: 120 }}>
-                <InputNumber style={{ width: '100%' }} />
+                <InputNumber disabled={modalMode === 'edit'} style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="remark" label="备注" style={{ marginBottom: 0, width: 440 }}>
                 <Input.TextArea rows={2} maxLength={500} />

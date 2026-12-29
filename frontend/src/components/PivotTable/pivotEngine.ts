@@ -114,12 +114,7 @@ function buildRowTree(
   return result;
 }
 
-export function computePivot(data: Record<string, any>[], config: PivotConfig): PivotResult {
-  if (!config.rows.length && !config.cols.length) {
-    return { columns: [], dataSource: [], chartData: [] };
-  }
-
-  // 切片器
+function filterPivotData(data: Record<string, any>[], config: PivotConfig) {
   let filtered = data;
   for (const s of config.slicers || []) {
     if (s.selected.length > 0) {
@@ -132,6 +127,21 @@ export function computePivot(data: Record<string, any>[], config: PivotConfig): 
       filtered = filtered.filter(row => f.values.includes(getVal(row, f.field)));
     }
   }
+  return filtered;
+}
+
+export function getPivotDetails(data: Record<string, any>[], config: PivotConfig, rowPath: string[], columnKey?: string) {
+  if (rowPath.length > config.rows.length) return [];
+  return filterPivotData(data, config).filter(row =>
+    rowPath.every((value, index) => getVal(row, config.rows[index].field) === value)
+    && (columnKey === undefined || config.cols.map(field => getVal(row, field.field)).join(' | ') === columnKey));
+}
+
+export function computePivot(data: Record<string, any>[], config: PivotConfig): PivotResult {
+  if (!config.rows.length && !config.cols.length) {
+    return { columns: [], dataSource: [], chartData: [] };
+  }
+  const filtered = filterPivotData(data, config);
 
   const valueFields: ValueField[] = config.values.length > 0
     ? config.values
@@ -172,16 +182,25 @@ export function computePivot(data: Record<string, any>[], config: PivotConfig): 
   for (const r of config.rows) {
     const di = `_row_${r.field}`;
     // 显式 render 直接按 key 取值，避免 Semi Table 把含「.」的字段名当作嵌套路径解析（如「签署日期（原件提交）」等）
-    columns.push({ title: r.title, dataIndex: di, key: di, width: 130, render: (_: any, record: any) => record?.[di] ?? '' });
+    columns.push({ title: r.title, dataIndex: di, key: di, width: 130, ellipsis: { showTitle: true }, render: (_: any, record: any) => record?.[di] ?? '' });
   }
   // 显式按 dataIndex 从 record 取值，避免 Semi Table 把含「.」的字段名当作嵌套路径解析
   const makeRender = (vf: ValueField, dataIndex: string) => (_: any, record: any) => {
     const v = record?.[dataIndex];
     if (v == null || v === '' || isNaN(Number(v))) return '';
     const showAs = vf.showAs || 'raw';
-    const fmt = showAs !== 'raw'
-      ? { kind: 'percent' as const, decimals: 2 }
-      : vf.format;
+    let fmt = vf.format;
+    if (showAs !== 'raw') {
+      fmt = { kind: 'percent', decimals: 2 };
+    } else if ((vf.agg === 'count' || vf.agg === 'countDistinct')
+      && (!fmt || fmt.kind === 'number')) {
+      // 计数结果必然是整数。保留用户的千分位选择，但不要沿用默认的两位小数。
+      fmt = {
+        kind: 'number',
+        decimals: 0,
+        thousand: fmt?.kind === 'number' ? fmt.thousand : false,
+      };
+    }
     return formatValue(Number(v), fmt);
   };
   if (config.cols.length > 0) {
@@ -195,10 +214,14 @@ export function computePivot(data: Record<string, any>[], config: PivotConfig): 
           key: dataIndex,
           width: 115,
           align: 'right',
+          className: 'pivot-number-cell',
+          ellipsis: { showTitle: true },
+          pivotColumnKey: ck,
+          metric: vf,
           render: makeRender(vf, dataIndex),
         });
       }
-      columns.push({ title: ck, key: ck, children });
+      columns.push(valueFields.length === 1 ? { ...children[0], title: ck } : { title: ck, key: ck, children });
     }
   } else {
     for (const vf of valueFields) {
@@ -208,6 +231,9 @@ export function computePivot(data: Record<string, any>[], config: PivotConfig): 
         key: vf.field,
         width: 140,
         align: 'right',
+        className: 'pivot-number-cell',
+        ellipsis: { showTitle: true },
+        metric: vf,
         render: makeRender(vf, vf.field),
       });
     }

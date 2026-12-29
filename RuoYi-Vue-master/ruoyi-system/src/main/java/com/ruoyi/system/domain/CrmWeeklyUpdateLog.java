@@ -37,6 +37,11 @@ public class CrmWeeklyUpdateLog extends BaseEntity
     /** 提交本周数据的时间 */
     private Date submitTime;
 
+    /** 最近一次成功提交的推广任务状态；后续编辑回退提交标记时仍保留。 */
+    private String promotionSnapshot;
+    public String getPromotionSnapshot() { return promotionSnapshot; }
+    public void setPromotionSnapshot(String value) { promotionSnapshot = value; }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 

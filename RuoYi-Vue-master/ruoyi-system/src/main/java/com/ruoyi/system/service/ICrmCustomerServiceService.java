@@ -1,6 +1,7 @@
 package com.ruoyi.system.service;
 
 import java.util.List;
+import java.util.Map;
 import com.ruoyi.system.domain.CrmCustomerService;
 
 /**
@@ -21,4 +22,8 @@ public interface ICrmCustomerServiceService
     int deleteByIds(Long[] ids);
 
     int upsert(CrmCustomerService service);
+
+    Map<String, Object> previewAnnualTasks(int year);
+
+    Map<String, Object> generateAnnualTasks(int year);
 }

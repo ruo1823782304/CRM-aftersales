@@ -3,6 +3,8 @@ import { Modal, Table, Space } from './SemiAntCompat';
 import { IconAlertTriangle, IconCheckCircleStroked } from '@douyinfe/semi-icons';
 
 export interface ImportResult {
+  /** 数据校验已由公共可固定提示展示。 */
+  dataNoticeHandled?: boolean;
   successCount: number;
   failCount: number;
   failDetails: { row: number; msg: string }[];
@@ -30,12 +32,12 @@ const failColumns = [
     title: '失败原因',
     dataIndex: 'msg',
     key: 'msg',
-    ellipsis: true,
+    render: (value: string) => <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{value}</div>,
   },
 ];
 
 export default function ImportResultModal({ open, result, onClose }: ImportResultModalProps) {
-  if (!result) return null;
+  if (!result || result.dataNoticeHandled) return null;
 
   const { successCount, failCount, failDetails } = result;
   const skipCount = result.skipCount ?? 0;

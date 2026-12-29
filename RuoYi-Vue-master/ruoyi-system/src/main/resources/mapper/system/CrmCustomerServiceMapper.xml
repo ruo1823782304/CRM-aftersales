@@ -16,31 +16,52 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="serviceReportFreq"     column="service_report_freq"    />
         <result property="remark"                column="remark"                 />
         <result property="serviceYear"           column="service_year"           />
+        <result property="taskConfirmed"        column="task_confirmed"        />
+        <result property="taskConfirmedTime"    column="task_confirmed_time"   />
+        <result property="taskConfirmedBy"      column="task_confirmed_by"     />
+        <result property="taskConfirmedName"    column="task_confirmed_name"   />
         <result property="createTime"            column="create_time"            />
         <result property="updateTime"            column="update_time"            />
         <result property="visitDoneCount"        column="visit_done_count"       />
         <result property="inspectionDoneCount"   column="inspection_done_count"  />
         <result property="issueTrackingDoneCount" column="issue_tracking_done_count" />
         <result property="serviceReportDoneCount" column="service_report_done_count" />
+        <result property="taskDispatchSummary" column="task_dispatch_summary" />
     </resultMap>
+
+    <sql id="dispatchSummaryLine">
+        (select concat('${serviceType}已下发', count(*), '条，待下发',
+                       greatest(coalesce(s.${frequency}, 0) - count(*), 0), '条')
+         from crm_customer_service_done d
+         where d.service_requirement_id = s.id and d.plan_year = s.service_year
+           and d.service_type = '${serviceType}'
+           and <include refid="com.ruoyi.system.mapper.CrmCustomerServiceDoneMapper.visible"><property name="alias" value="d."/></include>)
+    </sql>
 
     <sql id="selectServiceVo">
         select s.id, s.responsible, s.responsible_user_id, s.customer_name, s.customer_grade,
                s.visit_freq, s.inspection_freq,
                s.issue_tracking_freq, s.service_report_freq,
-               s.remark, s.service_year, s.create_time, s.update_time,
+               s.remark, s.service_year, s.task_confirmed, s.task_confirmed_time,
+               s.task_confirmed_by, s.task_confirmed_name, s.create_time, s.update_time,
+               concat(
+                   <include refid="dispatchSummaryLine"><property name="serviceType" value="回访"/><property name="frequency" value="visit_freq"/></include>, char(10),
+                   <include refid="dispatchSummaryLine"><property name="serviceType" value="巡检"/><property name="frequency" value="inspection_freq"/></include>, char(10),
+                   <include refid="dispatchSummaryLine"><property name="serviceType" value="问题追踪记录表"/><property name="frequency" value="issue_tracking_freq"/></include>, char(10),
+                   <include refid="dispatchSummaryLine"><property name="serviceType" value="服务报告"/><property name="frequency" value="service_report_freq"/></include>
+               ) as task_dispatch_summary,
                (SELECT COUNT(*) FROM crm_customer_service_done d
-                WHERE d.customer_name = s.customer_name AND d.service_type = '回访'
-                AND YEAR(d.completion_time) = s.service_year) AS visit_done_count,
+                WHERE d.service_requirement_id = s.id AND d.service_type = '回访'
+                AND d.plan_year = s.service_year AND d.focus IN ('本周新增', '历史完成')) AS visit_done_count,
                (SELECT COUNT(*) FROM crm_customer_service_done d
-                WHERE d.customer_name = s.customer_name AND d.service_type = '巡检'
-                AND YEAR(d.completion_time) = s.service_year) AS inspection_done_count,
+                WHERE d.service_requirement_id = s.id AND d.service_type = '巡检'
+                AND d.plan_year = s.service_year AND d.focus IN ('本周新增', '历史完成')) AS inspection_done_count,
                (SELECT COUNT(*) FROM crm_customer_service_done d
-                WHERE d.customer_name = s.customer_name AND d.service_type = '问题追踪记录表'
-                AND YEAR(d.completion_time) = s.service_year) AS issue_tracking_done_count,
+                WHERE d.service_requirement_id = s.id AND d.service_type = '问题追踪记录表'
+                AND d.plan_year = s.service_year AND d.focus IN ('本周新增', '历史完成')) AS issue_tracking_done_count,
                (SELECT COUNT(*) FROM crm_customer_service_done d
-                WHERE d.customer_name = s.customer_name AND d.service_type = '服务报告'
-                AND YEAR(d.completion_time) = s.service_year) AS service_report_done_count
+                WHERE d.service_requirement_id = s.id AND d.service_type = '服务报告'
+                AND d.plan_year = s.service_year AND d.focus IN ('本周新增', '历史完成')) AS service_report_done_count
         from crm_customer_service s
     </sql>
 
@@ -82,14 +103,32 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <select id="selectByCustomerAndYear" resultMap="ServiceResult">
-        select id, customer_name, service_year from crm_customer_service
-        where customer_name = #{customerName} and service_year = #{serviceYear}
+        <include refid="selectServiceVo"/>
+        where s.customer_name = #{customerName} and s.service_year = #{serviceYear}
         limit 1
     </select>
 
     <select id="selectAllForYear" resultMap="ServiceResult">
         <include refid="selectServiceVo"/>
         where s.service_year = #{serviceYear}
+    </select>
+
+    <select id="selectConfirmedForYear" resultMap="ServiceResult">
+        <include refid="selectServiceVo"/>
+        where s.service_year = #{serviceYear} and s.task_confirmed = 1
+    </select>
+
+    <select id="selectConfirmedThroughYear" resultMap="ServiceResult">
+        <include refid="selectServiceVo"/>
+        where s.service_year &lt;= #{serviceYear} and s.task_confirmed = 1
+        order by s.service_year, s.id
+    </select>
+
+    <select id="selectConfirmedByCustomerAndYear" resultMap="ServiceResult">
+        <include refid="selectServiceVo"/>
+        where s.customer_name = #{customerName} and s.service_year = #{serviceYear}
+          and s.task_confirmed = 1
+        limit 1
     </select>
 
     <insert id="insertService" parameterType="com.ruoyi.system.domain.CrmCustomerService" useGeneratedKeys="true" keyProperty="id">
@@ -105,6 +144,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="serviceReportFreq != null">service_report_freq,</if>
             <if test="remark != null and remark != ''">remark,</if>
             <if test="serviceYear != null">service_year,</if>
+            task_confirmed,
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="responsible != null and responsible != ''">#{responsible},</if>
@@ -117,24 +157,49 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="serviceReportFreq != null">#{serviceReportFreq},</if>
             <if test="remark != null and remark != ''">#{remark},</if>
             <if test="serviceYear != null">#{serviceYear},</if>
+            0,
         </trim>
     </insert>
 
     <update id="updateService" parameterType="com.ruoyi.system.domain.CrmCustomerService">
         update crm_customer_service
         <trim prefix="SET" suffixOverrides=",">
-            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="responsible != null or _parameter.isFieldCleared('responsible')">responsible = #{responsible},</if>
             <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
-            <if test="customerName != null">customer_name = #{customerName},</if>
-            <if test="customerGrade != null">customer_grade = #{customerGrade},</if>
-            <if test="visitFreq != null">visit_freq = #{visitFreq},</if>
-            <if test="inspectionFreq != null">inspection_freq = #{inspectionFreq},</if>
-            <if test="issueTrackingFreq != null">issue_tracking_freq = #{issueTrackingFreq},</if>
-            <if test="serviceReportFreq != null">service_report_freq = #{serviceReportFreq},</if>
-            <if test="remark != null">remark = #{remark},</if>
+            <if test="customerName != null or _parameter.isFieldCleared('customerName')">customer_name = #{customerName},</if>
+            <if test="customerGrade != null or _parameter.isFieldCleared('customerGrade')">customer_grade = #{customerGrade},</if>
+            visit_freq = #{visitFreq},
+            inspection_freq = #{inspectionFreq},
+            issue_tracking_freq = #{issueTrackingFreq},
+            service_report_freq = #{serviceReportFreq},
+            <if test="remark != null or _parameter.isFieldCleared('remark')">remark = #{remark},</if>
             update_time = NOW(),
         </trim>
         where id = #{id}
+    </update>
+
+    <update id="updateResponsible">
+        update crm_customer_service
+        set responsible = #{responsible}, responsible_user_id = #{responsibleUserId}, update_time = now()
+        where id = #{id}
+    </update>
+
+    <update id="markUnconfirmed">
+        update crm_customer_service
+        set task_confirmed = 0, task_confirmed_time = null,
+            task_confirmed_by = null, task_confirmed_name = '', update_time = now()
+        where id = #{id}
+    </update>
+
+    <update id="confirmYear">
+        update crm_customer_service
+        set task_confirmed = 1, task_confirmed_time = now(),
+            task_confirmed_by = #{confirmedBy}, task_confirmed_name = #{confirmedName}, update_time = now()
+        where service_year = #{serviceYear}
+        <if test="userIds != null">
+            and responsible_user_id in
+            <foreach collection="userIds" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+        </if>
     </update>
 
     <delete id="deleteByIds" parameterType="Long">

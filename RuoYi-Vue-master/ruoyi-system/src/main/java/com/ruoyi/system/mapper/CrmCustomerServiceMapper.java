@@ -19,9 +19,27 @@ public interface CrmCustomerServiceMapper
 
     List<CrmCustomerService> selectAllForYear(@Param("serviceYear") int serviceYear);
 
+    List<CrmCustomerService> selectConfirmedForYear(@Param("serviceYear") int serviceYear);
+
+    List<CrmCustomerService> selectConfirmedThroughYear(@Param("serviceYear") int serviceYear);
+
+    CrmCustomerService selectConfirmedByCustomerAndYear(@Param("customerName") String customerName,
+                                                         @Param("serviceYear") Integer serviceYear);
+
     int insertService(CrmCustomerService service);
 
     int updateService(CrmCustomerService service);
+
+    int updateResponsible(@Param("id") Long id, @Param("responsible") String responsible,
+                          @Param("responsibleUserId") Long responsibleUserId);
+
+    int markUnconfirmed(@Param("id") Long id);
+
+    default int confirmYear(int serviceYear, Long confirmedBy, String confirmedName) {
+        return confirmYear(serviceYear, confirmedBy, confirmedName, null);
+    }
+    int confirmYear(@Param("serviceYear") int serviceYear, @Param("confirmedBy") Long confirmedBy,
+                    @Param("confirmedName") String confirmedName, @Param("userIds") List<Long> userIds);
 
     int deleteByIds(Long[] ids);
 }

@@ -89,14 +89,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         update crm_other_service
         <trim prefix="SET" suffixOverrides=",">
             <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
-            <if test="city != null">city = #{city},</if>
-            <if test="serviceType != null">service_type = #{serviceType},</if>
-            <if test="method != null">method = #{method},</if>
-            <if test="contractDate != null">contract_date = #{contractDate},</if>
-            <if test="contact != null">contact = #{contact},</if>
-            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="city != null or _parameter.isFieldCleared('city')">city = #{city},</if>
+            <if test="serviceType != null or _parameter.isFieldCleared('serviceType')">service_type = #{serviceType},</if>
+            <if test="method != null or _parameter.isFieldCleared('method')">method = #{method},</if>
+            <if test="contractDate != null or _parameter.isFieldCleared('contractDate')">contract_date = #{contractDate},</if>
+            <if test="contact != null or _parameter.isFieldCleared('contact')">contact = #{contact},</if>
+            <if test="responsible != null or _parameter.isFieldCleared('responsible')">responsible = #{responsible},</if>
             <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
-            <if test="weeklyStatus != null">weekly_status = #{weeklyStatus},</if>
+            <if test="weeklyStatus != null or _parameter.isFieldCleared('weeklyStatus')">weekly_status = #{weeklyStatus},</if>
             <if test="createTime != null">create_time = #{createTime},</if>
             <if test="updateTime != null">update_time = #{updateTime},</if>
         </trim>

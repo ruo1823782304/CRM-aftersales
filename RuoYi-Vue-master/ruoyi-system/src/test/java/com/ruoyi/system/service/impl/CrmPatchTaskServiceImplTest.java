@@ -5,7 +5,6 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -80,7 +79,6 @@ public class CrmPatchTaskServiceImplTest
         task.setProductModule("产品A");
         task.setPatchVersion("PATCH-1");
         task.setVersions(Arrays.asList("V1", "V2", "V3", "V1"));
-        task.setSuggestUpdateTime(new Date());
         task.setCustomerTypes(Arrays.asList("银行", "农信", "银行"));
 
         loginAsAdmin();
@@ -92,6 +90,8 @@ public class CrmPatchTaskServiceImplTest
             if (!"V1,V2,V3".equals(task.getVersion())) throw new AssertionError("任务应保存去重后的版本多选条件");
             if (!Arrays.asList("V1", "V3").equals(Arrays.asList(inserted.get(0).getVersion(), inserted.get(1).getVersion())))
                 throw new AssertionError("待办版本应使用匹配客户档案自身的版本");
+            if (inserted.stream().anyMatch(detail -> detail.getSuggestUpdateTime() != null))
+                throw new AssertionError("下发人未填写建议更新时间时应允许创建任务并保持为空");
         }
         finally
         {

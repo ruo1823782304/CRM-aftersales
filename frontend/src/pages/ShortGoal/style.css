@@ -1,0 +1,71 @@
+.crm-short-goal { min-width: 0; }
+.crm-goal-heading, .crm-goal-actions, .crm-goal-query-row, .crm-goal-panel-heading, .crm-goal-item-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.crm-goal-heading { justify-content: space-between; margin-bottom: 12px; }
+.crm-goal-tabs { display: flex; gap: 20px; }
+.crm-goal-tabs button {
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  font: inherit;
+  cursor: pointer;
+}
+.crm-goal-tabs button.active { color: var(--semi-color-primary); font-weight: 600; box-shadow: 0 2px var(--semi-color-primary); }
+.crm-goal-tabs button:focus-visible { outline: 2px solid var(--semi-color-primary); outline-offset: 4px; }
+.crm-goal-query-row { margin-top: 12px; }
+.crm-goal-legend { margin-left: auto; display: flex; gap: 8px; }
+.crm-goal-muted { color: #6b7280; font-size: 13px; }
+.crm-goal-content { padding: 16px; position: relative; min-height: 0; flex: 1; overflow: auto; }
+.crm-goal-loading { display: flex; justify-content: center; padding: 16px; }
+.crm-goal-help { display: inline-flex; align-items: center; padding: 4px; border: 0; background: transparent; color: var(--semi-color-primary); cursor: help; }
+.crm-goal-help:focus-visible { outline: 2px solid var(--semi-color-primary); outline-offset: 2px; }
+.crm-goal-guide { max-width: 420px; line-height: 1.7; }
+.crm-goal-guide p { margin: 0 0 8px; }
+.crm-goal-guide p:last-child { margin-bottom: 0; }
+.crm-short-goal .crm-goal-submit, .crm-short-goal .crm-goal-submit:disabled { background: #fa8c16; color: white; opacity: 1; }
+.crm-short-goal .crm-goal-submit.is-submitted, .crm-short-goal .crm-goal-submit.is-submitted:disabled { background: #52c41a; }
+.crm-goal-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.crm-goal-history { display: grid; gap: 16px; }
+.crm-goal-panel { min-width: 0; padding: 16px; border: 1px solid #e6eaf0; border-radius: 8px; background: white; }
+.crm-goal-panel-heading { position: sticky; top: -16px; z-index: 2; padding-block: 8px; margin-top: -8px; margin-bottom: 12px; gap: 8px; background: white; }
+.crm-goal-panel-heading h2 { font-size: 14px; margin: 0; }
+.crm-goal-panel-heading > .semi-button { margin-left: auto; }
+.crm-goal-count { display: inline-block; padding: 1px 9px; margin-left: 6px; border-radius: 12px; font-size: 13px; font-weight: 400; background: #f0f2f5; color: #6b7280; }
+.crm-goal-item { padding: 12px; margin-bottom: 12px; border: 1px solid #d9dee7; border-radius: 6px; min-width: 0; }
+.crm-goal-item.is-current { background: #f5f6f8; }
+.crm-goal-item.is-next { background: #fff7eb; border-color: #ffd2a3; }
+.crm-goal-item.is-complete { background: #f0faeb; border-color: #b7e5a6; }
+.crm-goal-item.is-next strong { color: #ad5700; }
+.crm-goal-item.is-complete strong { color: #258333; }
+.crm-goal-item-heading { margin-bottom: 8px; gap: 8px; }
+.crm-goal-item-heading > .semi-button { margin-left: auto; }
+.crm-goal-full-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; line-height: 1.7; background: white; border: 1px solid #e0e4eb; border-radius: 4px; }
+.crm-goal-item .semi-input-textarea { overflow-wrap: anywhere; line-height: 1.7; }
+.crm-goal-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.crm-goal-fields.has-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.crm-goal-dates { grid-column: span 2; display: flex; align-items: flex-end; gap: 12px; min-width: 0; }
+.crm-goal-week-trigger { display: inline-flex; flex-shrink: 0; }
+.crm-goal-dates > .crm-goal-field { flex: 1; }
+.crm-goal-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.crm-goal-field > span { color: #6b7280; font-size: 13px; }
+.crm-goal-field .semi-datepicker, .crm-goal-field .semi-select { width: 100%; min-width: 0; }
+.crm-goal-check, .crm-goal-read-value { display: flex; align-items: center; min-height: 32px; padding: 4px 8px; box-sizing: border-box; background: white; border: 1px solid #e0e4eb; border-radius: 4px; overflow-wrap: anywhere; }
+.crm-goal-empty { text-align: center; color: #6b7280; padding: 32px 0; }
+@media (max-width: 1450px) {
+  .crm-goal-fields, .crm-goal-fields.has-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .crm-goal-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .crm-goal-fields, .crm-goal-fields.has-three { grid-template-columns: minmax(0, 1fr); }
+  .crm-goal-dates { grid-column: auto; flex-wrap: wrap; }
+  .crm-goal-dates > .crm-goal-field { flex-basis: 100%; }
+  .crm-goal-panel, .crm-goal-content { padding: 12px; }
+  .crm-goal-legend { margin-left: 0; }
+}

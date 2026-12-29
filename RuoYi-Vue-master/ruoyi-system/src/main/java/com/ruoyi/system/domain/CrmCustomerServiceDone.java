@@ -2,6 +2,7 @@ package com.ruoyi.system.domain;
 
 import java.util.Date;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.ruoyi.common.annotation.Excel;
 import com.ruoyi.common.core.domain.BaseEntity;
 
@@ -14,7 +15,7 @@ public class CrmCustomerServiceDone extends BaseEntity
 
     private Long id;
 
-    /** 关注标识（非周五保留用户值；每周五按完成时间刷新为本周新增/历史完成） */
+    /** 关注标识（周五01:00后导入及周五定时刷新；其他时间保留用户值） */
     @Excel(name = "关注标识", sort = 0)
     private String focus;
 
@@ -40,11 +41,64 @@ public class CrmCustomerServiceDone extends BaseEntity
     private String contact;
 
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "回访邮件反馈时间", sort = 7, width = 30, dateFormat = "yyyy-MM-dd")
     private Date visitEmailFeedbackTime;
+    @JsonIgnore
+    private boolean visitEmailFeedbackTimeSpecified;
+
+    @Excel(name = "接触人员", sort = 16)
+    private String visitContactPerson;
+
+    @Excel(name = "级别", sort = 17)
+    private String visitContactLevel;
+
+    @Excel(name = "部门", sort = 18)
+    private String visitContactDepartment;
+
+    @Excel(name = "接触形式", sort = 19)
+    private String visitContactMethod;
+
+    @Excel(name = "回访邮件内容", sort = 20)
+    private String visitEmailContent;
+
+    @JsonIgnore
+    private boolean visitDetailsSpecified;
 
     @Excel(name = "遗留事项", sort = 8)
     private String remainingIssues;
+
+    /** 关联客户服务要求。 */
+    private Long serviceRequirementId;
+
+    @Excel(name = "计划年份", sort = 9)
+    private Integer planYear;
+
+    private Integer planMonth;
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    @Excel(name = "预计完成时间", sort = 10, width = 30, dateFormat = "yyyy-MM-dd")
+    private Date expectedCompletionTime;
+    @JsonIgnore
+    private boolean expectedCompletionTimeSpecified;
+
+    @Excel(name = "服务次数", sort = 11)
+    private Integer planSequence;
+
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    @Excel(name = "下发日期", sort = 12, width = 30, dateFormat = "yyyy-MM-dd")
+    private Date dispatchDate;
+
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    @Excel(name = "截止日期", sort = 13, width = 30, dateFormat = "yyyy-MM-dd")
+    private Date deadlineDate;
+
+    @Excel(name = "任务状态", sort = 14)
+    private String taskStatus;
+
+    /** 内部激活时间，不区分录入来源。 */
+    @JsonIgnore
+    private Date activatedAt;
+
+    /** 要求ID+服务类型+年度+服务次数，供幂等生成。 */
+    private String systemTaskKey;
 
     // ===================== getters / setters =====================
 
@@ -75,8 +129,74 @@ public class CrmCustomerServiceDone extends BaseEntity
     public void setContact(String contact) { this.contact = contact; }
 
     public Date getVisitEmailFeedbackTime() { return visitEmailFeedbackTime; }
-    public void setVisitEmailFeedbackTime(Date visitEmailFeedbackTime) { this.visitEmailFeedbackTime = visitEmailFeedbackTime; }
+    public void setVisitEmailFeedbackTime(Date visitEmailFeedbackTime)
+    {
+        this.visitEmailFeedbackTime = visitEmailFeedbackTime;
+        this.visitEmailFeedbackTimeSpecified = true;
+    }
+    @JsonIgnore
+    public boolean isVisitEmailFeedbackTimeSpecified() { return visitEmailFeedbackTimeSpecified; }
+
+    public String getVisitContactPerson() { return visitContactPerson; }
+    public void setVisitContactPerson(String value)
+    {
+        this.visitContactPerson = value;
+        this.visitDetailsSpecified = true;
+    }
+    public String getVisitContactLevel() { return visitContactLevel; }
+    public void setVisitContactLevel(String value)
+    {
+        this.visitContactLevel = value;
+        this.visitDetailsSpecified = true;
+    }
+    public String getVisitContactDepartment() { return visitContactDepartment; }
+    public void setVisitContactDepartment(String value)
+    {
+        this.visitContactDepartment = value;
+        this.visitDetailsSpecified = true;
+    }
+    public String getVisitContactMethod() { return visitContactMethod; }
+    public void setVisitContactMethod(String value)
+    {
+        this.visitContactMethod = value;
+        this.visitDetailsSpecified = true;
+    }
+    public String getVisitEmailContent() { return visitEmailContent; }
+    public void setVisitEmailContent(String value)
+    {
+        this.visitEmailContent = value;
+        this.visitDetailsSpecified = true;
+    }
+    @JsonIgnore
+    public boolean isVisitDetailsSpecified() { return visitDetailsSpecified; }
 
     public String getRemainingIssues() { return remainingIssues; }
     public void setRemainingIssues(String remainingIssues) { this.remainingIssues = remainingIssues; }
+
+    public Long getServiceRequirementId() { return serviceRequirementId; }
+    public void setServiceRequirementId(Long serviceRequirementId) { this.serviceRequirementId = serviceRequirementId; }
+    public Integer getPlanYear() { return planYear; }
+    public void setPlanYear(Integer planYear) { this.planYear = planYear; }
+    public Integer getPlanMonth() { return planMonth; }
+    public void setPlanMonth(Integer planMonth) { this.planMonth = planMonth; }
+    public Date getExpectedCompletionTime() { return expectedCompletionTime; }
+    public void setExpectedCompletionTime(Date time)
+    {
+        this.expectedCompletionTime = time;
+        this.expectedCompletionTimeSpecified = true;
+    }
+    @JsonIgnore
+    public boolean isExpectedCompletionTimeSpecified() { return expectedCompletionTimeSpecified; }
+    public Integer getPlanSequence() { return planSequence; }
+    public void setPlanSequence(Integer planSequence) { this.planSequence = planSequence; }
+    public Date getDispatchDate() { return dispatchDate; }
+    public void setDispatchDate(Date dispatchDate) { this.dispatchDate = dispatchDate; }
+    public Date getDeadlineDate() { return deadlineDate; }
+    public void setDeadlineDate(Date deadlineDate) { this.deadlineDate = deadlineDate; }
+    public String getTaskStatus() { return taskStatus; }
+    public void setTaskStatus(String taskStatus) { this.taskStatus = taskStatus; }
+    public Date getActivatedAt() { return activatedAt; }
+    public void setActivatedAt(Date activatedAt) { this.activatedAt = activatedAt; }
+    public String getSystemTaskKey() { return systemTaskKey; }
+    public void setSystemTaskKey(String systemTaskKey) { this.systemTaskKey = systemTaskKey; }
 }

@@ -1,18 +1,21 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import dayjs from 'dayjs';
+import { ADJUST_CONTENT_OPTIONS, MAINTAIN_TYPE_OPTIONS } from './options';
 import { App, Form, Input, Select, Button, Space, Modal, DatePicker, Tag } from '../../components/SemiAntCompat';
 import { IconSearch, IconExport, IconImport, IconDownload, IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import {
-  listMojiadis, updateMojiadi, addMojiadi,
+  listMojiadis, updateMojiadi, addMojiadi, completeOwnMojiadis,
   updateMojiadiFocus, exportMojiadis, downloadMojiadiTemplate, importMojiadis, deleteMojiadis,
 } from '../../api/mojiadi';
 import { submitWeek } from '../../api/weeklyReport';
 import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
-import { getImportErrorMessage } from '../../utils/importError';
+import { showImportError } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
 import {
@@ -28,8 +31,6 @@ import {
 type MojiadiRecord = any;
 
 export const FOCUS_OPTIONS = ['本周新增', '历史完成'];
-export const MAINTAIN_TYPE_OPTIONS = ['新增数据', '历史数据修正', '删除数据'];
-export const ADJUST_CONTENT_OPTIONS = ['整条删除', '客户名称调整', '产品名称调整', '在用状态调整', '客户方确认人调整', '备注说明调整', '版本调整', '维护期调整'];
 export const MAJOR_VERSION_OPTIONS = ['UPRR', 'UPS', 'NUPS', 'OA', '其他'];
 export const USAGE_OPTIONS = ['在用', '停用', '未维护'];
 export const REMARK_OPTIONS = [
@@ -64,7 +65,7 @@ type MojiadiFilterState = {
 };
 
 const initialFilters: MojiadiFilterState = {
-  focusType: '本周新增',
+  focusType: undefined,
   maintainType: undefined,
   serviceManager: '',
   customerName: '',
@@ -82,12 +83,13 @@ export default function MojiadiList() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('edit');
   const [currentRecord, setCurrentRecord] = useState<MojiadiRecord | null>(null);
   const [focusEditRecord, setFocusEditRecord] = useState<MojiadiRecord | null>(null);
   const [focusEditValue, setFocusEditValue] = useState<string>();
-  const [searchParams, setSearchParams] = useState<Record<string, any>>({ focusType: '本周新增' });
+  const [searchParams, setSearchParams] = useState<Record<string, any>>({});
   const [filters, setFilters] = useState<MojiadiFilterState>(initialFilters);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [downloading, setDownloading] = useState<'export' | 'template' | null>(null);
@@ -122,11 +124,13 @@ export default function MojiadiList() {
   );
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listMojiadis({ pageNum, pageSize, ...params })
-      .then(res => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => { setLoading(false); refreshSubmitStatus(); });
-  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
+    listMojiadis({ ...sorting.query, pageNum, pageSize, ...params })
+      .then(res => { if (!isCurrent()) return; setDataSource(res.rows); setTotal(res.total); })
+      .catch(() => {})
+      .finally(() => { if (!isCurrent()) return; setLoading(false); refreshSubmitStatus(); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -134,7 +138,7 @@ export default function MojiadiList() {
     const params: Record<string, any> = {};
     if (filters.focusType) params.focusType = filters.focusType;
     if (filters.maintainType) params.maintainType = filters.maintainType;
-    if (filters.serviceManager.trim()) params.serviceManager = filters.serviceManager.trim();
+    params['params[dataScope]'] = filters.serviceManager ? `user:${filters.serviceManager}` : undefined;
     if (filters.customerName.trim()) params.beforeCustomerName = filters.customerName.trim();
     if (filters.productName.trim()) params.beforeProductName = filters.productName.trim();
     setPageNum(1);
@@ -200,7 +204,7 @@ export default function MojiadiList() {
       setImportResult(res.data);
       fetchData();
     } catch (err: any) {
-      message.error(getImportErrorMessage(err, '导入失败'));
+      showImportError(err, message.error, '导入失败');
     }
   };
 
@@ -247,16 +251,24 @@ export default function MojiadiList() {
     fetchData();
   };
 
-  const handleSubmitWeek = () => {
+  const handleSubmitWeek = () => submitWeek('mojiadi').then(({ data }) => {
+    if (data.submitted) markSubmitted();
+  }).catch(() => { /* 请求拦截器显示校验或提交失败原因。 */ });
+
+  const handleCompleteOwn = () => {
     modal.confirm({
-      title: '提交本周数据',
-      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
-      okText: '是', cancelText: '否',
-      onOk() {
-        return submitWeek('mojiadi').then(() => {
-          markSubmitted();
-          message.success('本周数据已提交');
-        });
+      title: '一键修为历史完成',
+      content: `确认将${['admin', 'sysadmin'].includes(roleLevel) ? '全部可管理范围内' : roleLevel === 'data_entry' ? '所属部门内' : '客户经理为你本人'}、关注标识为「本周新增」的全部记录改为「历史完成」？`,
+      okText: '确认修改',
+      cancelText: '取消',
+      async onOk() {
+        const result = await completeOwnMojiadis();
+        message.success(result.msg);
+        if (result.data > 0) {
+          setSelectedRowKeys([]);
+          if (pageNum === 1) fetchData();
+          else setPageNum(1);
+        }
       },
     });
   };
@@ -295,7 +307,8 @@ export default function MojiadiList() {
     textCol('adjustContent', '调整内容'),
     textCol('serviceManager', '客户经理'),
     {
-      title: '调整前',
+      title: <span className="mojiadi-group-label">调整前</span>,
+      onHeaderCell: () => ({ scope: 'colgroup', className: 'mojiadi-group-header mojiadi-group-before' }),
       children: [
         textCol('beforeCustomerName', '客户名称'),
         textCol('beforeProductName', '产品名称'),
@@ -309,7 +322,8 @@ export default function MojiadiList() {
       ],
     },
     {
-      title: '调整后',
+      title: <span className="mojiadi-group-label">调整后</span>,
+      onHeaderCell: () => ({ scope: 'colgroup', className: 'mojiadi-group-header mojiadi-group-after' }),
       children: [
         textCol('afterCustomerName', '客户名称'),
         textCol('afterProductName', '产品名称'),
@@ -350,6 +364,9 @@ export default function MojiadiList() {
   } = useColumnFreeze<MojiadiRecord>('crm_mojiadi_freeze_columns', columns);
 
   const totalWidth = Object.values(colWidths).reduce((a, b) => a + b, 0) + 80;
+  const selectionWidth = 48;
+  const frozenWidth = frozenColumnKeys.reduce((width, key) => width + (colWidths[key] ?? 0),
+    frozenColumnKeys.length ? selectionWidth : 0);
 
   const renderTextItem = (name: string, label: string, width = 200) => (
     <Form.Item name={name} label={label} style={{ marginBottom: 0, width }}>
@@ -378,7 +395,7 @@ export default function MojiadiList() {
 
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="关注标识">
+          <SemiFilterItem label="关注标识" name="focusType">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -387,7 +404,7 @@ export default function MojiadiList() {
               optionList={FOCUS_OPTIONS.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="摸家底维护类型">
+          <SemiFilterItem label="摸家底维护类型" name="maintainType">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -397,14 +414,9 @@ export default function MojiadiList() {
             />
           </SemiFilterItem>
           <SemiFilterItem label="客户经理">
-            <SemiInput
-              placeholder="请输入客户经理"
-              showClear
-              value={filters.serviceManager}
-              onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))}
-            />
+            <ManagerFilter value={filters.serviceManager} onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <SemiInput
               placeholder="调整前/后客户名称"
               showClear
@@ -412,7 +424,7 @@ export default function MojiadiList() {
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="产品名称">
+          <SemiFilterItem label="产品名称" name="productName">
             <SemiInput
               placeholder="调整前/后产品名称"
               showClear
@@ -426,6 +438,7 @@ export default function MojiadiList() {
             <>
               <SemiButton theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</SemiButton>
               <SemiButton theme="solid" type={weekSubmitted ? 'primary' : 'warning'} style={weekSubmitted ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined} onClick={handleSubmitWeek}>提交本周数据</SemiButton>
+              <SemiButton theme="light" type="secondary" onClick={handleCompleteOwn}>一键修为历史完成</SemiButton>
               <SemiButton theme="light" type="secondary" icon={<IconPlus />} onClick={openAddModal}>新增</SemiButton>
               <SemiButton
                 theme="light"
@@ -464,9 +477,11 @@ export default function MojiadiList() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<MojiadiRecord>
+        <FreezableTable<MojiadiRecord> recordSort={sorting}
+          className="mojiadi-list-table"
+          style={{ '--mojiadi-frozen-width': `${frozenWidth}px` } as React.CSSProperties}
           sticky={{ offsetHeader: searchBarH + 6 }}
-          rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
+          rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys, width: selectionWidth }}
           columns={columns}
           freezeOptions={freezeOptions}
           frozenColumnKeys={frozenColumnKeys}

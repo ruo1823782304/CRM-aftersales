@@ -1,8 +1,8 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -23,6 +23,7 @@ import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.system.domain.CrmPaymentChange;
 import com.ruoyi.system.service.ICrmPaymentChangeService;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmNamedDataExemption;
 import com.ruoyi.system.utils.CrmRoleLevelUtils;
 
 @RestController
@@ -34,7 +35,7 @@ public class CrmPaymentChangeController extends BaseController
 
     /** 导入模板表头（与导出 @Excel 列顺序一致，支持导出→编辑→导入往返） */
     private static final String[] HEADERS = {
-        "客户经理", "客户名称", "合同名称", "变更笔次", "变更金额", "变更次数",
+        "回款责任人", "客户名称", "合同名称", "变更笔次", "变更金额", "变更次数",
         "第一次应回款时间", "当前系统时间", "变更后时间", "累计变更时间", "变更原因",
         "审批时间", "审批结果", "状态"
     };
@@ -43,9 +44,11 @@ public class CrmPaymentChangeController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmPaymentChange query)
     {
-        applyDefaultChangeScope(query);
+        boolean defaulted = applyDefaultChangeScope(query);
         CrmDataScopeUtils.setResponsibleScope(query);
-        startPage();
+        CrmNamedDataExemption.applyReadScope(
+            CrmNamedDataExemption.MODULE_PAYMENT, query, defaulted);
+        CrmRecordSort.startPage("paymentChange");
         List<CrmPaymentChange> list = changeService.selectChangeList(query);
         return getDataTable(list);
     }
@@ -54,7 +57,17 @@ public class CrmPaymentChangeController extends BaseController
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id)
     {
-        return success(changeService.selectChangeById(id));
+        CrmPaymentChange row = changeService.selectChangeById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(row.getResponsibleUserId(), row.getResponsible()));
+        return success(row);
+    }
+
+    /** 保存变更草稿，不提交审批。 */
+    @PreAuthorize("@ss.hasPermi('system:paymentChange:list')")
+    @PutMapping("/save")
+    public AjaxResult saveDraft(@RequestBody CrmPaymentChange change)
+    {
+        return toAjax(changeService.saveDraft(change));
     }
 
     @PreAuthorize("@ss.hasPermi('system:paymentChange:submit')")
@@ -68,40 +81,53 @@ public class CrmPaymentChangeController extends BaseController
     @PutMapping("/dispatch/{id}")
     public AjaxResult dispatchChange(@PathVariable Long id, @RequestBody CrmPaymentChange change)
     {
-        return toAjax(changeService.approveAndDispatch(id, change.getApprovalResult()));
+        return toAjax(changeService.approveAndDispatch(
+            id, change.getApprovalConclusion(), change.getApprovalResult()));
     }
 
     @PreAuthorize("@ss.hasPermi('system:paymentChange:list')")
     @GetMapping("/export")
     public void export(HttpServletResponse response, CrmPaymentChange query)
     {
-        applyDefaultChangeScope(query);
+        boolean defaulted = applyDefaultChangeScope(query);
         CrmDataScopeUtils.setResponsibleScope(query);
+        CrmNamedDataExemption.applyReadScope(
+            CrmNamedDataExemption.MODULE_PAYMENT, query, defaulted);
+        CrmRecordSort.startExport("paymentChange");
         List<CrmPaymentChange> list = changeService.selectChangeList(query);
         ExcelUtil<CrmPaymentChange> util = new ExcelUtil<>(CrmPaymentChange.class);
         util.exportExcel(response, list, "回款变更数据");
     }
 
-    /** 管理层初始查看本人+本组；填写客户经理查询时按角色最大可见范围检索。 */
-    private void applyDefaultChangeScope(CrmPaymentChange query)
+    /** 管理层初始查看本人+本组；填写回款责任人查询时按角色最大可见范围检索。 */
+    private boolean applyDefaultChangeScope(CrmPaymentChange query)
     {
-        Object requested = query.getParams().get("dataScope");
-        if (requested != null && !requested.toString().trim().isEmpty()) { return; }
-        if (query.getResponsible() != null && !query.getResponsible().trim().isEmpty()) { return; }
         String level = CrmRoleLevelUtils.getCurrentRoleLevel();
-        if (!CrmRoleLevelUtils.LEVEL_MANAGER.equals(level) && !CrmRoleLevelUtils.LEVEL_TEAM_LEAD.equals(level)) { return; }
+        if (CrmRoleLevelUtils.LEVEL_TEAM_LEAD.equals(level)) {
+            com.ruoyi.common.core.domain.entity.SysUser user = CrmRoleLevelUtils.getCurrentResolvedUser();
+            if (user != null && !CrmNamedDataExemption.usesNamedScope(user)) {
+                query.getParams().put("draftOwnerUserId", user.getUserId());
+                query.getParams().put("draftOwnerName", user.getNickName());
+            }
+        }
+        Object requested = query.getParams().get("dataScope");
+        if (requested != null && !requested.toString().trim().isEmpty()) { return false; }
+        if (query.getResponsible() != null && !query.getResponsible().trim().isEmpty()) { return false; }
+        if (!CrmRoleLevelUtils.LEVEL_MANAGER.equals(level) && !CrmRoleLevelUtils.LEVEL_TEAM_LEAD.equals(level)) { return false; }
         com.ruoyi.common.core.domain.entity.SysUser user = CrmRoleLevelUtils.getCurrentResolvedUser();
         if (user != null && user.getDeptId() != null) {
             query.getParams().put("dataScope", "dept:" + user.getDeptId());
+            return true;
         }
+        return false;
     }
 
     @PreAuthorize("@ss.hasPermi('system:paymentChange:list')")
     @GetMapping("/generate")
     public AjaxResult generate()
     {
-        changeService.generateChanges();
-        return success("回款变更记录生成完成");
+        int generated = changeService.generateChanges();
+        return AjaxResult.success("回款变更记录生成完成，共生成 " + generated + " 条", generated);
     }
 
     /** 删除回款变更记录（仅 admin/sysadmin 可删除，可删任意状态） */
@@ -139,6 +165,7 @@ public class CrmPaymentChangeController extends BaseController
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
             "attachment;filename=" + URLEncoder.encode("回款变更导入模板.xlsx", "UTF-8"));
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
         wb.write(response.getOutputStream());
         wb.close();
     }
@@ -150,6 +177,8 @@ public class CrmPaymentChangeController extends BaseController
     public AjaxResult importData(MultipartFile file) throws Exception
     {
         Workbook wb = WorkbookFactory.create(file.getInputStream());
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wb);
+        FormulaEvaluator formulaEvaluator = wb.getCreationHelper().createFormulaEvaluator();
         Sheet sheet = wb.getSheetAt(0);
         Row headerRow = sheet.getRow(0);
         if (headerRow == null) {
@@ -161,8 +190,8 @@ public class CrmPaymentChangeController extends BaseController
             String h = getCellStr(headerRow, i);
             if (h != null && !h.isEmpty()) hMap.put(h, i);
         }
-        if (!hMap.containsKey("客户经理") && hMap.containsKey("责任人")) {
-            hMap.put("客户经理", hMap.get("责任人"));
+        if (!hMap.containsKey("回款责任人") && hMap.containsKey("责任人")) {
+            hMap.put("回款责任人", hMap.get("责任人"));
         }
         for (String rh : HEADERS) {
             if (!hMap.containsKey(rh)) {
@@ -181,14 +210,14 @@ public class CrmPaymentChangeController extends BaseController
             CrmPaymentChange c = new CrmPaymentChange();
             c.setCustomerName(customerName);
             c.setContractName(getByHeaders(row, hMap, "合同名称"));
-            c.setResponsible(getByHeaders(row, hMap, "客户经理", "责任人"));
+            c.setResponsible(getByHeaders(row, hMap, "回款责任人", "责任人"));
             c.setChangeRound(getByHeaders(row, hMap, "变更笔次"));
             c.setChangeAmount(getDecimalByHeaders(row, hMap, "变更金额"));
             c.setChangeCount(getIntByHeaders(row, hMap, "变更次数"));
             c.setFirstPaymentTime(getDateByHeaders(row, hMap, "第一次应回款时间"));
             c.setCurrentTime(getDateByHeaders(row, hMap, "当前系统时间"));
             c.setChangedTime(getDateByHeaders(row, hMap, "变更后时间"));
-            c.setCumulativeChangeTime(getByHeaders(row, hMap, "累计变更时间"));
+            c.setCumulativeChangeTime(getFormulaTextByHeaders(row, hMap, formulaEvaluator, "累计变更时间"));
             c.setChangeReason(getByHeaders(row, hMap, "变更原因"));
             c.setApprovalTime(getDateByHeaders(row, hMap, "审批时间"));
             c.setApprovalResult(getByHeaders(row, hMap, "审批结果"));
@@ -211,6 +240,19 @@ public class CrmPaymentChangeController extends BaseController
             Integer col = hMap.get(h);
             if (col != null) {
                 String val = getCellStr(row, col);
+                if (val != null) return val;
+            }
+        }
+        return null;
+    }
+
+    private String getFormulaTextByHeaders(Row row, Map<String, Integer> hMap,
+                                           FormulaEvaluator evaluator, String... headers)
+    {
+        for (String h : headers) {
+            Integer col = hMap.get(h);
+            if (col != null) {
+                String val = CrmImportUtils.cellText(row.getCell(col), evaluator);
                 if (val != null) return val;
             }
         }
@@ -264,17 +306,6 @@ public class CrmPaymentChangeController extends BaseController
 
     private String getCellStr(Row row, int col)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        switch (cell.getCellType()) {
-            case STRING:  return cell.getStringCellValue().trim();
-            case NUMERIC:
-                if (DateUtil.isCellDateFormatted(cell)) {
-                    return new SimpleDateFormat("yyyy-MM-dd").format(cell.getDateCellValue());
-                }
-                return String.valueOf((long) cell.getNumericCellValue());
-            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
-            default:      return null;
-        }
+        return row == null ? null : CrmImportUtils.cellText(row.getCell(col), null);
     }
 }

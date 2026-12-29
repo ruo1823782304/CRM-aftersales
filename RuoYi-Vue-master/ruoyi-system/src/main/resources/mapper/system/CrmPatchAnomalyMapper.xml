@@ -20,7 +20,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="productModule"     column="product_module"      />
         <result property="version"           column="version"             />
         <result property="patchVersion"      column="patch_version"       />
-        <result property="opsPatchVersion"   column="ops_patch_version"   />
+        <result property="patchNotifyTime"   column="patch_notify_time"   />
+        <result property="remark"            column="remark"              />
         <result property="patchPushTime"     column="patch_push_time"     />
         <result property="receiver"          column="receiver"            />
         <result property="receiverConfirmed" column="receiver_confirmed"  />
@@ -31,7 +32,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select a.id, a.patch_id, a.anomaly_category, a.anomaly_detail,
                a.progress, a.leader_note, a.status, a.create_time, a.update_time,
                p.service_manager, p.customer_name, p.product_module, p.version,
-               p.patch_version, p.ops_patch_version, p.patch_push_time,
+               p.patch_version, p.patch_push_time, p.patch_notify_time, p.remark,
                p.receiver, p.receiver_confirmed, p.customer_update_time
         from crm_patch_anomaly a
         left join crm_patch p on a.patch_id = p.id
@@ -112,10 +113,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateAnomaly" parameterType="com.ruoyi.system.domain.CrmPatchAnomaly">
         update crm_patch_anomaly
         <trim prefix="SET" suffixOverrides=",">
-            <if test="anomalyCategory != null">anomaly_category = #{anomalyCategory},</if>
-            <if test="anomalyDetail != null">anomaly_detail = #{anomalyDetail},</if>
-            <if test="progress != null">progress = #{progress},</if>
-            <if test="leaderNote != null">leader_note = #{leaderNote},</if>
+            <if test="anomalyCategory != null or _parameter.isFieldCleared('anomalyCategory')">anomaly_category = #{anomalyCategory},</if>
+            <if test="anomalyDetail != null or _parameter.isFieldCleared('anomalyDetail')">anomaly_detail = #{anomalyDetail},</if>
+            <if test="progress != null or _parameter.isFieldCleared('progress')">progress = #{progress},</if>
+            <if test="leaderNote != null or _parameter.isFieldCleared('leaderNote')">leader_note = #{leaderNote},</if>
             <if test="status != null">status = #{status},</if>
             update_time = NOW(),
         </trim>
@@ -143,15 +144,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!-- 异常触发条件（仅 WHERE 表达式）：一类=建议更新已过期但补丁仍未推送 OR 二类=已推送未确认。供生成与列表实时过滤复用 -->
     <sql id="patchAnomalyConditions">
         (
-            (suggest_update_time IS NOT NULL AND suggest_update_time &lt; CURDATE() AND patch_push_time IS NULL)
+            (suggest_update_time IS NOT NULL AND suggest_update_time &lt; CURDATE() AND (push_status IS NULL OR push_status = '未推送'))
             OR
-            (patch_push_time IS NOT NULL AND (receiver_confirmed IS NULL OR receiver_confirmed != '是'))
+            (push_status = '已推送' AND (receiver_confirmed IS NULL OR receiver_confirmed != '是'))
         )
     </sql>
 
     <select id="selectAnomalyPatches" resultType="com.ruoyi.system.domain.CrmPatch">
         select id, service_manager, customer_name, product_module, version,
-               patch_version, ops_patch_version, patch_push_time, receiver,
+               patch_version, patch_push_time, push_status AS pushStatusLabel, receiver,
                receiver_confirmed, suggest_update_time, customer_update_time, updated
         from crm_patch
         where <include refid="patchAnomalyConditions"/>

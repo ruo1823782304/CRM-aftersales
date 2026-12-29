@@ -20,6 +20,9 @@ public class CrmOperationLogServiceImpl implements ICrmOperationLogService
     @Override
     public List<CrmOperationLogVo> selectOperationLogList(CrmOperationLogQuery query)
     {
+        if (com.ruoyi.system.utils.CrmRoleLevelUtils.isDataEntry(
+            com.ruoyi.system.utils.CrmRoleLevelUtils.getCurrentResolvedUser()))
+            com.ruoyi.system.utils.CrmDataScopeUtils.setResponsibleScope(query);
         return operationLogMapper.selectOperationLogList(query);
     }
 }

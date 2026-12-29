@@ -3,6 +3,7 @@ package com.ruoyi.system.domain;
 import java.math.BigDecimal;
 import java.util.Date;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.ruoyi.common.annotation.Excel;
 import com.ruoyi.common.core.domain.BaseEntity;
 
@@ -49,8 +50,48 @@ public class CrmBusinessPromotion extends BaseEntity
     @Excel(name = "是否签署合同", sort = 11)
     private String isContractSigned;
 
-    @Excel(name = "进度", sort = 12, width = 50)
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @Excel(name = "预计签署时间", sort = 12, width = 16, dateFormat = "yyyy-MM-dd")
+    private Date expectedSignDate;
+    public Date getExpectedSignDate() { return expectedSignDate; }
+    public void setExpectedSignDate(Date expectedSignDate) { this.expectedSignDate = expectedSignDate; }
+
+    @Excel(name = "合同编号", sort = 13)
+    private String contractNo;
+    public String getContractNo() { return contractNo; }
+    public void setContractNo(String contractNo) { this.contractNo = contractNo; }
+
+    @Excel(name = "进度", sort = 14, width = 50)
     private String progress;
+
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @Excel(name = "最近跟进日期", sort = 15, type = Excel.Type.EXPORT, dateFormat = "yyyy-MM-dd", width = 16)
+    private Date lastActionDate;
+    private boolean lastActionDateSpecified;
+
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @Excel(name = "下次联络日期", sort = 16, type = Excel.Type.EXPORT, dateFormat = "yyyy-MM-dd", width = 16)
+    private Date nextContactDate;
+    private boolean nextContactDateSpecified;
+
+    @Excel(name = "后续联络计划", sort = 17, type = Excel.Type.EXPORT, width = 45)
+    private String nextContactPlan;
+    private boolean nextContactPlanSpecified;
+
+    public Date getLastActionDate() { return lastActionDate; }
+    public void setLastActionDate(Date lastActionDate) { this.lastActionDate = lastActionDate; this.lastActionDateSpecified = true; }
+    @JsonIgnore
+    public boolean isLastActionDateSpecified() { return lastActionDateSpecified; }
+
+    public Date getNextContactDate() { return nextContactDate; }
+    public void setNextContactDate(Date nextContactDate) { this.nextContactDate = nextContactDate; this.nextContactDateSpecified = true; }
+    @JsonIgnore
+    public boolean isNextContactDateSpecified() { return nextContactDateSpecified; }
+
+    public String getNextContactPlan() { return nextContactPlan; }
+    public void setNextContactPlan(String nextContactPlan) { this.nextContactPlan = nextContactPlan; this.nextContactPlanSpecified = true; }
+    @JsonIgnore
+    public boolean isNextContactPlanSpecified() { return nextContactPlanSpecified; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

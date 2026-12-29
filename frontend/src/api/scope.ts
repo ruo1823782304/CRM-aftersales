@@ -7,20 +7,26 @@ export interface ScopeOption {
 
 export interface ScopeInfo {
   roleLevel: string;
+  namedPersonnelScope: boolean;
   isLeader: boolean;
   canDelete: boolean;
   canNote: boolean;
   canConclude: boolean;
   canImportAnnualTask: boolean;
+  canImportCompleted: boolean;
   canSystemSettings: boolean;
   canViewUserSettings: boolean;
   canViewUserRoleSettings: boolean;
+  canProjectForecast: boolean;
+  canDepartmentReport: boolean;
   deptId: number | null;
   currentUserId: number | null;
   scopeOptions: ScopeOption[];
   defaultScope: string;
   writableAll: boolean;
   writableUserIds: number[];
+  moduleWritableUserIds: Record<string, number[]>;
+  delegatedOwnerNames: string[];
 }
 
 export const getScopeInfo = () =>
@@ -29,7 +35,12 @@ export const getScopeInfo = () =>
 export interface ManagerOption {
   userId: number;
   nickName: string;
+  deptId?: number;
+  deptName?: string;
 }
 
-export const getVisibleManagers = () =>
-  request.get<any, ManagerOption[]>('/crm/scope/managers');
+export const getVisibleManagers = (module?: string) =>
+  request.get<any, ManagerOption[]>('/crm/scope/managers', { params: module ? { module } : undefined });
+
+export const getCreateOwners = (module?: string) =>
+  request.get<any, { data: ManagerOption[] }>('/crm/scope/createOwners', { params: module ? { module } : undefined });

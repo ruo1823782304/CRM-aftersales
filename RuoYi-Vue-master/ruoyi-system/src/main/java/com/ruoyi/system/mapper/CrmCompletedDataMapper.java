@@ -19,9 +19,15 @@ public interface CrmCompletedDataMapper
 
     public int insertCrmCompletedData(CrmCompletedData data);
 
+    public int updateCrmCompletedData(CrmCompletedData data);
+
+    public int moveToUpload(CrmCompletedData data);
+
     public int batchInsert(@Param("list") List<CrmCompletedData> list);
 
     public int deleteByUploadId(@Param("uploadId") Long uploadId);
+
+    public int deleteByIds(@Param("ids") List<Long> ids);
 
     public int deleteByBatchNo(@Param("batchNo") String batchNo);
 }

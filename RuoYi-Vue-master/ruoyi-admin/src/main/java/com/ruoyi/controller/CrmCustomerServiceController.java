@@ -1,8 +1,11 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.net.URLEncoder;
-import java.text.SimpleDateFormat;
 import java.util.*;
+import java.time.Year;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddressList;
@@ -32,12 +35,38 @@ public class CrmCustomerServiceController extends BaseController
     @Autowired
     private ICrmCustomerServiceService customerServiceService;
 
+    /** 正式生成前预览当年新增、可关联和无法关联数量。 */
+    @PreAuthorize("@ss.hasPermi('system:customerService:list')")
+    @GetMapping("/taskPreview")
+    public AjaxResult taskPreview(@RequestParam(required = false) Integer year)
+    {
+        if (!CrmRoleLevelUtils.canSystemSettings())
+        {
+            return AjaxResult.error("仅管理员可预览年度客户服务任务");
+        }
+        int targetYear = year == null ? Year.now().getValue() : year;
+        return success(customerServiceService.previewAnnualTasks(targetYear));
+    }
+
+    /** 经业务确认后正式生成年度任务并关联唯一匹配的历史完成记录。 */
+    @PreAuthorize("@ss.hasPermi('system:customerService:edit')")
+    @PostMapping("/generateTasks")
+    public AjaxResult generateTasks(@RequestParam(required = false) Integer year)
+    {
+        if (!CrmRoleLevelUtils.canSystemSettings())
+        {
+            return AjaxResult.error("仅管理员可正式生成年度客户服务任务");
+        }
+        int targetYear = year == null ? Year.now().getValue() : year;
+        return success(customerServiceService.generateAnnualTasks(targetYear));
+    }
+
     @PreAuthorize("@ss.hasPermi('system:customerService:list')")
     @GetMapping("/list")
     public TableDataInfo list(CrmCustomerService query)
     {
         CrmDataScopeUtils.setResponsibleScope(query, true);
-        startPage();
+        CrmRecordSort.startPage("customerService");
         List<CrmCustomerService> list = customerServiceService.selectList(query);
         return getDataTable(list);
     }
@@ -46,7 +75,9 @@ public class CrmCustomerServiceController extends BaseController
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id)
     {
-        return success(customerServiceService.selectById(id));
+        CrmCustomerService row = customerServiceService.selectById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(row.getResponsibleUserId(), row.getResponsible()));
+        return success(row);
     }
 
     @PreAuthorize("@ss.hasPermi('system:customerService:add')")
@@ -54,7 +85,8 @@ public class CrmCustomerServiceController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmCustomerService service)
     {
-        if (!CrmRoleLevelUtils.isAdmin()) { return AjaxResult.error("无操作权限"); }
+        CrmNamedDataExemption.checkWrite((service.getResponsible() != null && !service.getResponsible().trim().isEmpty() ? CrmNamedDataExemption.ownerId(null, service.getResponsible()) : service.getResponsibleUserId()));
+        if (!CrmRoleLevelUtils.canSystemSettings()) { return AjaxResult.error("无操作权限"); }
         // 写入范围校验：员工仅本人，管理层同部互写、不含员工
         Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         if (writableUserIds != null) {
@@ -72,6 +104,9 @@ public class CrmCustomerServiceController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmCustomerService service)
     {
+        if (!CrmRoleLevelUtils.canSystemSettings()) { return AjaxResult.error("仅管理员可修改客户服务要求"); }
+        if (service.getResponsibleUserId() != null || service.getResponsible() != null)
+            CrmNamedDataExemption.checkWrite((service.getResponsible() != null && !service.getResponsible().trim().isEmpty() ? CrmNamedDataExemption.ownerId(null, service.getResponsible()) : service.getResponsibleUserId()));
         // 写入范围校验：员工仅本人，管理层（总监/经理/组长）互相可写、不含员工
         Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         if (writableUserIds != null && service.getId() != null) {
@@ -88,7 +123,7 @@ public class CrmCustomerServiceController extends BaseController
     @DeleteMapping("/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
     {
-        if (!CrmRoleLevelUtils.isAdmin()) { return AjaxResult.error("无操作权限"); }
+        if (!CrmRoleLevelUtils.canSystemSettings()) { return AjaxResult.error("无操作权限"); }
         // 数据权限：非超管只能删除自身可操作范围内（本人/本部门及以下）的记录
         Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
         if (operableUserIds != null) {
@@ -107,7 +142,7 @@ public class CrmCustomerServiceController extends BaseController
     public void export(HttpServletResponse response, CrmCustomerService query,
                        @RequestParam(required = false) String ids)
     {
-        if (!CrmRoleLevelUtils.isAdmin()) {
+        if (!CrmRoleLevelUtils.canSystemSettings()) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return;
         }
@@ -118,6 +153,7 @@ public class CrmCustomerServiceController extends BaseController
                     .map(s -> Long.parseLong(s.trim()))
                     .toArray(Long[]::new);
             list = customerServiceService.selectByIds(idArr);
+            for (CrmCustomerService selected : list) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(selected.getResponsibleUserId(), selected.getResponsible()));
             // 选中行导出同样受数据权限约束：剔除超出当前用户可操作范围的记录
             Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
             if (operableUserIds != null) {
@@ -126,6 +162,7 @@ public class CrmCustomerServiceController extends BaseController
                         .collect(java.util.stream.Collectors.toList());
             }
         } else {
+            CrmRecordSort.startExport("customerService");
             list = customerServiceService.selectList(query);
         }
         ExcelUtil<CrmCustomerService> util = new ExcelUtil<>(CrmCustomerService.class);
@@ -136,7 +173,7 @@ public class CrmCustomerServiceController extends BaseController
     @GetMapping("/importTemplate")
     public void importTemplate(HttpServletResponse response) throws Exception
     {
-        if (!CrmRoleLevelUtils.isAdmin()) {
+        if (!CrmRoleLevelUtils.canSystemSettings()) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return;
         }
@@ -174,6 +211,7 @@ public class CrmCustomerServiceController extends BaseController
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
             "attachment;filename=" + URLEncoder.encode("客户服务导入模板.xlsx", "UTF-8"));
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
         wb.write(response.getOutputStream());
         wb.close();
     }
@@ -183,8 +221,9 @@ public class CrmCustomerServiceController extends BaseController
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file) throws Exception
     {
-        if (!CrmRoleLevelUtils.isAdmin()) { return AjaxResult.error("无操作权限"); }
+        if (!CrmRoleLevelUtils.canSystemSettings()) { return AjaxResult.error("无操作权限"); }
         Workbook wbk = WorkbookFactory.create(file.getInputStream());
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wbk);
         Sheet sheet = wbk.getSheetAt(0);
 
         Row headerRow = sheet.getRow(0);
@@ -314,13 +353,6 @@ public class CrmCustomerServiceController extends BaseController
 
     private String getCellStr(Row row, int col)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        switch (cell.getCellType()) {
-            case STRING:  return cell.getStringCellValue().trim();
-            case NUMERIC: return String.valueOf((long) cell.getNumericCellValue());
-            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
-            default:      return null;
-        }
+        return row == null ? null : CrmImportUtils.cellText(row.getCell(col), null);
     }
 }

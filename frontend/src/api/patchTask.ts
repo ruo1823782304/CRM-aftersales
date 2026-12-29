@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface PatchTaskQuery {
+export interface PatchTaskQuery extends SortQuery {
   productModule?: string;
   patchVersion?: string;
   status?: string;
@@ -9,7 +10,7 @@ export interface PatchTaskQuery {
   pageSize?: number;
 }
 
-export interface PatchTaskDetailQuery {
+export interface PatchTaskDetailQuery extends SortQuery {
   status?: string;
   productModule?: string;
   customerName?: string;
@@ -27,8 +28,7 @@ export const createPatchTask = (data: {
   productModule: string;
   patchVersion: string;
   versions: string[];
-  opsPatchVersion?: string;
-  suggestUpdateTime: string;
+  suggestUpdateTime?: string | null;
   customerTypes: string[];
 }) => request.post<any, { msg: string }>('/crm/patchTask', data);
 

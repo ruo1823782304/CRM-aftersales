@@ -1,5 +1,7 @@
 package com.ruoyi.system.service.impl;
 
+import com.ruoyi.system.utils.CrmCustomerNames;
+
 import java.util.List;
 import com.ruoyi.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +56,7 @@ public class CrmInspectionServiceImpl implements ICrmInspectionService
     @Override
     public int insertCrmInspection(CrmInspection crmInspection)
     {
+        crmInspection.setCustomerName(CrmCustomerNames.require(crmInspection.getCustomerName()));
         fillResponsibleUserId(crmInspection);
         crmInspection.setCreateTime(DateUtils.getNowDate());
         return crmInspectionMapper.insertCrmInspection(crmInspection);

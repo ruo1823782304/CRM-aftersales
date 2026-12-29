@@ -1,7 +1,9 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.net.URLEncoder;
-import java.text.SimpleDateFormat;
 import java.util.*;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.ss.usermodel.*;
@@ -53,13 +55,14 @@ public class CrmMojiadiController extends BaseController
     private static final int AFTER_START  = 13;  // 调整后 起始列
     private static final int AFTER_END    = 23;  // 调整后 结束列
     private static final int COL_COUNT    = 24;
+    private static final Set<Integer> DATE_COLUMNS = Set.of(9, 18, 22, 23);
 
     @PreAuthorize("@ss.hasPermi('system:mojiadi:list')")
     @GetMapping("/list")
     public TableDataInfo list(CrmMojiadi query)
     {
         CrmDataScopeUtils.setResponsibleScope(query, true);
-        startPage();
+        CrmRecordSort.startPage("mojiadi");
         List<CrmMojiadi> list = mojiadiService.selectList(query);
         return getDataTable(list);
     }
@@ -68,7 +71,9 @@ public class CrmMojiadiController extends BaseController
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id)
     {
-        return success(mojiadiService.selectById(id));
+        CrmMojiadi row = mojiadiService.selectById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(row.getResponsibleUserId(), row.getServiceManager()));
+        return success(row);
     }
 
     @PreAuthorize("@ss.hasPermi('system:mojiadi:add')")
@@ -76,6 +81,7 @@ public class CrmMojiadiController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmMojiadi mojiadi)
     {
+        CrmNamedDataExemption.checkWrite((mojiadi.getServiceManager() != null && !mojiadi.getServiceManager().trim().isEmpty() ? CrmNamedDataExemption.ownerId(null, mojiadi.getServiceManager()) : mojiadi.getResponsibleUserId()));
         String focusError = validateFocus(mojiadi.getFocusType());
         if (focusError != null) { return AjaxResult.error(focusError); }
         // 写入范围校验：员工仅本人，管理层同部互写、不含员工
@@ -95,6 +101,8 @@ public class CrmMojiadiController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmMojiadi mojiadi)
     {
+        if (mojiadi.getResponsibleUserId() != null || mojiadi.getServiceManager() != null)
+            CrmNamedDataExemption.checkWrite((mojiadi.getServiceManager() != null && !mojiadi.getServiceManager().trim().isEmpty() ? CrmNamedDataExemption.ownerId(null, mojiadi.getServiceManager()) : mojiadi.getResponsibleUserId()));
         String focusError = validateFocus(mojiadi.getFocusType());
         if (focusError != null) { return AjaxResult.error(focusError); }
         // 历史完成数据除 admin 外不可修改 + 写入范围校验（员工仅本人，管理层互相可写、不含员工）
@@ -133,11 +141,20 @@ public class CrmMojiadiController extends BaseController
         return toAjax(mojiadiService.update(update));
     }
 
+    @PreAuthorize("@ss.hasPermi('system:mojiadi:edit')")
+    @Log(title = "摸家底一键修改为历史完成", businessType = BusinessType.UPDATE)
+    @PutMapping("/completeOwn")
+    public AjaxResult completeOwn()
+    {
+        int rows = mojiadiService.completeOwnNewRecords();
+        return AjaxResult.success(rows == 0 ? "没有需要修改的本周新增记录" : "已将 " + rows + " 条记录修改为历史完成", rows);
+    }
+
     /** 当前登录用户是否为管理员（admin/sysadmin） */
     private boolean isAdmin()
     {
         String level = CrmRoleLevelUtils.getCurrentRoleLevel();
-        return CrmRoleLevelUtils.LEVEL_ADMIN.equals(level) || CrmRoleLevelUtils.LEVEL_SYSADMIN.equals(level);
+        return CrmRoleLevelUtils.canSystemSettings();
     }
 
     @PreAuthorize("@ss.hasPermi('system:mojiadi:remove')")
@@ -173,6 +190,7 @@ public class CrmMojiadiController extends BaseController
                     .map(s -> Long.parseLong(s.trim()))
                     .toArray(Long[]::new);
             list = mojiadiService.selectByIds(idArr);
+            for (CrmMojiadi selected : list) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(selected.getResponsibleUserId(), selected.getServiceManager()));
             Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
             if (operableUserIds != null) {
                 list = list.stream()
@@ -180,6 +198,7 @@ public class CrmMojiadiController extends BaseController
                         .collect(java.util.stream.Collectors.toList());
             }
         } else {
+            CrmRecordSort.startExport("mojiadi");
             list = mojiadiService.selectList(query);
         }
 
@@ -188,7 +207,7 @@ public class CrmMojiadiController extends BaseController
         writeTwoTierHeader(wb, sheet);
 
         CellStyle dateStyle = wb.createCellStyle();
-        dateStyle.setDataFormat(wb.createDataFormat().getFormat("yyyy/m/d"));
+        dateStyle.setDataFormat(wb.createDataFormat().getFormat("yyyy-mm-dd"));
         int rowIdx = 2;
         for (CrmMojiadi m : list) {
             Row row = sheet.createRow(rowIdx++);
@@ -196,8 +215,9 @@ public class CrmMojiadiController extends BaseController
             for (int c = 0; c < COL_COUNT; c++) {
                 Cell cell = row.createCell(c);
                 Object v = vals[c];
+                if (DATE_COLUMNS.contains(c)) cell.setCellStyle(dateStyle);
                 if (v == null) { cell.setCellValue(""); }
-                else if (v instanceof Date) { cell.setCellValue((Date) v); cell.setCellStyle(dateStyle); }
+                else if (v instanceof Date) { com.ruoyi.common.utils.poi.CrmExcelDates.write(cell, (Date) v); cell.setCellStyle(dateStyle); }
                 else { cell.setCellValue(v.toString()); }
             }
         }
@@ -205,6 +225,7 @@ public class CrmMojiadiController extends BaseController
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
             "attachment;filename=" + URLEncoder.encode("摸家底数据.xlsx", "UTF-8"));
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
         wb.write(response.getOutputStream());
         wb.close();
     }
@@ -239,6 +260,7 @@ public class CrmMojiadiController extends BaseController
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
             "attachment;filename=" + URLEncoder.encode("摸家底导入模板.xlsx", "UTF-8"));
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
         wb.write(response.getOutputStream());
         wb.close();
     }
@@ -249,6 +271,7 @@ public class CrmMojiadiController extends BaseController
     public AjaxResult importData(MultipartFile file) throws Exception
     {
         Workbook wbk = WorkbookFactory.create(file.getInputStream());
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wbk);
         Sheet sheet = wbk.getSheetAt(0);
 
         // 表头校验：第0行（分组+独立字段）+ 第1行（子字段名）需与模版布局一致
@@ -397,6 +420,9 @@ public class CrmMojiadiController extends BaseController
             4000, 4000
         };
         for (int c = 0; c < COL_COUNT; c++) sheet.setColumnWidth(c, widths[c]);
+        for (int column = 0; column < COL_COUNT; column++)
+            if (DATE_COLUMNS.contains(column)) com.ruoyi.common.utils.poi.CrmExcelDates.styleColumn(sheet, column, 1);
+            else com.ruoyi.common.utils.poi.ExcelUtil.styleTextColumn(sheet, column, 1);
     }
 
     /** 校验上传文件表头与模版两行布局一致 */
@@ -441,42 +467,11 @@ public class CrmMojiadiController extends BaseController
 
     private Date getDateByCol(Row row, int col, String headerName)
     {
-        String[] patterns = {
-            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm:ss",
-            "yyyy/MM/dd HH:mm", "yyyy-MM-dd", "yyyy/MM/dd"
-        };
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getDateCellValue();
-        }
-        String s = getCellStr(row, col);
-        if (s == null || s.isEmpty()) return null;
-        for (String p : patterns) {
-            try {
-                SimpleDateFormat sdf = new SimpleDateFormat(p);
-                sdf.setLenient(false);
-                return sdf.parse(s);
-            } catch (Exception ignored) {}
-        }
-        throw new IllegalArgumentException("「" + headerName + "」日期格式不正确：当前填写“" + s
-                + "”，请使用 yyyy/MM/dd（例：2025/08/15），不要混入文字或其他符号");
+        return CrmImportUtils.cellDate(row.getCell(col), headerName);
     }
 
     private String getCellStr(Row row, int col)
     {
-        if (row == null) return null;
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        switch (cell.getCellType()) {
-            case STRING:  return cell.getStringCellValue().trim();
-            case NUMERIC:
-                if (DateUtil.isCellDateFormatted(cell)) {
-                    return new SimpleDateFormat("yyyy-MM-dd").format(cell.getDateCellValue());
-                }
-                return String.valueOf((long) cell.getNumericCellValue());
-            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
-            default:      return null;
-        }
+        return row == null ? null : CrmImportUtils.cellText(row.getCell(col), null);
     }
 }

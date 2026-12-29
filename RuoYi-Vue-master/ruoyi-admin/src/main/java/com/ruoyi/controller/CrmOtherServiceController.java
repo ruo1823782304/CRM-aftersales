@@ -1,5 +1,7 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -70,7 +72,9 @@ public class CrmOtherServiceController extends BaseController
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
-        return success(crmOtherServiceService.selectCrmOtherServiceById(id));
+        CrmOtherService row = crmOtherServiceService.selectCrmOtherServiceById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(row.getResponsibleUserId(), row.getResponsible()));
+        return success(row);
     }
 
     /**
@@ -81,6 +85,7 @@ public class CrmOtherServiceController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmOtherService crmOtherService)
     {
+        CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(crmOtherService.getResponsibleUserId(), crmOtherService.getResponsible()));
         return toAjax(crmOtherServiceService.insertCrmOtherService(crmOtherService));
     }
 
@@ -92,6 +97,9 @@ public class CrmOtherServiceController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmOtherService crmOtherService)
     {
+        CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(crmOtherService.getResponsibleUserId(), crmOtherService.getResponsible()));
+        CrmOtherService current = crmOtherServiceService.selectCrmOtherServiceById(crmOtherService.getId());
+        if (current != null) CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(current.getResponsibleUserId(), current.getResponsible()));
         return toAjax(crmOtherServiceService.updateCrmOtherService(crmOtherService));
     }
 

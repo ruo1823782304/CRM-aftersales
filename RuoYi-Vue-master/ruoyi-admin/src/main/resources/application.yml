@@ -21,10 +21,12 @@ crm:
   # 绝对路径直接生效；相对路径相对于后端启动目录（user.dir）。
   # 生产环境放在 /home/crm/holidays.txt，每年按官方安排更新即可（改后最多 60 秒自动重载，无需重启/重新打包）。
   holiday-file: holidays.txt
+  # 未配置时优先使用 ../sql（服务器布局），否则使用 ..（本地项目根目录）。
+  migration-directory: ${CRM_MIGRATION_DIRECTORY:}
 
 # 开发环境配置
 server:
-  # 服务器的HTTP端口，默认为8080
+  # 服务器的HTTP端口，与增量补丁健康检查和 Nginx 上游保持一致
   port: 8080
   servlet:
     # 应用的访问路径

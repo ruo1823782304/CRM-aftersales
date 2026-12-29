@@ -27,10 +27,16 @@ public interface ICrmForecastService
     /** 修改单行完成情况 */
     public int updateStatus(Long userId, Long id, String status);
 
+    /** 修改当前月、权限范围内行的客户名称/产品模块 */
+    public int updateEditableFields(Long userId, Long id, String customerName, String productModule, String reportingTime, String contractType, String paymentType);
+
+    /** 在现有共享快照中新增当前工作表的一行，不替换其他数据。 */
+    public int createRow(Long userId, String userName, Long deptId, String forecastMonth, String sheetType, Map<String, Object> values);
+
     /** 同步已完成：匹配最新已完成快照，命中行翻「已完成」，返回命中数 */
     public Map<String, Object> syncCompleted(Long userId, String forecastMonth);
 
-    /** 汇总本部组长预测数据为当前用户的有效预测数据 */
+    /** 兼容旧入口：共享快照已实时更新，仅返回当月快照统计，不再复制汇总 */
     public Map<String, Object> consolidate(String forecastMonth, Long userId, String userName, Long deptId,
                                            List<Long> deptIds);
 
@@ -53,7 +59,7 @@ public interface ICrmForecastService
                                                        String sheetType, String category, String metricKey,
                                                        List<Long> managerUserIds, List<Long> deptIds);
 
-    /** 新签差异：本月预测 vs 去年同月完成 */
+    /** 新签差异：同时返回本月/去年同月及本年累计/去年同期金额。 */
     public Map<String, Object> getDiff(Long userId, String forecastMonth, List<Long> managerUserIds, List<Long> deptIds);
 
     /** 新签同期差异金额下钻明细。 */

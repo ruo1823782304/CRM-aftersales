@@ -52,12 +52,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             WHERE ch.payment_id IN (SELECT id FROM crm_payment WHERE <include refid="com.ruoyi.system.mapper.CrmPaymentMapper.paymentChangeConditions"/>)
 
             UNION ALL
+            <!-- 签合变更 -->
+            SELECT ch.id, '签合' AS category, '变更' AS subType, 'signing_change' AS sourceType,
+                   CASE WHEN ch.status = '待提交' THEN '待处理' ELSE '处理中' END AS todoStatus,
+                   ch.customer_name AS customerName, ch.responsible, ch.responsible_user_id AS responsibleUserId, ch.create_time AS createTime
+            FROM crm_signing_change ch WHERE ch.status IN ('待提交', '待审批')
+
+            UNION ALL
             <!-- 6. 问题异常 -->
             SELECT iss.id, '问题' AS category, '异常' AS subType, 'issue_anomaly' AS sourceType,
                    CASE WHEN (iss.submit_status IS NULL OR iss.submit_status = '待提交') THEN '待处理' ELSE '处理中' END AS todoStatus,
                    iss.customer_name AS customerName, iss.primary_responsible AS responsible, iss.primary_responsible_user_id AS responsibleUserId, iss.create_time AS createTime
             FROM crm_issue iss
             WHERE iss.anomaly_situation IS NOT NULL AND trim(iss.anomaly_situation) NOT IN ('', '无', '无问题')
+              AND COALESCE(iss.issue_status, '') != '关闭'
 
             UNION ALL
             <!-- 7. 补丁异常 -->
@@ -77,7 +85,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             LEFT JOIN crm_customer_service s ON a.service_id = s.id
             WHERE (SELECT COUNT(*) FROM crm_customer_service_done d
                    WHERE d.customer_name = s.customer_name AND d.service_type = a.service_type
-                   AND YEAR(d.completion_time) = s.service_year) &lt; a.expected_count
+                   AND d.focus IN ('本周新增', '历史完成') AND YEAR(d.completion_time) = s.service_year) &lt; a.expected_count
         ) t
         <where>
             <if test="customerName != null and customerName != ''">

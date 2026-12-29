@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface PaymentChangeQuery {
+export interface PaymentChangeQuery extends SortQuery {
   customerName?: string;
   responsible?: string;
   status?: string;
@@ -14,6 +15,13 @@ export const listPaymentChanges = (params: PaymentChangeQuery) =>
 export const getPaymentChange = (id: number) =>
   request.get<any, { data: any }>(`/crm/paymentChange/${id}`);
 
+export const savePaymentChange = (data: {
+  id: number;
+  changedTime: string;
+  cumulativeChangeTime: string;
+  changeReason: string;
+}) => request.put('/crm/paymentChange/save', data);
+
 export const submitPaymentChange = (data: {
   id: number;
   changedTime: string;
@@ -21,14 +29,14 @@ export const submitPaymentChange = (data: {
   changeReason: string;
 }) => request.put('/crm/paymentChange/submit', data);
 
-export const dispatchPaymentChange = (id: number, approvalResult: string) =>
-  request.put(`/crm/paymentChange/dispatch/${id}`, { approvalResult });
+export const dispatchPaymentChange = (id: number, approvalConclusion: '通过' | '不通过', approvalResult: string) =>
+  request.put(`/crm/paymentChange/dispatch/${id}`, { approvalConclusion, approvalResult });
 
 export const exportPaymentChanges = (params: PaymentChangeQuery) =>
   request.get('/crm/paymentChange/export', { params, responseType: 'blob' });
 
 export const generatePaymentChanges = () =>
-  request.get('/crm/paymentChange/generate');
+  request.get<any, { data: number; msg: string }>('/crm/paymentChange/generate');
 
 export const importPaymentChanges = (formData: FormData) =>
   request.post<any, { data: any }>('/crm/paymentChange/importData', formData, {

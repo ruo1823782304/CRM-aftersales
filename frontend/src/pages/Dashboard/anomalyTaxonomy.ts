@@ -17,7 +17,7 @@ export const ANOMALY_MODULE_LABEL: Record<string, string> = {
   payment: '回款',
   issue: '售后问题',
   patch: '补丁推送',
-  service: '客户服务',
+  service: '客户关怀',
   handover: '结项转售后',
 };
 
@@ -28,7 +28,7 @@ export interface LevelGroup {
 }
 
 export const CONTRACT_TAXONOMY: LevelGroup[] = [
-  { category: '一类', details: ['不能应签尽签', '超期2个月未签署', '实际签署金额低于预测金额', '预售已到期'] },
+  { category: '一类', details: ['不能应签尽签', '超期2个月未签署', '预售已到期'] },
   { category: '二类', details: ['已超期但未超过2个月', '没有按照90/60/30/0期限跟进且提醒后第二周仍未完成'] },
   { category: '三类', details: ['没有按照90/60/30/0的期限跟进新签任务', '已超期但客户流程较长已签署预售'] },
 ];

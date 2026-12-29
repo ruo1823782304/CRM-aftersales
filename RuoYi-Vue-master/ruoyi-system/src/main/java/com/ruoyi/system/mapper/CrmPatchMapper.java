@@ -15,9 +15,8 @@ public interface CrmPatchMapper
 
     public List<CrmPatch> selectCrmPatchByIds(Long[] ids);
 
-    public CrmPatch selectByCustomerAndProduct(@Param("customerName") String customerName,
-                                                @Param("productModule") String productModule,
-                                                @Param("patchVersion") String patchVersion);
+    public CrmPatch selectByCustomerAndPatchVersion(@Param("customerName") String customerName,
+                                                     @Param("patchVersion") String patchVersion);
 
     public int insertCrmPatch(CrmPatch crmPatch);
 

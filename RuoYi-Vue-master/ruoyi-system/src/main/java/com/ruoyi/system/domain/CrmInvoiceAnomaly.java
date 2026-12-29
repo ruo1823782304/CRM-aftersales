@@ -62,9 +62,12 @@ public class CrmInvoiceAnomaly extends BaseEntity
     @Excel(name = "应付金额", sort = 10)
     private BigDecimal amount;
 
-    /** 客户经理 */
-    @Excel(name = "客户经理", sort = 11)
+    /** 开票责任人 */
+    @Excel(name = "开票责任人", sort = 11)
     private String responsible;
+
+    /** 开票责任人用户ID（JOIN字段，不持久化） */
+    private Long responsibleUserId;
 
     /** 变更次数 */
     @Excel(name = "变更次数", sort = 12)
@@ -89,6 +92,11 @@ public class CrmInvoiceAnomaly extends BaseEntity
     /** 状态(待提交/已提交/已批注/已办结) */
     @Excel(name = "状态", sort = 17)
     private String status;
+
+    /** 当前登录用户的记录级权限（非数据库字段）。 */
+    private Boolean canEdit;
+    private Boolean canSubmit;
+    private Boolean canProcess;
 
     // ===================== getters / setters =====================
 
@@ -146,6 +154,18 @@ public class CrmInvoiceAnomaly extends BaseEntity
     public String getResponsible() { return responsible; }
     public void setResponsible(String responsible) { this.responsible = responsible; }
 
+    public Long getResponsibleUserId() { return responsibleUserId; }
+    public void setResponsibleUserId(Long responsibleUserId) { this.responsibleUserId = responsibleUserId; }
+
     public Integer getChangeCount() { return changeCount; }
     public void setChangeCount(Integer changeCount) { this.changeCount = changeCount; }
+
+    public Boolean getCanEdit() { return canEdit; }
+    public void setCanEdit(Boolean canEdit) { this.canEdit = canEdit; }
+
+    public Boolean getCanSubmit() { return canSubmit; }
+    public void setCanSubmit(Boolean canSubmit) { this.canSubmit = canSubmit; }
+
+    public Boolean getCanProcess() { return canProcess; }
+    public void setCanProcess(Boolean canProcess) { this.canProcess = canProcess; }
 }

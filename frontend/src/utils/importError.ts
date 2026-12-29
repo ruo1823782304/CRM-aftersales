@@ -14,3 +14,8 @@ export function getImportErrorMessage(error: any, fallback = '导入失败，请
 
   return errorMessage || fallback;
 }
+
+/** 已由公共校验提示展示的错误不再重复弹出；系统错误保持调用方原有展示方式。 */
+export function showImportError(error: any, notify: (message: string) => unknown, fallback?: string) {
+  if (!error?.dataNoticeHandled) notify(getImportErrorMessage(error, fallback));
+}

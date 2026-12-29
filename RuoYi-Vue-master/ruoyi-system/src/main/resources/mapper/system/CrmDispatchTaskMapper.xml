@@ -64,6 +64,7 @@
     <select id="selectList" parameterType="com.ruoyi.system.domain.CrmDispatchTask" resultMap="CrmDispatchTaskResult">
         select <include refid="cols"/> from crm_dispatch_task
         <where>
+            and source = '新签'
             <if test="source != null and source != ''"> and source = #{source}</if>
             <if test="status != null and status != ''"> and status = #{status}</if>
             <if test="taskYear != null"> and task_year = #{taskYear}</if>
@@ -75,6 +76,7 @@
     <select id="selectMyTasks" parameterType="com.ruoyi.system.domain.CrmDispatchTask" resultMap="CrmDispatchTaskResult">
         select <include refid="cols"/> from crm_dispatch_task
         <where>
+            and source = '新签'
             <if test="source != null and source != ''"> and source = #{source}</if>
             <if test="status != null and status != ''"> and status = #{status}</if>
             <if test="taskYear != null"> and task_year = #{taskYear}</if>
@@ -90,12 +92,12 @@
         order by window_end, customer_name
     </select>
 
-    <!-- 统一我的任务/台账：仅新签+客户服务（补丁任务已移至补丁信息模块独立管理，不再在此展示）。 -->
+    <!-- 通用我的任务/台账仅保留新签；历史客户服务任务归档且不再展示。 -->
     <select id="selectUnifiedMyTasks" parameterType="com.ruoyi.system.domain.CrmDispatchTask" resultMap="CrmDispatchTaskResult">
         select <include refid="cols"/>, <include refid="businessStatusExpr"/> as business_status
         from crm_dispatch_task
         <where>
-            and source in ('新签', '客户服务')
+            and source = '新签'
             <include refid="scopeFilter"/>
             <if test="source != null and source != ''"> and source = #{source}</if>
             <if test="taskYear != null"> and task_year = #{taskYear}</if>
@@ -171,20 +173,20 @@
     <update id="update" parameterType="com.ruoyi.system.domain.CrmDispatchTask">
         update crm_dispatch_task
         <set>
-            <if test="customerName != null"> customer_name = #{customerName},</if>
-            <if test="productMode != null"> product_mode = #{productMode},</if>
-            <if test="responsible != null"> responsible = #{responsible},</if>
+            <if test="customerName != null or _parameter.isFieldCleared('customerName')"> customer_name = #{customerName},</if>
+            <if test="productMode != null or _parameter.isFieldCleared('productMode')"> product_mode = #{productMode},</if>
+            <if test="responsible != null or _parameter.isFieldCleared('responsible')"> responsible = #{responsible},</if>
             <if test="responsibleUserId != null"> responsible_user_id = #{responsibleUserId},</if>
-            <if test="taskDesc != null"> task_desc = #{taskDesc},</if>
-            <if test="amountOrFreq != null"> amount_or_freq = #{amountOrFreq},</if>
-            <if test="dispatchTime != null"> dispatch_time = #{dispatchTime},</if>
-            <if test="windowStart != null"> window_start = #{windowStart},</if>
-            <if test="windowEnd != null"> window_end = #{windowEnd},</if>
-            <if test="dueDate != null"> due_date = #{dueDate},</if>
+            <if test="taskDesc != null or _parameter.isFieldCleared('taskDesc')"> task_desc = #{taskDesc},</if>
+            <if test="amountOrFreq != null or _parameter.isFieldCleared('amountOrFreq')"> amount_or_freq = #{amountOrFreq},</if>
+            <if test="dispatchTime != null or _parameter.isFieldCleared('dispatchTime')"> dispatch_time = #{dispatchTime},</if>
+            <if test="windowStart != null or _parameter.isFieldCleared('windowStart')"> window_start = #{windowStart},</if>
+            <if test="windowEnd != null or _parameter.isFieldCleared('windowEnd')"> window_end = #{windowEnd},</if>
+            <if test="dueDate != null or _parameter.isFieldCleared('dueDate')"> due_date = #{dueDate},</if>
             <if test="status != null"> status = #{status},</if>
-            <if test="processTime != null"> process_time = #{processTime},</if>
-            <if test="processDesc != null"> process_desc = #{processDesc},</if>
-            <if test="submitPath != null"> submit_path = #{submitPath},</if>
+            <if test="processTime != null or _parameter.isFieldCleared('processTime')"> process_time = #{processTime},</if>
+            <if test="processDesc != null or _parameter.isFieldCleared('processDesc')"> process_desc = #{processDesc},</if>
+            <if test="submitPath != null or _parameter.isFieldCleared('submitPath')"> submit_path = #{submitPath},</if>
             update_time = now()
         </set>
         where id = #{id}
@@ -204,13 +206,17 @@
     <update id="markDispatched">
         update crm_dispatch_task
         set status = '待处理', update_time = now()
-        where source in ('新签', '客户服务')
+        where source = '新签'
           and status = '待下发' and dispatch_time is not null and dispatch_time &lt;= #{today}
+          <if test="userIds != null">
+              and responsible_user_id in
+              <foreach collection="userIds" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+          </if>
     </update>
 
     <select id="selectToDispatch" resultMap="CrmDispatchTaskResult">
         select <include refid="cols"/> from crm_dispatch_task
-        where source in ('新签', '客户服务')
+        where source = '新签'
           and status = '待下发' and dispatch_time is not null and dispatch_time &lt;= #{today}
     </select>
 
@@ -222,13 +228,13 @@
 
     <select id="selectDistinctYears" resultType="java.lang.Integer">
         select distinct task_year from crm_dispatch_task
-        where task_year is not null
+        where source = '新签' and task_year is not null
         order by task_year desc
     </select>
 
     <select id="selectOverdueByUser" resultMap="CrmDispatchTaskResult">
         select <include refid="cols"/> from crm_dispatch_task
-        where status != '已处理'
+        where source = '新签' and status != '已处理'
           and responsible_user_id = #{userId}
           and window_end is not null and window_end &lt; #{today}
         order by source, window_end

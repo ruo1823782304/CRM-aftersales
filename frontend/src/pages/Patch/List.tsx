@@ -1,3 +1,5 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, DatePicker } from '../../components/SemiAntCompat';
 import { IconSearch, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
@@ -5,7 +7,7 @@ import { Button as SemiButton, DatePicker as SemiDatePicker, Input as SemiInput,
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
 import {
-  listPatches, updatePatch, exportPatches,
+  listPatches, updatePatch, exportPatches, getPatchSuggestUpdateLock,
   downloadPatchTemplate, importPatches, deletePatches,
 } from '../../api/patch';
 import { getProductModes } from '../../api/contract';
@@ -14,7 +16,7 @@ import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext'
 import { submitWeek } from '../../api/weeklyReport';
 import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
-import { getImportErrorMessage } from '../../utils/importError';
+import { showImportError } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
 import { useSearchParams } from 'react-router-dom';
@@ -30,6 +32,7 @@ import {
 
 type PatchRecord = any;
 
+const pushStatuses = ['已推送', '未推送', '确认不推送'];
 const versions = ['UPRR', 'UPS', 'NUPS', 'SUPS', 'SUPRR', '其他'];
 
 const yesNoColor: Record<string, string> = { '是': 'green', '否': 'red' };
@@ -40,7 +43,6 @@ const defaultWidths: Record<string, number> = {
   productModule: 110,
   version: 90,
   patchVersion: 130,
-  opsPatchVersion: 140,
   patchNotifyTime: 160,
   patchPushTime: 160,
   receiver: 80,
@@ -54,22 +56,27 @@ const defaultWidths: Record<string, number> = {
 type PatchFilterState = {
   customerName: string;
   productModule?: string;
+  patchVersion?: string;
   manager?: string;
   updated?: string;
+  patchPushStatus?: string;
   timeRange?: any[];
 };
 
 const initialFilters: PatchFilterState = {
   customerName: '',
   productModule: undefined,
+  patchVersion: undefined,
   manager: undefined,
   updated: undefined,
+  patchPushStatus: undefined,
   timeRange: undefined,
 };
 
 const buildDashboardPatchParams = (urlParams: URLSearchParams) => {
   const params: Record<string, any> = {};
-  ['productModule', 'patchVersion', 'receiverConfirmed', 'updated', 'updatedStatus', 'patchPushStatus'].forEach((key) => {
+  ['productModule', 'patchVersion', 'receiverConfirmed', 'updated', 'updatedStatus', 'patchPushStatus',
+    'beginPatchPushTime', 'endPatchPushTime', 'beginSuggestUpdateTime', 'endSuggestUpdateTime'].forEach((key) => {
     const value = urlParams.get(key);
     if (value) params[key] = value;
   });
@@ -80,13 +87,16 @@ const buildDashboardPatchFilters = (urlParams: URLSearchParams): PatchFilterStat
   ...initialFilters,
   customerName: urlParams.get('customerName') || '',
   productModule: urlParams.get('productModule') || undefined,
+  patchVersion: urlParams.get('patchVersion') || undefined,
   updated: urlParams.get('updated') || undefined,
+  patchPushStatus: urlParams.get('patchPushStatus') || undefined,
 });
 
 export default function PatchList() {
   const { modal, message } = App.useApp();
   const { submitted: weekSubmitted, refreshSubmitStatus, markSubmitted } = useWeeklySubmitStatus('patch');
-  const { canDelete } = usePermission();
+  const { canDelete, roleLevel } = usePermission();
+  const isAdmin = ['admin', 'sysadmin', 'data_entry'].includes(roleLevel);
   const canWriteRow = useCanWriteRow();
   const [urlParams] = useSearchParams();
   const [modalForm] = Form.useForm();
@@ -95,8 +105,10 @@ export default function PatchList() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [modalOpen, setModalOpen] = useState(false);
   const [currentRecord, setCurrentRecord] = useState<PatchRecord | null>(null);
+  const [suggestUpdateLocked, setSuggestUpdateLocked] = useState(false);
   const [searchParams, setSearchParams] = useState<Record<string, any>>(() => buildDashboardPatchParams(urlParams));
   const [filters, setFilters] = useState<PatchFilterState>(() => buildDashboardPatchFilters(urlParams));
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
@@ -173,23 +185,27 @@ export default function PatchList() {
   }, []);
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listPatches({ pageNum, pageSize, ...params })
-      .then((res) => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => { setLoading(false); refreshSubmitStatus(); });
-  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
+    listPatches({ ...sorting.query, pageNum, pageSize, ...params })
+      .then((res) => { if (!isCurrent()) return; setDataSource(res.rows); setTotal(res.total); })
+      .catch(() => {})
+      .finally(() => { if (!isCurrent()) return; setLoading(false); refreshSubmitStatus(); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSearch = () => {
-    const params: Record<string, any> = {};
+    const params: Record<string, any> = buildDashboardPatchParams(urlParams);
     if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
-    if (filters.productModule) params.productModule = filters.productModule;
-    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
-    if (filters.updated) params.updated = filters.updated;
+    if (filters.productModule) params.productModule = filters.productModule; else delete params.productModule;
+    if (filters.patchVersion?.trim()) params.patchVersion = filters.patchVersion.trim(); else delete params.patchVersion;
+    params['params[dataScope]'] = filters.manager ? `user:${filters.manager}` : undefined;
+    if (filters.updated) params.updated = filters.updated; else delete params.updated;
+    if (filters.patchPushStatus) params.patchPushStatus = filters.patchPushStatus; else delete params.patchPushStatus;
     if (filters.timeRange && filters.timeRange.length === 2) {
-      params.beginPatchPushTime = dayjs(filters.timeRange[0]).format('YYYY-MM-DD 00:00:00');
-      params.endPatchPushTime = dayjs(filters.timeRange[1]).format('YYYY-MM-DD 23:59:59');
+      params.beginSuggestUpdateTime = dayjs(filters.timeRange[0]).format('YYYY-MM-DD 00:00:00');
+      params.endSuggestUpdateTime = dayjs(filters.timeRange[1]).format('YYYY-MM-DD 23:59:59');
     }
     setPageNum(1);
     setSearchParams(params);
@@ -228,23 +244,13 @@ export default function PatchList() {
       setImportResult(res.data);
       fetchData();
     } catch (err: any) {
-      message.error(getImportErrorMessage(err));
+      showImportError(err, message.error);
     }
   };
 
-  const handleSubmitWeek = () => {
-    modal.confirm({
-      title: '提交本周数据',
-      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
-      okText: '是', cancelText: '否',
-      onOk() {
-        return submitWeek('patch').then(() => {
-          markSubmitted();
-          message.success('本周数据已提交');
-        });
-      },
-    });
-  };
+  const handleSubmitWeek = () => submitWeek('patch').then(({ data }) => {
+    if (data.submitted) markSubmitted();
+  }).catch(() => { /* 请求拦截器显示校验或提交失败原因。 */ });
 
   const handleDelete = () => {
     if (!selectedRowKeys.length) { message.warning('请先选择要删除的记录'); return; }
@@ -266,6 +272,8 @@ export default function PatchList() {
   // ---- 编辑弹窗 ----
   const openModal = (record: PatchRecord) => {
     setCurrentRecord(record);
+    // 普通用户在权限结果返回前先保持只读，避免锁定字段短暂可编辑。
+    setSuggestUpdateLocked(!isAdmin);
     modalForm.setFieldsValue({
       ...record,
       patchNotifyTime: record.patchNotifyTime ? dayjs(record.patchNotifyTime) : null,
@@ -274,25 +282,47 @@ export default function PatchList() {
       customerUpdateTime: record.customerUpdateTime ? dayjs(record.customerUpdateTime) : null,
     });
     setModalOpen(true);
+    if (!isAdmin && record.id != null) {
+      getPatchSuggestUpdateLock(record.id)
+        .then((res) => setSuggestUpdateLocked(Boolean(res.data?.locked)))
+        .catch(() => setSuggestUpdateLocked(true));
+    }
   };
 
   const closeModal = () => {
     setModalOpen(false);
     setCurrentRecord(null);
+    setSuggestUpdateLocked(false);
     modalForm.resetFields();
   };
 
   const handleSave = () => {
-    const values = modalForm.getFieldsValue();
-    const data = {
-      ...currentRecord,
-      ...values,
-      patchNotifyTime: values.patchNotifyTime ? dayjs(values.patchNotifyTime).format('YYYY-MM-DD') : null,
-      patchPushTime: values.patchPushTime ? dayjs(values.patchPushTime).format('YYYY-MM-DD') : null,
-      suggestUpdateTime: values.suggestUpdateTime ? dayjs(values.suggestUpdateTime).format('YYYY-MM-DD') : null,
-      customerUpdateTime: values.customerUpdateTime ? dayjs(values.customerUpdateTime).format('YYYY-MM-DD') : null,
-    };
-    updatePatch(data).then(() => { message.success('保存成功'); closeModal(); fetchData(); });
+    modalForm.validateFields().then((values) => {
+      if (values.pushStatusLabel === '确认不推送' && !String(values.noPushReason ?? '').trim()) {
+        message.warning('请填写不推送原因');
+        return;
+      }
+      if (values.pushStatusLabel === '已推送') {
+        if (!String(values.receiver ?? '').trim()) {
+          message.warning('请填写接收人');
+          return;
+        }
+        if (values.receiverConfirmed !== '是' && values.receiverConfirmed !== '否') {
+          message.warning('请选择接收人是否确认');
+          return;
+        }
+      }
+      const data = {
+        ...currentRecord,
+        ...values,
+        noPushReason: values.pushStatusLabel === '确认不推送' ? String(values.noPushReason || '').trim() : null,
+        patchNotifyTime: values.patchNotifyTime ? dayjs(values.patchNotifyTime).format('YYYY-MM-DD') : null,
+        patchPushTime: values.patchPushTime ? dayjs(values.patchPushTime).format('YYYY-MM-DD') : null,
+        suggestUpdateTime: values.suggestUpdateTime ? dayjs(values.suggestUpdateTime).format('YYYY-MM-DD') : null,
+        customerUpdateTime: values.customerUpdateTime ? dayjs(values.customerUpdateTime).format('YYYY-MM-DD') : null,
+      };
+      return updatePatch(data).then(() => { message.success('保存成功'); closeModal(); fetchData(); });
+    });
   };
 
   // OPT-4: 时间格式统一为"X年X月X日"
@@ -306,16 +336,17 @@ export default function PatchList() {
     { title: '客户名称', dataIndex: 'customerName', width: 130, ellipsis: true },
     { title: '产品模块', dataIndex: 'productModule', width: 110 },
     { title: '版本', dataIndex: 'version', width: 90 },
-    { title: '补丁版本编号', dataIndex: 'patchVersion', width: 130 },
-    { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 140 },
+    { title: '补丁版本编号', dataIndex: 'patchVersion', width: 130, render: (value: string) => value?.trim() || '未填写' },
     { title: '补丁通知时间', dataIndex: 'patchNotifyTime', width: 170, render: (v: string) => fmtDate(v) },
+    { title: '建议更新时间', dataIndex: 'suggestUpdateTime', width: 130, render: (v: string) => fmtDate(v) },
     { title: '补丁推送时间', dataIndex: 'patchPushTime', width: 170, render: (v: string) => fmtDate(v) },
+    { title: '推送状态', dataIndex: 'pushStatusLabel', width: 120, sortable: false, render: (value: string) => value || '—' },
+    { title: '不推送原因', dataIndex: 'noPushReason', width: 200, ellipsis: true, sortable: false },
     { title: '接收人', dataIndex: 'receiver', width: 80 },
     {
       title: '接收人是否确认', dataIndex: 'receiverConfirmed', width: 130,
       render: (v: string) => <Tag color={yesNoColor[v] || 'default'}>{v || '-'}</Tag>,
     },
-    { title: '建议更新时间', dataIndex: 'suggestUpdateTime', width: 130, render: (v: string) => fmtDate(v) },
     { title: '客户更新时间', dataIndex: 'customerUpdateTime', width: 130, render: (v: string) => fmtDate(v) },
     {
       title: '是否已更新', dataIndex: 'updated', width: 100,
@@ -360,7 +391,7 @@ export default function PatchList() {
     <SemiDataPage>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <SemiInput
               placeholder="请输入客户名称"
               showClear
@@ -368,7 +399,7 @@ export default function PatchList() {
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="产品模块">
+          <SemiFilterItem label="产品模块" name="productModule">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -378,17 +409,18 @@ export default function PatchList() {
               optionList={productModes.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客户经理">
-            <SemiSelect
-              placeholder="全部"
+          <SemiFilterItem label="补丁版本编号" name="patchVersion">
+            <SemiInput
+              placeholder="请输入补丁版本编号"
               showClear
-              filter
-              value={filters.manager}
-              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
-              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
+              value={filters.patchVersion}
+              onChange={(value) => setFilters((prev) => ({ ...prev, patchVersion: value || undefined }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="是否已更新">
+          <SemiFilterItem label="客户经理">
+            <ManagerFilter value={filters.manager} options={managers} onChange={(value) => setFilters((prev) => ({ ...prev, manager: value || undefined }))} />
+          </SemiFilterItem>
+          <SemiFilterItem label="是否已更新" name="updated">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -397,7 +429,20 @@ export default function PatchList() {
               optionList={['是', '否'].map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="推送时间">
+          <SemiFilterItem label="推送状态" name="patchPushStatus">
+            <SemiSelect
+              placeholder="全部"
+              showClear
+              value={filters.patchPushStatus}
+              onChange={(value) => setFilters((prev) => ({ ...prev, patchPushStatus: normalizeSemiValue(value) }))}
+              optionList={[
+                { label: '已推送', value: 'pushed' },
+                { label: '未推送（含未填写）', value: 'notPushed' },
+                { label: '确认不推送', value: 'noPush' },
+              ]}
+            />
+          </SemiFilterItem>
+          <SemiFilterItem label="建议更新时间">
             <SemiDatePicker
               type="dateRange"
               value={filters.timeRange}
@@ -430,7 +475,7 @@ export default function PatchList() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<PatchRecord>
+        <FreezableTable<PatchRecord> recordSort={sorting}
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
           columns={resizableCols}
@@ -468,8 +513,9 @@ export default function PatchList() {
         <Form form={modalForm} layout="vertical" style={{ marginTop: 16 }}>
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="serviceManager" label="客服经理" style={{ marginBottom: 0, width: 310 }}>
-                <Input disabled />
+              <Form.Item name="serviceManager" label="客服经理" rules={isAdmin ? [{ required: true, message: '请选择客服经理' }] : []} style={{ marginBottom: 0, width: 310 }}>
+                <Select disabled={!isAdmin} showSearch
+                  optionList={managers.map((m) => ({ value: m.nickName, label: m.nickName }))} />
               </Form.Item>
               <Form.Item name="customerName" label="客户名称" style={{ marginBottom: 0, width: 310 }}>
                 <Input disabled />
@@ -489,10 +535,7 @@ export default function PatchList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="patchVersion" label="补丁版本编号" style={{ marginBottom: 0, width: 310 }}>
-                <Input />
-              </Form.Item>
-              <Form.Item name="opsPatchVersion" label="运维补丁版本号" style={{ marginBottom: 0, width: 310 }}>
+              <Form.Item name="patchVersion" label="补丁版本编号" rules={[{ required: true, whitespace: true, message: '请输入补丁版本编号' }]} style={{ marginBottom: 0, width: 310 }}>
                 <Input />
               </Form.Item>
             </Space>
@@ -500,11 +543,25 @@ export default function PatchList() {
               <Form.Item name="patchNotifyTime" label="补丁通知时间" style={{ marginBottom: 0, width: 310 }}>
                 <DatePicker disabled style={{ width: '100%' }} />
               </Form.Item>
+              <Form.Item name="suggestUpdateTime" label="建议更新时间" style={{ marginBottom: 0, width: 310 }}>
+                <DatePicker
+                  disabled={!isAdmin && suggestUpdateLocked}
+                  style={{ width: '100%' }}
+                />
+              </Form.Item>
+            </Space>
+            <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="patchPushTime" label="补丁推送时间" style={{ marginBottom: 0, width: 310 }}>
                 <DatePicker style={{ width: '100%' }} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
+              <Form.Item name="pushStatusLabel" label="推送状态" rules={[{ required: true, message: '请选择推送状态' }]} style={{ marginBottom: 0, width: 310 }}>
+                <Select placeholder="请选择推送状态" optionList={pushStatuses.map(value => ({ label: value, value }))} />
+              </Form.Item>
+              <Form.Item name="noPushReason" label="不推送原因" style={{ marginBottom: 0, width: 310 }}>
+                <Input maxLength={500} placeholder="确认不推送时填写" />
+              </Form.Item>
               <Form.Item name="receiver" label="接收人" style={{ marginBottom: 0, width: 310 }}>
                 <Input />
               </Form.Item>
@@ -516,16 +573,41 @@ export default function PatchList() {
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="suggestUpdateTime" label="建议更新时间" style={{ marginBottom: 0, width: 310 }}>
-                <DatePicker style={{ width: '100%' }} />
-              </Form.Item>
-              <Form.Item name="customerUpdateTime" label="客户更新时间" style={{ marginBottom: 0, width: 310 }}>
+              <Form.Item
+                name="customerUpdateTime"
+                label="客户更新时间"
+                dependencies={['updated']}
+                rules={[({ getFieldValue }: any) => ({
+                  validator(_: any, value: any) {
+                    if (value && getFieldValue('updated') !== '是') {
+                      return Promise.reject(new Error('填写客户更新时间时是否已更新必须为是'));
+                    }
+                    return Promise.resolve();
+                  },
+                })]}
+                style={{ marginBottom: 0, width: 310 }}
+              >
                 <DatePicker style={{ width: '100%' }} />
               </Form.Item>
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
-              <Form.Item name="updated" label="是否已更新" style={{ marginBottom: 0, width: 310 }}>
-                <Select>
+              <Form.Item
+                name="updated"
+                label="是否已更新"
+                dependencies={['customerUpdateTime']}
+                rules={[({ getFieldValue }: any) => ({
+                  validator(_: any, value: any) {
+                    if (value === '是' && !getFieldValue('customerUpdateTime')) {
+                      return Promise.reject(new Error('是否已更新为是时客户更新时间必填'));
+                    }
+                    return Promise.resolve();
+                  },
+                })]}
+                style={{ marginBottom: 0, width: 310 }}
+              >
+                <Select onChange={(value) => {
+                  if (value === '否') modalForm.setFieldValue('customerUpdateTime', null);
+                }}>
                   <Select.Option value="是">是</Select.Option>
                   <Select.Option value="否">否</Select.Option>
                 </Select>

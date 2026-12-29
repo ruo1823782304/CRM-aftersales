@@ -44,7 +44,7 @@ public class CrmDataScopeUtils
      *   <li>"all" — 查看所有可见数据（不超过角色允许范围）</li>
      *   <li>"self" — 仅本人</li>
      *   <li>"dept:123" — 指定部门ID及其下属</li>
-     *   <li>"user:456" — 指定用户</li>
+     *   <li>"user:456,789" — 指定一个或多个用户，与可见范围取交集</li>
      *   <li>null/空 — 使用角色默认范围</li>
      * </ul>
      * </p>
@@ -61,10 +61,21 @@ public class CrmDataScopeUtils
      * 用户经「客服经理」筛选（user:&lt;id&gt;）查看他人；汇总分析/看板/同步等团队视角调用方
      * 沿用 {@code defaultSelf=false}（角色默认最大范围），行为不变。
      * </p>
-     * @param defaultSelf 非 admin 且未传 dataScope 时，true=仅本人，false=角色默认最大范围
+     * @param defaultSelf 非 admin/部门管理员且未传 dataScope 时，true=仅本人，false=角色默认最大范围
      */
     public static void setResponsibleScope(BaseEntity entity, boolean defaultSelf)
     {
+        com.github.pagehelper.Page<?> page = com.github.pagehelper.PageHelper.getLocalPage();
+        com.github.pagehelper.PageHelper.clearPage();
+        try { resolveResponsibleScope(entity, defaultSelf); }
+        finally { if (page != null) com.github.pagehelper.PageHelper.setLocalPage(page); }
+    }
+
+    private static void resolveResponsibleScope(BaseEntity entity, boolean defaultSelf)
+    {
+        if (CrmContractDashboardScope.apply(entity) || CrmDepartmentReportScope.apply(entity)) return;
+        entity.getParams().remove("responsibleUserIdScope");
+        entity.getParams().remove("responsibleScope");
         SysUser currentUser = CrmRoleLevelUtils.getCurrentResolvedUser();
         if (currentUser == null)
         {
@@ -79,7 +90,7 @@ public class CrmDataScopeUtils
 
         // 超级管理员（userId=1）：仅在请求范围为空或 "all" 时不过滤；
         // 若显式传入 self / user:<id> / dept:<id>，按请求范围过滤。
-        if (currentUser.isAdmin())
+        if (getReadableUserIds(currentUser) == null)
         {
             if (earlyRequestedScope.isEmpty() || "all".equals(earlyRequestedScope))
             {
@@ -93,7 +104,7 @@ public class CrmDataScopeUtils
             }
             else if (earlyRequestedScope.startsWith("user:"))
             {
-                adminUserIds = Collections.singletonList(Long.parseLong(earlyRequestedScope.substring(5)));
+                adminUserIds = requestedUserIds(earlyRequestedScope, null);
             }
             else if (earlyRequestedScope.startsWith("dept:"))
             {
@@ -117,12 +128,6 @@ public class CrmDataScopeUtils
             return;
         }
 
-        // 角色含「全部数据」（系统管理员 sysadmin）→ 不过滤
-        if (DATA_SCOPE_ALL.equals(broadestRoleDataScope(currentUser)))
-        {
-            return;
-        }
-
         // 无角色 → 看不到任何数据
         if (currentUser.getRoles() == null || currentUser.getRoles().isEmpty())
         {
@@ -132,14 +137,12 @@ public class CrmDataScopeUtils
         }
 
         SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
-        Long deptId = currentUser.getDeptId();
-
         // 读取前端传入的 dataScope 参数
         Object dataScopeObj = entity.getParams().get("dataScope");
         String requestedScope = (dataScopeObj != null) ? dataScopeObj.toString().trim() : "";
 
         // 视图可见集合（按部门垂直隔离：本组下属 ∪ 同部管理层 ∪ 总监；总监看全部）
-        List<Long> viewable = getViewableUserIds(currentUser, deptId);
+        List<Long> viewable = new ArrayList<>(getReadableUserIds(currentUser));
         Set<Long> viewableSet = new HashSet<>(viewable);
 
         List<Long> userIds;
@@ -147,14 +150,14 @@ public class CrmDataScopeUtils
         if ("self".equals(requestedScope))
         {
             // 前端请求仅本人，任何角色都允许
-            userIds = Collections.singletonList(currentUser.getUserId());
+            userIds = Collections.singletonList(viewableSet.contains(currentUser.getUserId()) ? currentUser.getUserId() : -1L);
         }
         else if (requestedScope.startsWith("dept:"))
         {
             // 前端请求指定部门：取该部门子树 ∩ 当前用户可见集合（跨部被自然隔离）
             Long requestedDeptId = Long.parseLong(requestedScope.substring(5));
             userIds = new ArrayList<>();
-            for (Long uid : userMapper.selectUserIdsByDeptIdAndChildren(requestedDeptId))
+            for (Long uid : CrmNamedDataExemption.reportingDeptUserIds(requestedDeptId))
             {
                 if (viewableSet.contains(uid)) { userIds.add(uid); }
             }
@@ -162,21 +165,17 @@ public class CrmDataScopeUtils
         }
         else if (requestedScope.startsWith("user:"))
         {
-            // 前端请求指定用户：必须在可见集合内
-            Long requestedUserId = Long.parseLong(requestedScope.substring(5));
-            userIds = viewableSet.contains(requestedUserId)
-                    ? Collections.singletonList(requestedUserId)
-                    : Collections.singletonList(-1L);
+            userIds = requestedUserIds(requestedScope, viewableSet);
         }
         else if ("all".equals(requestedScope))
         {
             // 显式请求"全部" → 当前用户可见集合
             userIds = viewable;
         }
-        else if (defaultSelf)
+        else if (defaultSelf && !CrmRoleLevelUtils.isDataEntry(currentUser))
         {
             // 业务列表默认仅本人（未传 dataScope）
-            userIds = Collections.singletonList(currentUser.getUserId());
+            userIds = Collections.singletonList(viewableSet.contains(currentUser.getUserId()) ? currentUser.getUserId() : -1L);
         }
         else
         {
@@ -191,7 +190,7 @@ public class CrmDataScopeUtils
             List<String> names = userMapper.selectNickNamesByUserIds(userIds);
             if (names == null || names.isEmpty())
             {
-                names = Collections.singletonList(currentUser.getNickName());
+                names = Collections.singletonList("__IMPOSSIBLE__");
             }
             entity.getParams().put("responsibleScope", names);
         }
@@ -200,6 +199,23 @@ public class CrmDataScopeUtils
             entity.getParams().put("responsibleUserIdScope", Collections.singletonList(-1L));
             entity.getParams().put("responsibleScope", Collections.singletonList("__IMPOSSIBLE__"));
         }
+    }
+
+    /** 多选 ID 只会收窄可见范围；非法值整体拒绝，空交集不能退回全部。 */
+    public static List<Long> requestedUserIds(String scope, java.util.Collection<Long> maximum)
+    {
+        Set<Long> ids = new java.util.LinkedHashSet<>();
+        try
+        {
+            for (String value : scope.substring(5).split(",", -1))
+            {
+                long id = Long.parseLong(value.trim());
+                if (id <= 0) return Collections.singletonList(-1L);
+                if (maximum == null || maximum.contains(id)) ids.add(id);
+            }
+        }
+        catch (RuntimeException e) { return Collections.singletonList(-1L); }
+        return ids.isEmpty() ? Collections.singletonList(-1L) : new ArrayList<>(ids);
     }
 
     /**
@@ -235,7 +251,7 @@ public class CrmDataScopeUtils
      * 解析当前登录用户的"可见客户经理"列表（按其角色最宽 data_scope 计算），
      * 返回 [{userId, nickName}, ...]。前端用于"客户经理"筛选下拉。
      * <ul>
-     *   <li>admin / data_scope=1 → 全部启用用户</li>
+     *   <li>admin / data_scope=1 → 全部未删除用户（含停用账号，便于查询历史归属数据）</li>
      *   <li>data_scope=4/2 → 本部门及以下</li>
      *   <li>data_scope=3 → 本部门</li>
      *   <li>data_scope=5（仅本人）→ 仅当前用户</li>
@@ -251,14 +267,14 @@ public class CrmDataScopeUtils
 
         SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
 
-        // admin / sysadmin 不过滤，返回全部用户
-        if (currentUser.isAdmin() || DATA_SCOPE_ALL.equals(broadestRoleDataScope(currentUser)))
+        // admin / sysadmin 不过滤，返回全部未删除用户；停用账号仍可作为历史数据筛选项
+        if (getReadableUserIds(currentUser) == null)
         {
-            return userMapper.selectAllActiveUserBriefs();
+            return userMapper.selectAllRetainedUserBriefs();
         }
 
         // 其余角色：下拉范围 = 视图可见集合（按部门垂直隔离，与列表过滤一致）
-        List<Long> userIds = getViewableUserIds(currentUser, currentUser.getDeptId());
+        List<Long> userIds = new ArrayList<>(getReadableUserIds(currentUser));
         if (userIds == null || userIds.isEmpty())
         {
             return userMapper.selectUserBriefsByUserIds(Collections.singletonList(currentUser.getUserId()));
@@ -266,22 +282,29 @@ public class CrmDataScopeUtils
         return userMapper.selectUserBriefsByUserIds(userIds);
     }
 
-    /** 取用户所有启用角色中最宽（数字最小）的 data_scope；无则返回"仅本人"。 */
-    private static String broadestRoleDataScope(SysUser user)
+    /** 只收窄下拉选项，不改变历史归属、汇总或数据权限。 */
+    public static List<Map<String, Object>> filterManagerOptions(List<Map<String, Object>> options)
     {
-        String broadest = DATA_SCOPE_SELF;
-        if (user.getRoles() != null)
+        if (options == null || options.isEmpty()) return Collections.emptyList();
+        List<Long> ids = options.stream().map(option -> ((Number) option.get("userId")).longValue()).toList();
+        return SpringUtils.getBean(SysUserMapper.class).selectManagerFilterOptions(ids);
+    }
+
+    /** 当前登录用户是否能在其只读数据范围内看到指定责任人。 */
+    public static boolean canCurrentUserViewResponsible(Long responsibleUserId)
+    {
+        return canUserViewResponsible(CrmRoleLevelUtils.getCurrentResolvedUser(), responsibleUserId);
+    }
+
+    /** 指定用户是否能在其只读数据范围内看到目标责任人。 */
+    public static boolean canUserViewResponsible(SysUser viewer, Long responsibleUserId)
+    {
+        if (viewer == null || responsibleUserId == null)
         {
-            for (SysRole role : user.getRoles())
-            {
-                if ("0".equals(role.getStatus()) && role.getDataScope() != null
-                        && role.getDataScope().compareTo(broadest) < 0)
-                {
-                    broadest = role.getDataScope();
-                }
-            }
+            return false;
         }
-        return broadest;
+        Set<Long> viewable = getReadableUserIds(viewer);
+        return viewable == null || viewable.contains(responsibleUserId);
     }
 
     /**
@@ -300,11 +323,16 @@ public class CrmDataScopeUtils
     public static Set<Long> getOperableUserIds()
     {
         SysUser currentUser = CrmRoleLevelUtils.getCurrentResolvedUser();
+        if (CrmRoleLevelUtils.isDataEntry(currentUser)) return getBusinessUnitUserIds(currentUser);
         if (currentUser == null)
         {
             return Collections.emptySet();
         }
-        if (currentUser.isAdmin())
+        if (CrmNamedDataExemption.usesNamedScope(currentUser))
+        {
+            return getReadableUserIds(currentUser);
+        }
+        if (hasGlobalDataAccess(currentUser))
         {
             return null;
         }
@@ -318,7 +346,8 @@ public class CrmDataScopeUtils
                 {
                     if (DATA_SCOPE_ALL.equals(role.getDataScope()))
                     {
-                        return null;
+                        broadestScope = DATA_SCOPE_DEPT_AND_CHILD;
+                        break;
                     }
                     if (role.getDataScope().compareTo(broadestScope) < 0)
                     {
@@ -340,9 +369,11 @@ public class CrmDataScopeUtils
         List<Long> ids = getAllowedUserIds(userMapper, currentUser, deptId, broadestScope);
         if (ids == null || ids.isEmpty())
         {
-            return Collections.singleton(currentUser.getUserId());
+            return Collections.emptySet();
         }
-        return new HashSet<>(ids);
+        Set<Long> result = new HashSet<>(ids);
+        result.retainAll(getBusinessUnitUserIds(currentUser));
+        return result;
     }
 
     /**
@@ -359,6 +390,33 @@ public class CrmDataScopeUtils
         return responsibleUserId != null && operableUserIds.contains(responsibleUserId);
     }
 
+    /** 中标信息组长范围：本人、本组及下属部门成员、本部经理本人。其他角色返回 null。 */
+    public static Set<Long> getBidInfoTeamLeadUserIds()
+    {
+        SysUser user = CrmRoleLevelUtils.getCurrentResolvedUser();
+        if (user == null) return Collections.emptySet();
+        if (!CrmRoleLevelUtils.LEVEL_TEAM_LEAD.equals(CrmRoleLevelUtils.getRoleLevel(user)))
+        {
+            return getReadableUserIds(user);
+        }
+        Set<Long> ids = new HashSet<>();
+        ids.add(user.getUserId());
+        if (user.getDeptId() == null) return Collections.emptySet();
+
+        SysUserMapper mapper = SpringUtils.getBean(SysUserMapper.class);
+        ids.addAll(mapper.selectUserIdsByDeptIdAndChildren(user.getDeptId()));
+        Long unitDeptId = businessUnitDeptId(user.getDeptId());
+        if (unitDeptId != null)
+        {
+            Set<Long> managers = new HashSet<>(mapper.selectRetainedUserIdsByRoleKeys(
+                    Collections.singletonList(CrmRoleLevelUtils.LEVEL_MANAGER)));
+            managers.retainAll(mapper.selectUserIdsByDeptIdAndChildren(unitDeptId));
+            ids.addAll(managers);
+        }
+        ids.retainAll(getBusinessUnitUserIds(user));
+        return ids;
+    }
+
     /** 顶层根部门ID（客户服务中心）。其直接下级即各「部」（客服一部 200 / 客服二部 201），是部门隔离边界。 */
     private static final Long ROOT_DEPT_ID = 100L;
 
@@ -368,7 +426,7 @@ public class CrmDataScopeUtils
      * 写入边界按「部」（客服一部 / 客服二部）隔离，<strong>不是全局管理层互通</strong>：
      * <ul>
      *   <li>返回 {@code null} —— 不受限（admin / sysadmin）</li>
-     *   <li>总监 director —— 本人 + 全部在职管理层（跨部，三者互相可写）</li>
+     *   <li>总监 director —— 本人 + 全部未删除管理层（跨部，含停用账号的数据归属）</li>
      *   <li>经理 manager / 组长 team_lead —— 本人 + <strong>同部</strong>管理层 + 全部总监；<strong>不含任何普通员工</strong>，<strong>不含其它部</strong></li>
      *   <li>普通员工 staff —— 仅本人</li>
      *   <li>无登录用户 / 无角色 —— 空集合（不允许写任何数据）</li>
@@ -379,11 +437,18 @@ public class CrmDataScopeUtils
     public static Set<Long> getRoleTierWritableUserIds()
     {
         SysUser currentUser = CrmRoleLevelUtils.getCurrentResolvedUser();
+        if (CrmRoleLevelUtils.isDataEntry(currentUser)) return getBusinessUnitUserIds(currentUser);
         if (currentUser == null)
         {
             return Collections.emptySet();
         }
-        if (CrmRoleLevelUtils.isAdmin())
+        if (CrmNamedDataExemption.usesNamedScope(currentUser))
+        {
+            Set<Long> ids = CrmNamedDataExemption.writableUserIds(currentUser);
+            ids.retainAll(getBusinessUnitUserIds(currentUser));
+            return ids;
+        }
+        if (hasGlobalDataAccess(currentUser))
         {
             return null;
         }
@@ -391,23 +456,26 @@ public class CrmDataScopeUtils
         // 普通员工：仅本人
         if (CrmRoleLevelUtils.LEVEL_STAFF.equals(level))
         {
-            return Collections.singleton(currentUser.getUserId());
+            return getBusinessUnitUserIds(currentUser).contains(currentUser.getUserId())
+                ? Collections.singleton(currentUser.getUserId()) : Collections.emptySet();
         }
         SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
-        // 总监：跨部，全部在职管理层互相可写
+        // 总监：跨部，全部未删除管理层互相可写；停用账号仍可承载业务数据
         if (CrmRoleLevelUtils.LEVEL_DIRECTOR.equals(level))
         {
-            List<Long> allMgmt = userMapper.selectActiveUserIdsByRoleKeys(Arrays.asList(
+            List<Long> allMgmt = userMapper.selectRetainedUserIdsByRoleKeys(Arrays.asList(
                     CrmRoleLevelUtils.LEVEL_DIRECTOR,
                     CrmRoleLevelUtils.LEVEL_MANAGER,
                     CrmRoleLevelUtils.LEVEL_TEAM_LEAD));
             Set<Long> writable = (allMgmt == null) ? new HashSet<>() : new HashSet<>(allMgmt);
             writable.add(currentUser.getUserId());
+            writable.retainAll(getBusinessUnitUserIds(currentUser));
             return writable;
         }
         // 经理 / 组长：本部管理层 + 全部总监
         Set<Long> writable = deptScopedWritableManagement(currentUser.getDeptId());
         writable.add(currentUser.getUserId());
+        writable.retainAll(getBusinessUnitUserIds(currentUser));
         return writable;
     }
 
@@ -419,13 +487,13 @@ public class CrmDataScopeUtils
     {
         SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
         Set<Long> result = new HashSet<>();
-        List<Long> directors = userMapper.selectActiveUserIdsByRoleKeys(
+        List<Long> directors = userMapper.selectRetainedUserIdsByRoleKeys(
                 Collections.singletonList(CrmRoleLevelUtils.LEVEL_DIRECTOR));
         if (directors != null) { result.addAll(directors); }    // 总监跨部，与各部管理层互写
         Long buDeptId = businessUnitDeptId(deptId);
         if (buDeptId == null) { return result; }
         Set<Long> allMgmt = new HashSet<>();
-        List<Long> mgmt = userMapper.selectActiveUserIdsByRoleKeys(Arrays.asList(
+        List<Long> mgmt = userMapper.selectRetainedUserIdsByRoleKeys(Arrays.asList(
                 CrmRoleLevelUtils.LEVEL_DIRECTOR,
                 CrmRoleLevelUtils.LEVEL_MANAGER,
                 CrmRoleLevelUtils.LEVEL_TEAM_LEAD));
@@ -442,7 +510,7 @@ public class CrmDataScopeUtils
      * 求 deptId 所属的「部」部门ID（根 {@link #ROOT_DEPT_ID} 的直接下级，如客服一部 200 / 客服二部 201）。
      * 用作部门隔离边界。deptId 在根或更高、或无法判定时返回 {@code null}。
      */
-    private static Long businessUnitDeptId(Long deptId)
+    public static Long businessUnitDeptId(Long deptId)
     {
         if (deptId == null || ROOT_DEPT_ID.equals(deptId))
         {
@@ -469,19 +537,24 @@ public class CrmDataScopeUtils
     /**
      * 计算当前登录用户「可见」的 user_id 列表（视图范围，按部门垂直隔离）。
      * <ul>
-     *   <li>总监 —— 全部在职用户（跨部看全部）</li>
+     *   <li>总监 —— 全部未删除用户（跨部看全部，含停用账号的归属数据）</li>
      *   <li>经理 / 组长 —— 本人及本组下属（含员工） ∪ 同部管理层 ∪ 全部总监</li>
      *   <li>普通员工 / 无部门 —— 仅本人</li>
      * </ul>
      */
     private static List<Long> getViewableUserIds(SysUser currentUser, Long deptId)
     {
+        if (CrmRoleLevelUtils.isDataEntry(currentUser)) return new ArrayList<>(getBusinessUnitUserIds(currentUser));
+        if (CrmNamedDataExemption.usesNamedScope(currentUser))
+        {
+            return new ArrayList<>(CrmNamedDataExemption.readableUserIds(currentUser));
+        }
         SysUserMapper userMapper = SpringUtils.getBean(SysUserMapper.class);
         String level = CrmRoleLevelUtils.getRoleLevel(currentUser);
         if (CrmRoleLevelUtils.LEVEL_DIRECTOR.equals(level))
         {
             List<Long> all = new ArrayList<>();
-            for (Map<String, Object> b : userMapper.selectAllActiveUserBriefs())
+            for (Map<String, Object> b : userMapper.selectAllRetainedUserBriefs())
             {
                 Object uid = b.get("userId");
                 if (uid instanceof Number) { all.add(((Number) uid).longValue()); }
@@ -499,8 +572,40 @@ public class CrmDataScopeUtils
         return new ArrayList<>(view);
     }
 
+    /** 只有全局管理员和中心总监跨部；功能权限或角色 data_scope=1 不能解除部门边界。 */
+    public static boolean hasGlobalDataAccess(SysUser user)
+    {
+        if (user == null) return false;
+        if (user.isAdmin()) return true;
+        if (CrmRoleLevelUtils.isDataEntry(user)) return false;
+        String level = CrmRoleLevelUtils.getRoleLevel(user);
+        return CrmRoleLevelUtils.LEVEL_ADMIN.equals(level)
+            || CrmRoleLevelUtils.LEVEL_SYSADMIN.equals(level)
+            || CrmRoleLevelUtils.LEVEL_DIRECTOR.equals(level) && ROOT_DEPT_ID.equals(user.getDeptId());
+    }
+
+    /** 通用读取上限；null 表示全局，其余角色在原有人员范围上与所属部取交集。 */
+    public static Set<Long> getReadableUserIds(SysUser user)
+    {
+        if (CrmContractDashboardScope.active()) return CrmContractDashboardScope.userIds();
+        if (CrmDepartmentReportScope.active()) return CrmDepartmentReportScope.userIds();
+        if (user == null) return Collections.emptySet();
+        if (hasGlobalDataAccess(user)) return null;
+        Set<Long> ids = new HashSet<>(getViewableUserIds(user, user.getDeptId()));
+        ids.retainAll(getBusinessUnitUserIds(user));
+        return ids;
+    }
+
     /** 客服二部部门ID（含子部门 303/304，由 selectUserIdsByDeptIdAndChildren 递归覆盖） */
     private static final Long CUSTOMER_SERVICE_2_DEPT_ID = 201L;
+
+    /** 部门隔离硬边界；未分配到一部/二部时拒绝访问业务数据。 */
+    public static Set<Long> getBusinessUnitUserIds(SysUser user)
+    {
+        Long unit = user == null ? null : businessUnitDeptId(user.getDeptId());
+        if (!Long.valueOf(200L).equals(unit) && !Long.valueOf(201L).equals(unit)) return Collections.emptySet();
+        return new HashSet<>(SpringUtils.getBean(SysUserMapper.class).selectUserIdsByDeptIdAndChildren(unit));
+    }
 
     /**
      * 获取客服二部（dept_id=201 及其所有子部门）全部成员的 user_id 集合。

@@ -1,3 +1,5 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Button, Form, Input, Modal, Select, Tabs, Tag } from '../../components/SemiAntCompat';
 import { Button as SemiButton, Input as SemiInput, Select as SemiSelect } from '@douyinfe/semi-ui';
@@ -42,6 +44,7 @@ function TaskManagement() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [total, setTotal] = useState(0);
   const [filters, setFilters] = useState({ publicationName: '', status: undefined as string | undefined });
   const [query, setQuery] = useState<Record<string, any>>({});
@@ -53,11 +56,13 @@ function TaskManagement() {
   const [detailLoading, setDetailLoading] = useState(false);
 
   const load = useCallback(() => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listBusinessPromotionTasks({ ...query, pageNum, pageSize })
-      .then((res) => { setRows(res.rows || []); setTotal(res.total || 0); })
-      .finally(() => setLoading(false));
-  }, [query, pageNum, pageSize]);
+    listBusinessPromotionTasks({ ...sorting.query, ...query, pageNum, pageSize })
+      .then((res) => { if (!isCurrent()) return; setRows(res.rows || []); setTotal(res.total || 0); })
+      .catch(() => {})
+      .finally(() => { if (isCurrent()) setLoading(false); });
+  }, [sorting.query, sorting.beginRequest, query, pageNum, pageSize]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { getBusinessPromotionTaskOptions().then((res: any) => setOptions(res.data || res)); }, []);
@@ -70,7 +75,7 @@ function TaskManagement() {
     });
   };
 
-  const handleReset = () => {
+  const handleReset = () => { sorting.reset();
     setFilters({ publicationName: '', status: undefined });
     setPageNum(1);
     setQuery({});
@@ -105,7 +110,7 @@ function TaskManagement() {
     { title: '产品模块', dataIndex: 'productModule', width: 180 },
     { title: '版本', dataIndex: 'versions', width: 180, render: (value) => (value || []).join('、') || '-' },
     { title: '客户机构类型', dataIndex: 'customerTypes', width: 220, render: (value) => (value || []).join('、') || '-' },
-    { title: '进度', width: 130, render: (_, record) => `${record.dispatchedCount || 0}/${record.totalCount || 0}` },
+    { title: '进度', key: 'progress', width: 130, render: (_, record) => `${record.dispatchedCount || 0}/${record.totalCount || 0}` },
     { title: '状态', dataIndex: 'status', width: 90, render: statusTag },
     { title: '创建时间', dataIndex: 'createTime', width: 170 },
     {
@@ -149,11 +154,11 @@ function TaskManagement() {
     <>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="发文名称">
+          <SemiFilterItem label="发文名称" name="publicationName" api="/crm/businessPromotionTask">
             <SemiInput showClear placeholder="请输入发文名称" value={filters.publicationName}
               onChange={(value) => setFilters((prev) => ({ ...prev, publicationName: value }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="状态">
+          <SemiFilterItem label="状态" name="status" api="/crm/businessPromotionTask">
             <SemiSelect showClear placeholder="全部" value={filters.status}
               onChange={(value) => setFilters((prev) => ({ ...prev, status: normalizeSemiValue(value) }))}
               optionList={['已下发', '未下发'].map((value) => ({ label: value, value }))} />
@@ -170,7 +175,7 @@ function TaskManagement() {
         />
       </SemiStickyFilter>
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           rowKey="id"
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
@@ -203,15 +208,19 @@ function TaskManagement() {
             一键全选
           </Button>
           <Form.Item name="versions" label="版本" rules={[{ required: true, message: '请选择版本' }]}>
-            <Select mode="multiple" placeholder="可多选" options={options.versions.map((value) => ({ value, label: value }))} />
+            <Select mode="multiple" placeholder="可多选" showSearch>
+              {options.versions.map((value) => <Select.Option key={value} value={value}>{value}</Select.Option>)}
+            </Select>
           </Form.Item>
           <Form.Item name="customerTypes" label="客户机构类型" rules={[{ required: true, message: '请选择客户机构类型' }]}>
-            <Select mode="multiple" placeholder="可多选" options={options.customerTypes.map((value) => ({ value, label: value }))} />
+            <Select mode="multiple" placeholder="可多选" showSearch>
+              {options.customerTypes.map((value) => <Select.Option key={value} value={value}>{value}</Select.Option>)}
+            </Select>
           </Form.Item>
         </Form>
       </Modal>
 
-      <Modal title="任务详情" open={detailOpen} onCancel={() => setDetailOpen(false)} footer={null} width={1050} destroyOnHidden>
+      <Modal title="任务详情" open={detailOpen} onCancel={() => setDetailOpen(false)} footer={null} width="80%" destroyOnHidden>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
           <ColumnFreezeControl options={detailFreezeOptions} value={detailDraftFrozenColumnKeys}
             appliedCount={detailFrozenColumnKeys.length} onChange={setDetailDraftFrozenColumnKeys}
@@ -242,6 +251,7 @@ function MyTasks({ active }: { active: boolean }) {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [total, setTotal] = useState(0);
   const [filters, setFilters] = useState({ status: undefined as string | undefined, serviceManager: '', customerName: '' });
   const [query, setQuery] = useState<Record<string, any>>({});
@@ -251,11 +261,13 @@ function MyTasks({ active }: { active: boolean }) {
   const [discarding, setDiscarding] = useState(false);
 
   const load = useCallback(() => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listBusinessPromotionMyTasks({ ...query, pageNum, pageSize })
-      .then((res) => { setRows(res.rows || []); setTotal(res.total || 0); })
-      .finally(() => setLoading(false));
-  }, [query, pageNum, pageSize]);
+    listBusinessPromotionMyTasks({ ...sorting.query, ...query, pageNum, pageSize })
+      .then((res) => { if (!isCurrent()) return; setRows(res.rows || []); setTotal(res.total || 0); })
+      .catch(() => {})
+      .finally(() => { if (isCurrent()) setLoading(false); });
+  }, [sorting.query, sorting.beginRequest, query, pageNum, pageSize]);
 
   useEffect(() => {
     if (active) load();
@@ -265,12 +277,12 @@ function MyTasks({ active }: { active: boolean }) {
     setPageNum(1);
     setQuery({
       ...(filters.status ? { status: filters.status } : {}),
-      ...(filters.serviceManager.trim() ? { serviceManager: filters.serviceManager.trim() } : {}),
+      ...(filters.serviceManager.trim() ? { 'params[dataScope]': `user:${filters.serviceManager}` } : {}),
       ...(filters.customerName.trim() ? { customerName: filters.customerName.trim() } : {}),
     });
   };
 
-  const handleReset = () => {
+  const handleReset = () => { sorting.reset();
     setFilters({ status: undefined, serviceManager: '', customerName: '' });
     setPageNum(1);
     setQuery({});
@@ -345,16 +357,15 @@ function MyTasks({ active }: { active: boolean }) {
     <>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="状态">
+          <SemiFilterItem label="状态" name="status" api="/crm/businessPromotionTask/myTasks">
             <SemiSelect showClear placeholder="全部" value={filters.status}
               onChange={(value) => setFilters((prev) => ({ ...prev, status: normalizeSemiValue(value) }))}
               optionList={['已下发', '未下发', '废弃'].map((value) => ({ label: value, value }))} />
           </SemiFilterItem>
           <SemiFilterItem label="客户经理">
-            <SemiInput showClear placeholder="请输入客户经理" value={filters.serviceManager}
-              onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))} />
+            <ManagerFilter module="business_promotion" value={filters.serviceManager} onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName" api="/crm/businessPromotionTask/myTasks">
             <SemiInput showClear placeholder="请输入客户名称" value={filters.customerName}
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))} />
           </SemiFilterItem>
@@ -372,7 +383,7 @@ function MyTasks({ active }: { active: boolean }) {
         />
       </SemiStickyFilter>
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           rowKey="id"
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}

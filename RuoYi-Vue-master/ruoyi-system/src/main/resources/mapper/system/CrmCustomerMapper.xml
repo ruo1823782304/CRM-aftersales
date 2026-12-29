@@ -7,6 +7,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <resultMap type="CrmCustomer" id="CrmCustomerResult">
         <result property="id"              column="id"              />
         <result property="customerName"    column="customer_name"   />
+        <result property="customerShortName" column="customer_short_name" />
         <result property="customerType"    column="customer_type"   />
         <result property="customerManager" column="customer_manager"/>
         <result property="customerLevel"   column="customer_level"  />
@@ -25,7 +26,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="selectCrmCustomerVo">
-        select id, customer_name, customer_type, customer_manager,
+        select id, customer_name, customer_short_name, customer_type, customer_manager,
                customer_level, customer_area, product_module, version, is_paid_module,
                current_patch, maintain_start, maintain_end, maintain_amount,
                status, remark, create_time, update_time
@@ -38,6 +39,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="customerName != null and customerName != ''"> and customer_name like concat('%', #{customerName}, '%')</if>
             <if test="customerType != null and customerType != ''"> and customer_type = #{customerType}</if>
             <if test="customerManager != null and customerManager != ''"> and customer_manager like concat('%', #{customerManager}, '%')</if>
+            <if test="params.responsibleScope != null">
+                and customer_manager in
+                <foreach collection="params.responsibleScope" item="_owner" open="(" separator="," close=")">#{_owner}</foreach>
+            </if>
             <if test="customerLevel != null and customerLevel != ''"> and customer_level = #{customerLevel}</if>
             <if test="customerArea != null and customerArea != ''"> and customer_area like concat('%', #{customerArea}, '%')</if>
             <if test="productModule != null and productModule != ''"> and product_module like concat('%', #{productModule}, '%')</if>
@@ -60,8 +65,21 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </select>
 
+    <select id="selectNamesByNameOrShortName" resultType="String">
+        select distinct TRIM(customer_name) COLLATE utf8mb4_bin from crm_customer
+        where TRIM(customer_name) != ''
+          and (CAST(TRIM(customer_name) AS BINARY) = CAST(#{name} AS BINARY)
+               or CAST(TRIM(customer_short_name) AS BINARY) = CAST(#{name} AS BINARY))
+    </select>
+
     <select id="selectAllCustomerNames" resultType="String">
         select customer_name from crm_customer where status = '0' order by customer_name
+    </select>
+
+    <select id="selectManagedCustomerNames" resultType="String">
+        select distinct trim(customer_name) from crm_customer
+        where customer_name is not null and trim(customer_name) != ''
+        order by trim(customer_name)
     </select>
 
     <select id="selectCustomersByManagerAndProductModule" resultMap="CrmCustomerResult">
@@ -116,6 +134,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         insert into crm_customer
         <trim prefix="(" suffix=")" suffixOverrides=",">
             <if test="customerName != null and customerName != ''">customer_name,</if>
+            <if test="customerShortName != null">customer_short_name,</if>
             <if test="customerType != null">customer_type,</if>
             <if test="customerManager != null">customer_manager,</if>
             <if test="customerLevel != null">customer_level,</if>
@@ -132,6 +151,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="customerName != null and customerName != ''">#{customerName},</if>
+            <if test="customerShortName != null">#{customerShortName},</if>
             <if test="customerType != null">#{customerType},</if>
             <if test="customerManager != null">#{customerManager},</if>
             <if test="customerLevel != null">#{customerLevel},</if>
@@ -149,12 +169,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </insert>
 
     <insert id="batchInsertCrmCustomer" parameterType="java.util.List" useGeneratedKeys="true" keyProperty="id">
-        insert into crm_customer (customer_name, customer_type, customer_manager,
+        insert into crm_customer (customer_name, customer_short_name, customer_type, customer_manager,
             customer_level, customer_area, product_module, version, is_paid_module,
             current_patch, maintain_start, maintain_end, maintain_amount, status, remark, create_time)
         values
         <foreach item="item" collection="list" separator=",">
-            (#{item.customerName}, #{item.customerType}, #{item.customerManager},
+            (#{item.customerName}, #{item.customerShortName}, #{item.customerType}, #{item.customerManager},
              #{item.customerLevel}, #{item.customerArea}, #{item.productModule}, #{item.version},
              #{item.isPaidModule}, #{item.currentPatch}, #{item.maintainStart}, #{item.maintainEnd},
              #{item.maintainAmount}, #{item.status}, #{item.remark}, #{item.createTime})
@@ -162,17 +182,18 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </insert>
 
     <insert id="batchUpsertCrmCustomer" parameterType="java.util.List">
-        insert into crm_customer (customer_name, customer_type, customer_manager,
+        insert into crm_customer (customer_name, customer_short_name, customer_type, customer_manager,
             customer_level, customer_area, product_module, version, is_paid_module,
             current_patch, maintain_start, maintain_end, maintain_amount, status, remark, create_time)
         values
         <foreach item="item" collection="list" separator=",">
-            (#{item.customerName}, #{item.customerType}, #{item.customerManager},
+            (#{item.customerName}, #{item.customerShortName}, #{item.customerType}, #{item.customerManager},
              #{item.customerLevel}, #{item.customerArea}, #{item.productModule}, #{item.version},
              #{item.isPaidModule}, #{item.currentPatch}, #{item.maintainStart}, #{item.maintainEnd},
              #{item.maintainAmount}, #{item.status}, #{item.remark}, #{item.createTime})
         </foreach>
         on duplicate key update
+            customer_short_name = COALESCE(values(customer_short_name), customer_short_name),
             customer_type = values(customer_type),
             customer_manager = values(customer_manager),
             customer_level = values(customer_level),
@@ -192,19 +213,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         update crm_customer
         <trim prefix="SET" suffixOverrides=",">
             <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
-            <if test="customerType != null">customer_type = #{customerType},</if>
-            <if test="customerManager != null">customer_manager = #{customerManager},</if>
-            <if test="customerLevel != null">customer_level = #{customerLevel},</if>
-            <if test="customerArea != null">customer_area = #{customerArea},</if>
-            <if test="productModule != null">product_module = #{productModule},</if>
-            <if test="version != null">version = #{version},</if>
-            <if test="isPaidModule != null">is_paid_module = #{isPaidModule},</if>
-            <if test="currentPatch != null">current_patch = #{currentPatch},</if>
-            <if test="maintainStart != null">maintain_start = #{maintainStart},</if>
-            <if test="maintainEnd != null">maintain_end = #{maintainEnd},</if>
-            <if test="maintainAmount != null">maintain_amount = #{maintainAmount},</if>
+            <if test="customerShortName != null or _parameter.isFieldCleared('customerShortName')">customer_short_name = #{customerShortName},</if>
+            <if test="customerType != null or _parameter.isFieldCleared('customerType')">customer_type = #{customerType},</if>
+            <if test="customerManager != null or _parameter.isFieldCleared('customerManager')">customer_manager = #{customerManager},</if>
+            <if test="customerLevel != null or _parameter.isFieldCleared('customerLevel')">customer_level = #{customerLevel},</if>
+            <if test="customerArea != null or _parameter.isFieldCleared('customerArea')">customer_area = #{customerArea},</if>
+            <if test="productModule != null or _parameter.isFieldCleared('productModule')">product_module = #{productModule},</if>
+            <if test="version != null or _parameter.isFieldCleared('version')">version = #{version},</if>
+            <if test="isPaidModule != null or _parameter.isFieldCleared('isPaidModule')">is_paid_module = #{isPaidModule},</if>
+            <if test="currentPatch != null or _parameter.isFieldCleared('currentPatch')">current_patch = #{currentPatch},</if>
+            <if test="maintainStart != null or _parameter.isFieldCleared('maintainStart')">maintain_start = #{maintainStart},</if>
+            <if test="maintainEnd != null or _parameter.isFieldCleared('maintainEnd')">maintain_end = #{maintainEnd},</if>
+            <if test="maintainAmount != null or _parameter.isFieldCleared('maintainAmount')">maintain_amount = #{maintainAmount},</if>
             <if test="status != null">status = #{status},</if>
-            <if test="remark != null">remark = #{remark},</if>
+            <if test="remark != null or _parameter.isFieldCleared('remark')">remark = #{remark},</if>
         </trim>
         where id = #{id}
     </update>

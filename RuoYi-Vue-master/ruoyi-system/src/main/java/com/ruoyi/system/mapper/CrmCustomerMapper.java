@@ -14,6 +14,11 @@ public interface CrmCustomerMapper
 
     public List<String> selectAllCustomerNames();
 
+    /** 客户管理中登记过的全部客户名称（中标导入使用，包含停用客户）。 */
+    public List<String> selectManagedCustomerNames();
+
+    public List<String> selectNamesByNameOrShortName(@Param("name") String name);
+
     public List<CrmCustomer> selectCustomersByManagerAndProductModule(@Param("customerManager") String customerManager,
                                                                       @Param("productModule") String productModule);
 

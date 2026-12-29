@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.CrmMarketResearchMapper">
+    <!-- 按全部名单汇总任务状态；历史status字段不再作为完成依据。 -->
+    <sql id="taskColumns">t.id, t.name, t.rules_json rulesJson, t.analysis_json analysisJson,
+        (select case when count(*) &gt; 0 and count(*)=sum(completed=1) then '已结束' else '进行中' end
+         from crm_market_research_record where task_id=t.id) status,
+        t.dept_id deptId, t.request_key requestKey, t.create_by createBy, t.create_time createTime</sql>
+    <sql id="recordColumns">r.id, r.task_id taskId, t.name taskName, r.responsible_user_id responsibleUserId,
+        r.service_manager serviceManager, r.institution_name institutionName, r.values_json valuesJson,
+        r.dispatched_at dispatchedAt, r.create_by createBy, r.create_time createTime, r.update_by updateBy,
+        r.update_time updateTime, r.batch_key batchKey, r.completed</sql>
+    <select id="tasks" resultType="com.ruoyi.system.domain.CrmMarketResearch$Task">select <include refid="taskColumns"/> from crm_market_research_task t order by t.create_time desc, t.id desc</select>
+    <select id="task" resultType="com.ruoyi.system.domain.CrmMarketResearch$Task">select <include refid="taskColumns"/> from crm_market_research_task t where t.id=#{id}<if test="lock"> for update</if></select>
+    <select id="byRequest" resultType="com.ruoyi.system.domain.CrmMarketResearch$Task">select <include refid="taskColumns"/> from crm_market_research_task t where t.request_key=#{requestKey}</select>
+    <insert id="insertTask" useGeneratedKeys="true" keyProperty="id">insert into crm_market_research_task(name,rules_json,analysis_json,status,dept_id,request_key,create_by,create_time)
+        values(#{name},#{rulesJson},#{analysisJson},'进行中',#{deptId},#{requestKey},#{createBy},#{createTime})</insert>
+    <update id="status">update crm_market_research_task set status=#{status} where id=#{id}</update>
+    <update id="analysis">update crm_market_research_task set analysis_json=#{analysisJson} where id=#{id}</update>
+    <update id="rules">update crm_market_research_task set rules_json=#{rulesJson} where id=#{id}</update>
+    <update id="completion">update crm_market_research_record set completed=#{completed},update_by=#{updateBy},update_time=#{updateTime} where id=#{id}</update>
+    <select id="records" resultType="com.ruoyi.system.domain.CrmMarketResearch$Record">
+        select <include refid="recordColumns"/> from crm_market_research_record r join crm_market_research_task t on t.id=r.task_id where 1=1
+        <if test="taskId != null">and r.task_id=#{taskId}</if>
+        <if test="active">and (r.completed is null or r.completed=0)</if>
+        <if test="userIds != null">and r.responsible_user_id in <foreach collection="userIds" item="id" open="(" close=")" separator=",">#{id}</foreach></if>
+        order by r.id desc
+    </select>
+    <select id="record" flushCache="true" resultType="com.ruoyi.system.domain.CrmMarketResearch$Record">select <include refid="recordColumns"/> from crm_market_research_record r join crm_market_research_task t on t.id=r.task_id where r.id=#{id}</select>
+    <select id="byKey" resultType="com.ruoyi.system.domain.CrmMarketResearch$Record">select <include refid="recordColumns"/> from crm_market_research_record r join crm_market_research_task t on t.id=r.task_id
+        where r.task_id=#{taskId} and r.responsible_user_id=#{responsibleUserId} and r.institution_name=#{institutionName}</select>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">insert into crm_market_research_record(task_id,responsible_user_id,service_manager,institution_name,values_json,dispatched_at,create_by,create_time,update_by,update_time,batch_key,completed)
+        values(#{taskId},#{responsibleUserId},#{serviceManager},#{institutionName},#{valuesJson},#{dispatchedAt},#{createBy},#{createTime},#{updateBy},#{updateTime},#{batchKey},#{completed})</insert>
+    <update id="update">update crm_market_research_record set values_json=#{valuesJson},update_by=#{updateBy},update_time=#{updateTime} where id=#{id}</update>
+    <delete id="delete">delete from crm_market_research_record where id=#{id}</delete>
+    <delete id="deleteEmptyTask">delete from crm_market_research_task where id=#{id} and not exists (select 1 from crm_market_research_record where task_id=#{id})</delete>
+    <select id="batchCount" resultType="int">select count(*) from crm_market_research_record where batch_key=#{batchKey}</select>
+</mapper>

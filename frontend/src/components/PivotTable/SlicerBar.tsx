@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Select, Button, Tag } from '@douyinfe/semi-ui';
+import { Select, Button } from '@douyinfe/semi-ui';
 import { IconClose, IconFilter } from '@douyinfe/semi-icons';
 import type { Slicer, DropZoneType, FieldDef } from './types';
 import { getUniqueValues } from './pivotEngine';
+import ListFilterControl from '../ListFilterControl';
 
 interface SlicerBarProps {
   slicers: Slicer[];
@@ -32,12 +33,12 @@ export default function SlicerBar({ slicers, data, onChange, onDropField }: Slic
     } catch {}
   };
 
-  const handleSelectChange = (field: string, selected: string[]) => {
-    onChange(slicers.map(s => s.field === field ? { ...s, selected } : s));
+  const handleSelectChange = (index: number, selected: string[]) => {
+    onChange(slicers.map((s, i) => i === index ? { ...s, selected } : s));
   };
 
-  const handleRemove = (field: string) => {
-    onChange(slicers.filter(s => s.field !== field));
+  const handleRemove = (index: number) => {
+    onChange(slicers.filter((_, i) => i !== index));
   };
 
   const clearAll = () => {
@@ -48,35 +49,24 @@ export default function SlicerBar({ slicers, data, onChange, onDropField }: Slic
 
   return (
     <div
+      className={`pivot-slicer-bar${dragOver ? ' pivot-drop-active' : ''}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: 8,
-        padding: '8px 12px',
-        marginBottom: 8,
-        border: `1px dashed ${dragOver ? 'var(--semi-color-primary)' : 'var(--semi-color-border)'}`,
-        borderRadius: 4,
-        background: dragOver ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-fill-0)',
-        minHeight: 44,
-      }}
     >
-      <Tag size="small" color="blue" prefixIcon={<IconFilter />}>切片器</Tag>
+      <strong className="pivot-slicer-heading"><IconFilter />筛选条件</strong>
       {slicers.length === 0 && (
         <span style={{ color: 'var(--semi-color-text-2)', fontSize: 12 }}>
-          拖拽字段到这里作为顶部切片器
+          拖入字段，筛选数据
         </span>
       )}
-      {slicers.map(s => (
+      {slicers.map((s, index) => (
         <SlicerItem
-          key={s.field}
+          key={`${s.field}:${index}`}
           slicer={s}
           data={data}
-          onChange={selected => handleSelectChange(s.field, selected)}
-          onRemove={() => handleRemove(s.field)}
+          onChange={selected => handleSelectChange(index, selected)}
+          onRemove={() => handleRemove(index)}
         />
       ))}
       {hasAnySelection && (
@@ -97,27 +87,22 @@ interface SlicerItemProps {
 
 function SlicerItem({ slicer, data, onChange, onRemove }: SlicerItemProps) {
   const options = useMemo(() => {
-    return getUniqueValues(data, slicer.field).map(v => ({ value: v, label: v }));
-  }, [data, slicer.field]);
+    return slicer.options ?? getUniqueValues(data, slicer.field).map(v => ({ value: v, label: v }));
+  }, [data, slicer.field, slicer.options]);
+
+  const control = <Select size="small" multiple={slicer.multiple} showClear filter
+    style={{ width: '100%' }} aria-label={slicer.title} placeholder="全部" value={slicer.selected} optionList={options}
+    onChange={v => onChange((Array.isArray(v) ? v : v != null ? [v] : []) as string[])} />;
 
   return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-      <span style={{ fontSize: 12, color: 'var(--semi-color-text-1)' }}>{slicer.title}：</span>
-      <Select
-        size="small"
-        multiple={slicer.multiple}
-        filter
-        maxTagCount={2}
-        style={{ minWidth: 160 }}
-        placeholder="全部"
-        value={slicer.selected}
-        onChange={v => onChange((Array.isArray(v) ? v : v != null ? [v] : []) as string[])}
-        optionList={options}
-      />
-      <IconClose
-        style={{ cursor: 'pointer', color: 'var(--semi-color-text-2)', fontSize: 12 }}
-        onClick={onRemove}
-      />
+    <div className="pivot-slicer-item">
+      <span className="pivot-slicer-label">{slicer.title}</span>
+      <div className="pivot-slicer-control">
+        {slicer.multiple ? <ListFilterControl name={slicer.field}>{control}</ListFilterControl> : control}
+        {!slicer.fixed && <Button theme="borderless" size="small" aria-label={`移除${slicer.title}筛选条件`}
+          icon={<IconClose />} onClick={onRemove}
+        />}
+      </div>
     </div>
   );
 }

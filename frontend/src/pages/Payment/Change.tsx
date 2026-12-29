@@ -1,10 +1,15 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import { showImportError } from '../../utils/importError';
+import { DEFAULT_CHANGE_STATUS } from '../../utils/listFilters';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { App, Input as AntInput, Button as AntButton, DatePicker as AntDatePicker, Tag, Modal, Tooltip } from '../../components/SemiAntCompat';
 import { IconSearch, IconSend, IconExport, IconImport, IconDownload, IconDelete } from '@douyinfe/semi-icons';
 import { Button, Input, Select } from '@douyinfe/semi-ui';
 import type { ColumnsType } from '../../components/SemiAntCompat';
 import dayjs from 'dayjs';
-import { listPaymentChanges, submitPaymentChange, dispatchPaymentChange, generatePaymentChanges, exportPaymentChanges, importPaymentChanges, downloadPaymentChangeTemplate, deletePaymentChanges } from '../../api/paymentChange';
+import ChangeReasonEditor from '../../components/ChangeReasonEditor';
+import { listPaymentChanges, savePaymentChange, submitPaymentChange, dispatchPaymentChange, generatePaymentChanges, exportPaymentChanges, importPaymentChanges, downloadPaymentChangeTemplate, deletePaymentChanges } from '../../api/paymentChange';
 import { usePermission } from '../../contexts/PermissionContext';
 import { useHighlightRow } from '../../hooks/useHighlightRow';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
@@ -20,29 +25,13 @@ import {
 
 const { TextArea } = AntInput;
 
-/**
- * 变更原因输入单元格。
- * 非受控（defaultValue）+ ref 收集，避免每次按键触发整表重渲染打断中文输入法合成。
- */
-function ReasonCell({ recordId, defaultValue, reasonRef }: {
-  recordId: number;
-  defaultValue: string;
-  reasonRef: React.MutableRefObject<Record<number, string>>;
-}) {
-  return (
-    <TextArea size="small" rows={2} maxLength={2000}
-      defaultValue={defaultValue}
-      onChange={(e: any) => { reasonRef.current[recordId] = e.target.value; }}
-      placeholder="请输入变更原因" style={{ fontSize: 12 }} />
-  );
-}
-
 const defaultWidths: Record<string, number> = {
   responsible: 100, customerName: 130, contractName: 140,
   changeRound: 120, changeAmount: 120, changeCount: 100,
   firstPaymentTime: 130, currentTime: 130,
-  changedTime: 140, cumulativeChangeTime: 130, changeReason: 200,
-  approvalTime: 160, approvalResult: 220, status: 80,
+  changedTime: 140, cumulativeChangeTime: 130, changeReason: 300,
+  approvalTime: 160, approverName: 100, approvalMethod: 120,
+  approvalResult: 220, approvalConclusion: 100, status: 80,
 };
 
 const statusTagMap: Record<string, { color: string; text: string }> = {
@@ -62,13 +51,13 @@ const statusOptions = [
 type PaymentChangeFilterState = {
   customerName: string;
   responsible: string;
-  status: string;
+  status?: string;
 };
 
 const initialFilters: PaymentChangeFilterState = {
   customerName: '',
   responsible: '',
-  status: '',
+  status: JSON.stringify(DEFAULT_CHANGE_STATUS),
 };
 
 export default function PaymentChange() {
@@ -79,8 +68,10 @@ export default function PaymentChange() {
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [filters, setFilters] = useState<PaymentChangeFilterState>(initialFilters);
-  const { isLeader, roleLevel } = usePermission();
+  const { roleLevel, loaded } = usePermission();
+  const status = filters.status ?? '';
 
   const [editingChangedTime, setEditingChangedTime] = useState<Record<number, any>>({});
   // 变更原因用 ref 收集，避免按键触发整表重渲染（会打断中文输入法合成）
@@ -95,6 +86,7 @@ export default function PaymentChange() {
 
   const [noteModalVisible, setNoteModalVisible] = useState(false);
   const [noteModalRecord, setNoteModalRecord] = useState<any>(null);
+  const [approvalConclusion, setApprovalConclusion] = useState<'' | '通过' | '不通过'>('');
   const [noteText, setNoteText] = useState('');
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
@@ -143,22 +135,21 @@ export default function PaymentChange() {
     }, []
   );
 
-  // admin/sysadmin 拥有全部操作权限：既能提交又能审批
-  const isAdmin = roleLevel === 'admin' || roleLevel === 'sysadmin';
-  const canSubmit = !isLeader || isAdmin;
-  const canApprove = isLeader;
+  const isAdmin = ['admin', 'sysadmin', 'data_entry'].includes(roleLevel);
 
   const fetchData = useCallback(async (page?: number, size?: number) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
     try {
-      const params = {
+      const params = { ...sorting.query,
         customerName: filters.customerName.trim() || undefined,
-        responsible: filters.responsible.trim() || undefined,
-        status: filters.status || undefined,
+        'params[dataScope]': filters.responsible ? `user:${filters.responsible}` : undefined,
+        status: status || undefined,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
       const res = await listPaymentChanges(params);
+      if (!isCurrent()) return;
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
       const ct: Record<number, any> = {};
@@ -170,10 +161,10 @@ export default function PaymentChange() {
       setEditingChangedTime(ct);
       reasonRef.current = cr;
       setReloadKey(k => k + 1);
-    } finally { setLoading(false); }
-  }, [filters, pageNum, pageSize]);
+    } catch { /* Request errors are reported by the shared client. */ } finally { if (isCurrent()) setLoading(false); }
+  }, [sorting.query, sorting.beginRequest, filters, status, pageNum, pageSize]);
 
-  useEffect(() => { fetchData(); }, [pageNum, pageSize]);
+  useEffect(() => { if (loaded) fetchData(); }, [loaded, pageNum, pageSize, sorting.query]);
   const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
 
   const calcCumulative = (changedTime: any, firstTime: string | null) => {
@@ -194,6 +185,19 @@ export default function PaymentChange() {
       changeReason: reason.trim(),
     });
     message.success('提交成功');
+    fetchData();
+  };
+
+  const handleSave = async (record: any) => {
+    const changedTime = editingChangedTime[record.id];
+    const reason = reasonRef.current[record.id] || '';
+    await savePaymentChange({
+      id: record.id,
+      changedTime: changedTime ? dayjs(changedTime).format('YYYY-MM-DD') : '',
+      cumulativeChangeTime: changedTime ? calcCumulative(changedTime, record.firstPaymentTime) : (record.cumulativeChangeTime || ''),
+      changeReason: reason.trim(),
+    });
+    message.success('保存成功');
     fetchData();
   };
 
@@ -224,8 +228,8 @@ export default function PaymentChange() {
   const handleExport = async () => {
     const params = {
       customerName: filters.customerName.trim() || undefined,
-      responsible: filters.responsible.trim() || undefined,
-      status: filters.status || undefined,
+      'params[dataScope]': filters.responsible ? `user:${filters.responsible}` : undefined,
+      status: status || undefined,
     };
     const blob = await exportPaymentChanges(params);
     triggerDownload(blob as unknown as Blob, '回款变更数据.xlsx');
@@ -233,7 +237,7 @@ export default function PaymentChange() {
 
   const handleGenerate = async () => {
     setLoading(true);
-    try { await generatePaymentChanges(); message.success('回款变更记录生成完成'); fetchData(); }
+    try { const res = await generatePaymentChanges(); message.success(res.msg); fetchData(); }
     finally { setLoading(false); }
   };
 
@@ -256,27 +260,29 @@ export default function PaymentChange() {
       message.success(`导入完成，成功 ${cnt} 条`);
       fetchData();
     } catch (err: any) {
-      message.error(err?.response?.data?.msg || '导入失败，请检查文件格式后重试');
+      showImportError(err, message.error);
     }
   };
 
   const handleOpenNote = (record: any) => {
     setNoteModalRecord(record);
+    setApprovalConclusion('');
     setNoteText('');
     setNoteModalVisible(true);
   };
 
 
   const handleNoteAndDispatch = async () => {
+    if (!approvalConclusion) { message.warning('请选择审批结论'); return; }
     if (!noteText || !noteText.trim()) { message.warning('请填写审批结果'); return; }
-    await dispatchPaymentChange(noteModalRecord.id, noteText.trim());
+    await dispatchPaymentChange(noteModalRecord.id, approvalConclusion, noteText.trim());
     message.success('已审批并下发');
     setNoteModalVisible(false);
     fetchData();
   };
 
   const baseCols: ColumnsType<any> = [
-    { title: '客户经理', dataIndex: 'responsible', width: colWidths.responsible, fixed: 'left' },
+    { title: '回款责任人', dataIndex: 'responsible', width: colWidths.responsible, fixed: 'left' },
     { title: '客户名称', dataIndex: 'customerName', width: colWidths.customerName, ellipsis: true },
     { title: '合同名称', dataIndex: 'contractName', width: colWidths.contractName, ellipsis: true },
     { title: '变更笔次', dataIndex: 'changeRound', width: colWidths.changeRound },
@@ -284,13 +290,16 @@ export default function PaymentChange() {
       title: '变更金额', dataIndex: 'changeAmount', width: colWidths.changeAmount, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
     },
-    { title: '变更次数', dataIndex: 'changeCount', width: colWidths.changeCount, align: 'center' },
+    {
+      title: '变更次数', dataIndex: 'changeCount', width: colWidths.changeCount, align: 'center',
+      render: (v: number | null, record: any) => record.approvalConclusion === '不通过' ? '不计次' : (v ?? '-'),
+    },
     { title: '第一次应回款时间', dataIndex: 'firstPaymentTime', width: colWidths.firstPaymentTime },
     { title: '当前系统时间', dataIndex: 'currentTime', width: colWidths.currentTime },
     {
       title: '变更后时间', dataIndex: 'changedTime', width: colWidths.changedTime,
       render: (_: any, record: any) => {
-        if (record.status !== '待提交' || !canSubmit) return record.changedTime || '-';
+        if (!record.canEdit) return record.changedTime || '-';
         return (
           <AntDatePicker size="small" style={{ width: 130 }}
             value={editingChangedTime[record.id] || null}
@@ -301,7 +310,7 @@ export default function PaymentChange() {
     {
       title: '累计变更时间', dataIndex: 'cumulativeChangeTime', width: colWidths.cumulativeChangeTime,
       render: (_: any, record: any) => {
-        if (record.status !== '待提交' || !canSubmit) return record.cumulativeChangeTime || '-';
+        if (!record.canEdit) return record.cumulativeChangeTime || '-';
         const ct = editingChangedTime[record.id];
         return ct ? calcCumulative(ct, record.firstPaymentTime) : (record.cumulativeChangeTime || '-');
       },
@@ -309,16 +318,18 @@ export default function PaymentChange() {
     {
       title: '变更原因', dataIndex: 'changeReason', width: colWidths.changeReason,
       render: (_: any, record: any) => {
-        if (record.status !== '待提交' || !canSubmit) {
+        if (!record.canEdit) {
           return record.changeReason ? <Tooltip title={record.changeReason}><span>{record.changeReason}</span></Tooltip> : '-';
         }
         return (
-          <ReasonCell key={`${record.id}:${reloadKey}`} recordId={record.id}
+          <ChangeReasonEditor key={`${record.id}:${reloadKey}`} recordId={record.id}
             defaultValue={reasonRef.current[record.id] ?? ''} reasonRef={reasonRef} />
         );
       },
     },
     { title: '审批时间', dataIndex: 'approvalTime', width: colWidths.approvalTime },
+    { title: '审批人', dataIndex: 'approverName', width: colWidths.approverName },
+    { title: '审批方式', dataIndex: 'approvalMethod', width: colWidths.approvalMethod },
     {
       title: '审批结果', dataIndex: 'approvalResult', width: colWidths.approvalResult,
       render: (_: any, record: any) => (
@@ -334,15 +345,21 @@ export default function PaymentChange() {
         return <Tag color={tag.color}>{tag.text}</Tag>;
       },
     },
+    { title: '审批结论', dataIndex: 'approvalConclusion', width: colWidths.approvalConclusion },
     {
-      title: '操作', width: 120, fixed: 'right',
+      title: '操作', width: 160, fixed: 'right',
       render: (_: any, record: any) => (
-        <div className="semi-contract-row-actions">
-          {canSubmit && record.status === '待提交' && (
+        <div className="semi-contract-row-actions" style={{ justifyContent: 'center' }}>
+          {record.canEdit && (
+            <Button theme="borderless" size="small" onClick={() => handleSave(record)}>保存</Button>
+          )}
+          {record.canSubmit && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleSubmit(record)}>提交</Button>
           )}
-          {canApprove && record.status === '待审批' && (
-            <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>处理</Button>
+          {record.canApprove && (
+            <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>
+              {record.canSelfApprove ? '自审办结' : '处理'}
+            </Button>
           )}
         </div>
       ),
@@ -368,7 +385,7 @@ export default function PaymentChange() {
     <SemiDataPage>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <Input
               placeholder="请输入客户名称"
               showClear
@@ -376,19 +393,14 @@ export default function PaymentChange() {
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客户经理">
-            <Input
-              placeholder="请输入客户经理"
-              showClear
-              value={filters.responsible}
-              onChange={(value) => setFilters((prev) => ({ ...prev, responsible: value }))}
-            />
+          <SemiFilterItem label="回款责任人">
+            <ManagerFilter value={filters.responsible} onChange={(value) => setFilters((prev) => ({ ...prev, responsible: value }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="审批状态">
+          <SemiFilterItem label="审批状态" name="status">
             <Select
               style={{ width: '100%' }}
               optionList={statusOptions}
-              value={filters.status}
+              value={status}
               onChange={(value) => setFilters((prev) => ({ ...prev, status: (value as string) ?? '' }))}
             />
           </SemiFilterItem>
@@ -418,7 +430,7 @@ export default function PaymentChange() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
           columns={columns}
@@ -444,10 +456,12 @@ export default function PaymentChange() {
         />
       </SemiTableCard>
 
-      <Modal title="领导审批" open={noteModalVisible} onCancel={() => setNoteModalVisible(false)}
+      <Modal title={noteModalRecord?.canSelfApprove ? '最高层级自审办结' : '领导审批'} open={noteModalVisible} onCancel={() => setNoteModalVisible(false)}
         footer={[
           <AntButton key="cancel" onClick={() => setNoteModalVisible(false)}>取消</AntButton>,
-          <AntButton key="dispatch" type="primary" icon={<IconSend />} onClick={handleNoteAndDispatch}>审批并下发</AntButton>,
+          <AntButton key="dispatch" type="primary" icon={<IconSend />} onClick={handleNoteAndDispatch}>
+            {noteModalRecord?.canSelfApprove ? '自审办结' : '审批并下发'}
+          </AntButton>,
         ]}
         destroyOnClose width={640}
       >
@@ -477,6 +491,16 @@ export default function PaymentChange() {
             </div>
           </div>
         )}
+        <div style={{ marginBottom: 12 }}>
+          <strong>审批结论：</strong>
+          <Select
+            style={{ width: 180, marginLeft: 8 }}
+            placeholder="请选择"
+            optionList={[{ label: '通过', value: '通过' }, { label: '不通过', value: '不通过' }]}
+            value={approvalConclusion || undefined}
+            onChange={(value) => setApprovalConclusion(value as '通过' | '不通过')}
+          />
+        </div>
         <div>
           <strong>本次审批结果：</strong>
           <TextArea rows={4} maxLength={2000} value={noteText}

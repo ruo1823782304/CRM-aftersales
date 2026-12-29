@@ -19,7 +19,7 @@ public class CrmPayment extends BaseEntity
     private Long id;
 
     /** 客户名称 */
-    @Excel(name = "客户名称", sort = 9)
+    @Excel(name = "客户名称", sort = 10)
     private String customerName;
 
     /** 款项类型 */
@@ -27,11 +27,11 @@ public class CrmPayment extends BaseEntity
     private String paymentType;
 
     /** 回款笔次 */
-    @Excel(name = "回款笔次", sort = 14)
+    @Excel(name = "回款笔次", sort = 15)
     private String paymentRound;
 
     /** 应付金额 */
-    @Excel(name = "应付金额", sort = 16)
+    @Excel(name = "应付金额", sort = 17)
     private BigDecimal amount;
 
     /** 实际回款金额（旧字段，保留兼容） */
@@ -44,8 +44,8 @@ public class CrmPayment extends BaseEntity
     @JsonFormat(pattern = "yyyy-MM-dd")
     private Date paymentDate;
 
-    /** 客户经理 */
-    @Excel(name = "客户经理", sort = 17)
+    /** 回款责任人 */
+    @Excel(name = "回款责任人", sort = 18)
     private String responsible;
     /** 负责人用户ID */
     private Long responsibleUserId;
@@ -57,8 +57,14 @@ public class CrmPayment extends BaseEntity
     @Excel(name = "是否需要变更", sort = 2)
     private String needChange;
 
-    /** 是否生成变更（是/否）—— 仅 needChange=是 时填写，两者皆是触发生成变更；列表默认隐藏，不入导入模板 */
+    /** 是否生成变更（是/否）—— 当前源数据开关；允许保留多条已完结历史，但同一笔次仅一条进行中变更 */
     private String generateChange;
+
+    /** 最新一条变更记录状态，仅用于列表/编辑状态展示。 */
+    private String latestChangeStatus;
+
+    /** 是否允许发起新变更（不存在待提交/待审批记录时为是）。 */
+    private Boolean changeRevocable;
 
     /** 预计变更时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
@@ -81,29 +87,30 @@ public class CrmPayment extends BaseEntity
     @Excel(name = "关注标识", sort = 7)
     private String focus;
 
+    /** 预计回款时间（业务预测，由客服维护） */
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    @Excel(name = "预计回款时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 8)
+    private Date expectedPaymentTime;
+
     /** 应回款时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "应回款时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 8)
+    @Excel(name = "应回款时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 9)
     private Date paymentDueDate;
 
-    /** 实回款时间（隐藏字段，源数据导入；不入导入/导出模板，供 G-2 当年筛选/G-3 判 focus 用） */
-    @JsonFormat(pattern = "yyyy-MM-dd")
-    private Date actualPaymentTime;
-
     /** 合同编号 */
-    @Excel(name = "合同编号", sort = 10)
+    @Excel(name = "合同编号", sort = 11)
     private String contractNo;
 
     /** 合同名称 */
-    @Excel(name = "合同名称", sort = 11)
+    @Excel(name = "合同名称", sort = 12)
     private String contractName;
 
     /** 合同金额 */
-    @Excel(name = "合同金额", sort = 13)
+    @Excel(name = "合同金额", sort = 14)
     private BigDecimal contractAmount;
 
     /** 支付条件 */
-    @Excel(name = "支付条件", sort = 15)
+    @Excel(name = "支付条件", sort = 16)
     private String paymentCondition;
 
     /** 开票时间（旧字段，保留兼容，不参与导入导出） */
@@ -112,7 +119,7 @@ public class CrmPayment extends BaseEntity
 
     /** 第一次应回款时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "第一次应回款时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 12)
+    @Excel(name = "第一次应回款时间", width = 30, dateFormat = "yyyy-MM-dd", sort = 13)
     private Date firstPaymentTime;
 
     // ===================== getter / setter =====================
@@ -154,6 +161,10 @@ public class CrmPayment extends BaseEntity
 
     public String getGenerateChange() { return generateChange; }
     public void setGenerateChange(String generateChange) { this.generateChange = generateChange; }
+    public String getLatestChangeStatus() { return latestChangeStatus; }
+    public void setLatestChangeStatus(String latestChangeStatus) { this.latestChangeStatus = latestChangeStatus; }
+    public Boolean getChangeRevocable() { return changeRevocable; }
+    public void setChangeRevocable(Boolean changeRevocable) { this.changeRevocable = changeRevocable; }
 
     public Date getExpectedChangeTime() { return expectedChangeTime; }
     public void setExpectedChangeTime(Date expectedChangeTime) { this.expectedChangeTime = expectedChangeTime; }
@@ -170,11 +181,11 @@ public class CrmPayment extends BaseEntity
     public String getFocus() { return focus; }
     public void setFocus(String focus) { this.focus = focus; }
 
+    public Date getExpectedPaymentTime() { return expectedPaymentTime; }
+    public void setExpectedPaymentTime(Date expectedPaymentTime) { this.expectedPaymentTime = expectedPaymentTime; }
+
     public Date getPaymentDueDate() { return paymentDueDate; }
     public void setPaymentDueDate(Date paymentDueDate) { this.paymentDueDate = paymentDueDate; }
-
-    public Date getActualPaymentTime() { return actualPaymentTime; }
-    public void setActualPaymentTime(Date actualPaymentTime) { this.actualPaymentTime = actualPaymentTime; }
 
     public String getContractNo() { return contractNo; }
     public void setContractNo(String contractNo) { this.contractNo = contractNo; }
@@ -209,6 +220,7 @@ public class CrmPayment extends BaseEntity
             .append("changeCount", getChangeCount())
             .append("cumulativeChangeTime", getCumulativeChangeTime())
             .append("focus", getFocus())
+            .append("expectedPaymentTime", getExpectedPaymentTime())
             .append("paymentDueDate", getPaymentDueDate())
             .append("contractNo", getContractNo())
             .append("contractName", getContractName())

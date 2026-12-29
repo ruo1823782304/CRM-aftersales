@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface UserQuery {
+export interface UserQuery extends SortQuery {
   deptId?: number;
   userName?: string;
   nickName?: string;

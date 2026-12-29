@@ -17,6 +17,13 @@
 
     <dependencies>
 
+        <!-- HTTP JSON 序列化回归使用 Jackson 3，仅测试需要 -->
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <!-- 通用工具-->
         <dependency>
             <groupId>com.ruoyi</groupId>

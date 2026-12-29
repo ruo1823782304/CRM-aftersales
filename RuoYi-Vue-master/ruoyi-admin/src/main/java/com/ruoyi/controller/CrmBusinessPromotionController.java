@@ -1,18 +1,21 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.io.OutputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import com.ruoyi.common.annotation.Excel;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
-import org.apache.poi.ss.usermodel.DataFormat;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.DataValidation;
 import org.apache.poi.ss.usermodel.DataValidationConstraint;
@@ -47,6 +50,7 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.system.domain.CrmBusinessPromotion;
 import com.ruoyi.system.service.ICrmBusinessPromotionService;
+import com.ruoyi.system.utils.CrmBusinessPromotionPermissionUtils;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 import com.ruoyi.system.utils.CrmRoleLevelUtils;
@@ -55,10 +59,9 @@ import com.ruoyi.system.utils.CrmRoleLevelUtils;
 @RequestMapping("/crm/businessPromotion")
 public class CrmBusinessPromotionController extends BaseController
 {
-    private static final String[] HEADERS = {
-        "发文名称", "客户经理", "客户名称", "产品名称", "通知时间", "跟进状态", "是否商务客户",
-        "报价", "成交价", "是否签署预售", "是否签署合同", "进度"
-    };
+    private static final String[] HEADERS = new ExcelUtil<>(CrmBusinessPromotion.class).getFields().stream()
+        .map(field -> (Excel) field[1]).sorted(Comparator.comparingInt(Excel::sort))
+        .map(Excel::name).toArray(String[]::new);
     private static final String[] FOLLOW_STATUSES = { "停止跟进", "商务跟进", "客服跟进", "已签署预售", "已签署合同" };
     private static final String[] YES_NO = { "是", "否" };
 
@@ -68,8 +71,8 @@ public class CrmBusinessPromotionController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmBusinessPromotion query)
     {
-        CrmDataScopeUtils.setResponsibleScope(query, true);
-        startPage();
+        CrmBusinessPromotionPermissionUtils.applyReadScope(query);
+        CrmRecordSort.startPage("businessPromotion");
         return getDataTable(service.selectList(query));
     }
 
@@ -129,7 +132,8 @@ public class CrmBusinessPromotionController extends BaseController
             for (String id : ids.split(",")) selected.add(Long.valueOf(id.trim()));
             query.getParams().put("ids", selected);
         }
-        CrmDataScopeUtils.setResponsibleScope(query, true);
+        CrmBusinessPromotionPermissionUtils.applyReadScope(query);
+        CrmRecordSort.startExport("businessPromotion");
         List<CrmBusinessPromotion> rows = service.selectList(query);
         new ExcelUtil<>(CrmBusinessPromotion.class).exportExcel(response, rows, "商务推广数据");
     }
@@ -158,28 +162,32 @@ public class CrmBusinessPromotionController extends BaseController
                 Cell cell = header.createCell(i);
                 cell.setCellValue(HEADERS[i]);
                 cell.setCellStyle(headerStyle);
-                sheet.setColumnWidth(i, i == 11 ? 60 * 256 : (i == 4 ? 16 : 22) * 256);
+                sheet.setColumnWidth(i, "进度".equals(HEADERS[i]) ? 60 * 256 : 22 * 256);
             }
-            DataFormat dataFormat = wb.createDataFormat();
-            CellStyle dateStyle = wb.createCellStyle();
-            dateStyle.setDataFormat(dataFormat.getFormat("yyyy-mm-dd"));
+            for (String date : new String[]{ "通知时间", "预计签署时间" })
+                com.ruoyi.common.utils.poi.CrmExcelDates.styleColumn(sheet, Arrays.asList(HEADERS).indexOf(date), 0);
             CellStyle amountStyle = wb.createCellStyle();
-            amountStyle.setDataFormat(dataFormat.getFormat("0.00"));
+            amountStyle.setDataFormat(wb.createDataFormat().getFormat("0.00"));
             for (int r = 1; r <= 1000; r++)
             {
-                Row row = sheet.createRow(r);
-                row.createCell(4).setCellStyle(dateStyle);
-                row.createCell(7).setCellStyle(amountStyle);
-                row.createCell(8).setCellStyle(amountStyle);
+                Row row = sheet.getRow(r);
+                if (row == null) row = sheet.createRow(r);
+                for (String date : new String[]{ "通知时间", "预计签署时间" })
+                {
+                    int column = Arrays.asList(HEADERS).indexOf(date);
+                    row.createCell(column).setCellStyle(sheet.getColumnStyle(column));
+                }
+                for (String amount : new String[]{ "报价", "成交价" })
+                    row.createCell(Arrays.asList(HEADERS).indexOf(amount)).setCellStyle(amountStyle);
             }
-            addListValidation(sheet, 5, FOLLOW_STATUSES);
-            addListValidation(sheet, 6, YES_NO);
-            addListValidation(sheet, 9, YES_NO);
-            addListValidation(sheet, 10, YES_NO);
+            addListValidation(sheet, Arrays.asList(HEADERS).indexOf("跟进状态"), FOLLOW_STATUSES);
+            for (String field : new String[]{ "是否商务客户", "是否签署预售", "是否签署合同" })
+                addListValidation(sheet, Arrays.asList(HEADERS).indexOf(field), YES_NO);
             DataValidationHelper helper = sheet.getDataValidationHelper();
             DataValidationConstraint progressConstraint = helper.createTextLengthConstraint(
                 DataValidationConstraint.OperatorType.BETWEEN, "0", "2000");
-            DataValidation progressValidation = helper.createValidation(progressConstraint, new CellRangeAddressList(1, 1000, 11, 11));
+            int progressColumn = Arrays.asList(HEADERS).indexOf("进度");
+            DataValidation progressValidation = helper.createValidation(progressConstraint, new CellRangeAddressList(1, 1000, progressColumn, progressColumn));
             progressValidation.createErrorBox("填写错误", "进度填写时不能超过2000字");
             progressValidation.setShowErrorBox(true);
             sheet.addValidationData(progressValidation);
@@ -205,7 +213,9 @@ public class CrmBusinessPromotionController extends BaseController
                 { "报价", "否", "非负人民币元，最多保留两位小数" },
                 { "成交价", "否", "非负人民币元，最多保留两位小数" },
                 { "是否签署预售", "否", "留空或填写是/否" },
-                { "是否签署合同", "否", "留空或填写是/否" },
+                { "是否签署合同", "否（已签署合同提交时必填）", "留空或填写是/否；跟进状态为已签署合同时提交必须为是" },
+                { "预计签署时间", "否（客服跟进提交时必填）", "跟进状态为客服跟进时，提交本周数据前必须填写；其他状态可留空" },
+                { "合同编号", "否（已签署合同提交时必填）", "文本，不超过100字符；跟进状态为已签署合同时提交必须填写" },
                 { "进度", "否（提交前必填）", "填写时不超过2000字" }
             };
             for (int r = 0; r < instructions.length; r++)
@@ -217,6 +227,7 @@ public class CrmBusinessPromotionController extends BaseController
             guide.setColumnWidth(1, 12 * 256);
             guide.setColumnWidth(2, 72 * 256);
             guide.createFreezePane(0, 1);
+            com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
             wb.write(out);
         }
     }
@@ -226,7 +237,7 @@ public class CrmBusinessPromotionController extends BaseController
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file) throws Exception
     {
-        validateHeaders(file);
+        validateImport(file);
         ExcelUtil<CrmBusinessPromotion> util = new ExcelUtil<>(CrmBusinessPromotion.class);
         List<CrmBusinessPromotion> rows = util.importExcel(file.getInputStream());
         Set<Long> writable = CrmDataScopeUtils.getRoleTierWritableUserIds();
@@ -264,7 +275,7 @@ public class CrmBusinessPromotionController extends BaseController
     {
         CrmBusinessPromotion query = new CrmBusinessPromotion();
         query.getParams().put("ids", Arrays.asList(id));
-        CrmDataScopeUtils.setResponsibleScope(query, true);
+        CrmBusinessPromotionPermissionUtils.applyReadScope(query);
         List<CrmBusinessPromotion> rows = service.selectList(query);
         return rows.isEmpty() ? null : rows.get(0);
     }
@@ -290,19 +301,26 @@ public class CrmBusinessPromotionController extends BaseController
             throw new IllegalArgumentException("无权操作该客户经理的数据");
     }
 
-    private void validateHeaders(MultipartFile file) throws Exception
+    private void validateImport(MultipartFile file) throws Exception
     {
         try (Workbook wb = WorkbookFactory.create(file.getInputStream()))
         {
+            com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wb);
             Sheet sheet = wb.getSheetAt(0);
             Row row = sheet == null ? null : sheet.getRow(0);
             DataFormatter formatter = new DataFormatter();
             if (row == null) throw new IllegalArgumentException("模板有误，请重新下载模板");
-            for (int i = 0; i < HEADERS.length; i++)
+            Set<String> headers = new HashSet<>();
+            for (Cell cell : row) headers.add(formatter.formatCellValue(cell).trim());
+            for (String required : HEADERS)
             {
-                String value = formatter.formatCellValue(row.getCell(i)).trim();
-                if (!HEADERS[i].equals(value)) throw new IllegalArgumentException("模板有误，第" + (i + 1) + "列应为“" + HEADERS[i] + "”");
+                if (!headers.contains(required)) throw new IllegalArgumentException("模板有误，缺少表头“" + required + "”");
             }
+            for (Cell header : row)
+                if ("预计签署时间".equals(formatter.formatCellValue(header).trim()))
+                    for (Row data : sheet)
+                        if (data.getRowNum() > row.getRowNum())
+                            CrmImportUtils.cellDate(data.getCell(header.getColumnIndex()), "预计签署时间");
         }
     }
 
@@ -319,14 +337,12 @@ public class CrmBusinessPromotionController extends BaseController
     {
         return row == null || (blank(row.getPublicationName()) && blank(row.getServiceManager())
             && blank(row.getCustomerName()) && blank(row.getProductName()) && row.getNotificationDate() == null
-            && blank(row.getFollowStatus()) && blank(row.getProgress()));
+            && row.getExpectedSignDate() == null && blank(row.getFollowStatus()) && blank(row.getContractNo()) && blank(row.getProgress()));
     }
 
     private boolean blank(String value) { return value == null || value.trim().isEmpty(); }
-    private String rootMessage(Throwable e)
+    private String rootMessage(Exception e)
     {
-        Throwable current = e;
-        while (current.getCause() != null) current = current.getCause();
-        return current.getMessage() == null ? "导入失败" : current.getMessage();
+        return CrmImportUtils.toFriendlyImportMsg(e);
     }
 }

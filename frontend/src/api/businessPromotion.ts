@@ -1,6 +1,8 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface BusinessPromotionQuery {
+export interface BusinessPromotionQuery extends SortQuery {
+  'params[dataScope]'?: string;
   publicationName?: string;
   serviceManager?: string;
   customerName?: string;

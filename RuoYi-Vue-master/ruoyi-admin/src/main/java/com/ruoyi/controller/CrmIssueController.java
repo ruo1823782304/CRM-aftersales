@@ -1,8 +1,11 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
-import java.text.SimpleDateFormat;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -36,6 +39,7 @@ import com.ruoyi.system.service.ICrmIssueService;
 import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmFridayRefreshPolicy;
 
 /**
  * 售后问题Controller
@@ -50,8 +54,19 @@ public class CrmIssueController extends BaseController
         "首要责任人", "问题编号", "标题", "提出时间", "问题描述",
         "分配人", "客户名称", "产品解决方案", "合同名称", "问题类别",
         "当前状态", "提出人", "分配人解决方案", "登记时间", "关闭时间",
-        "解决时间", "预估工时"
+        "解决时间", "预估工时", "登记人"
     };
+    private static final String[] ANOMALY_OPTIONS = {
+        "补丁未推送导致", "补丁引发问题", "补丁未按期提供", "大批量问题（同客户同产品一周内问题≥5个）",
+        "售后解决的需求", "一级故障（宕机等）", "迟报漏报错报", "客诉问题", "客诉风险预警",
+        "超期30天未解决", "问题挂起", "验证中问题过多（单人≥10条）", "无问题"
+    };
+    private static final String[] ISSUE_CATEGORY_OPTIONS = { "问题", "产品优化", "需求工单" };
+    private static final String[] FOLLOW_RESPONSIBILITY_OPTIONS = { "技术支持", "客服", "产品" };
+    private static final String[] ISSUE_STATUS_OPTIONS = { "待分配", "待解决", "待审核", "待验证", "审核打回到分配人", "验证打回到分配人", "关闭" };
+
+    @Autowired(required = false)
+    private com.ruoyi.system.service.CrmFieldMaintenanceService fieldMaintenance;
 
     @Autowired
     private ICrmIssueService issueService;
@@ -62,7 +77,7 @@ public class CrmIssueController extends BaseController
     public TableDataInfo list(CrmIssue query)
     {
         CrmDataScopeUtils.setResponsibleScope(query, true);
-        startPage();
+        CrmRecordSort.startPage("issue");
         List<CrmIssue> list = issueService.selectIssueList(query);
         return getDataTable(list);
     }
@@ -72,7 +87,21 @@ public class CrmIssueController extends BaseController
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id)
     {
-        return success(issueService.selectIssueById(id));
+        CrmIssue row = issueService.selectIssueById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(row.getPrimaryResponsibleUserId(), row.getPrimaryResponsible()), row.getRegistrantUserId());
+        return success(row);
+    }
+
+    /** 所有登录用户均可手工新增，记录归属由服务层确定。 */
+    @PreAuthorize("isAuthenticated()")
+    @Log(title = "售后问题", businessType = BusinessType.INSERT)
+    @PostMapping
+    public AjaxResult add(@RequestBody CrmIssue issue)
+    {
+        validateImportChoice(issue.getAnomalySituation(), ANOMALY_OPTIONS, "异常情况");
+        validateImportChoice(issue.getIssueCategory(), ISSUE_CATEGORY_OPTIONS, "问题类型");
+        validateImportChoice(issue.getFollowResponsibility(), FOLLOW_RESPONSIBILITY_OPTIONS, "跟进责任");
+        return toAjax(issueService.insertIssue(issue));
     }
 
     /** 修改问题 */
@@ -85,11 +114,21 @@ public class CrmIssueController extends BaseController
         java.util.Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
         if (writableUserIds != null && issue.getId() != null) {
             CrmIssue cur = issueService.selectIssueById(issue.getId());
-            if (cur != null && !CrmDataScopeUtils.isOperable(writableUserIds, cur.getPrimaryResponsibleUserId())) {
+            if (cur != null
+                    && !CrmDataScopeUtils.isOperable(writableUserIds, CrmNamedDataExemption.ownerId(cur.getPrimaryResponsibleUserId(), cur.getPrimaryResponsible()))
+                    && !CrmDataScopeUtils.isOperable(writableUserIds, CrmNamedDataExemption.ownerId(cur.getRegistrantUserId(), cur.getRegistrant()))) {
                 return AjaxResult.error("无权修改该数据");
             }
         }
         return toAjax(issueService.updateIssue(issue));
+    }
+
+    /** 快捷修改系统共享星标；服务层执行记录级权限校验。 */
+    @PreAuthorize("@ss.hasPermi('system:issue:edit')")
+    @PutMapping("/{id}/star")
+    public AjaxResult updateStar(@PathVariable Long id, @RequestBody CrmIssue issue)
+    {
+        return toAjax(issueService.updateStar(id, issue.getStarred()));
     }
 
     /** 删除问题 */
@@ -116,7 +155,9 @@ public class CrmIssueController extends BaseController
                     .map(s -> Long.parseLong(s.trim()))
                     .toArray(Long[]::new);
             list = issueService.selectIssueByIds(idArr);
+            for (CrmIssue selected : list) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(selected.getPrimaryResponsibleUserId(), selected.getPrimaryResponsible()), selected.getRegistrantUserId());
         } else {
+            CrmRecordSort.startExport("issue");
             list = issueService.selectIssueList(query);
         }
         ExcelUtil<CrmIssue> util = new ExcelUtil<>(CrmIssue.class);
@@ -146,7 +187,7 @@ public class CrmIssueController extends BaseController
             3000, 3500, 5000, 4000, 8000,
             3000, 5000, 5000, 6000, 3500,
             3000, 3000, 5000, 4000, 4000,
-            4000, 3000
+            4000, 3000, 3000
         };
 
         Row headerRow = sheet.createRow(0);
@@ -161,37 +202,25 @@ public class CrmIssueController extends BaseController
         int maxRows = 1000;
 
         // 异常情况
-        addDropdown(sheet, dvHelper, new String[]{
-                "补丁未推送导致",
-                "补丁引发问题",
-                "补丁未按期提供",
-                "大批量问题（同客户同产品一周内问题≥5个）",
-                "售后解决的需求",
-                "一级故障（宕机等）",
-                "迟报漏报错报",
-                "客诉问题",
-                "超期30天未解决",
-                "问题挂起",
-                "验证中问题过多（单人≥10条）",
-                "无问题"
-        }, 1, maxRows, 0, 0);
+        addDropdown(sheet, dvHelper, ANOMALY_OPTIONS, 1, maxRows, 0, 0);
         // 问题类型
-        addDropdown(sheet, dvHelper, new String[]{"问题", "产品优化", "需求工单"}, 1, maxRows, 3, 3);
+        addDropdown(sheet, dvHelper, ISSUE_CATEGORY_OPTIONS, 1, maxRows, 3, 3);
         // 跟进责任
-        addDropdown(sheet, dvHelper, new String[]{"技术支持", "客服", "产品"}, 1, maxRows, 4, 4);
+        addDropdown(sheet, dvHelper, FOLLOW_RESPONSIBILITY_OPTIONS, 1, maxRows, 4, 4);
         // 问题状态
-        addDropdown(sheet, dvHelper, new String[]{"已解决", "技术支持处理中", "研发处理中", "客户验证中", "客服沟通中", "挂起"}, 1, maxRows, 7, 7);
+        addDropdown(sheet, dvHelper, ISSUE_STATUS_OPTIONS, 1, maxRows, 7, 7);
 
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
             "attachment;filename=" + URLEncoder.encode("售后问题导入模板.xlsx", "UTF-8"));
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
         wb.write(response.getOutputStream());
         wb.close();
     }
 
     /**
      * 导入问题数据
-     * 特殊逻辑：先删除所有非异常问题，再全量导入 Excel 数据
+     * admin 替换全系统；部门管理员替换本部门；其他用户按问题编号更新或新增。
      * 按表头名称匹配列，忽略不认识的列
      */
     @PreAuthorize("@ss.hasPermi('system:issue:add')")
@@ -199,7 +228,10 @@ public class CrmIssueController extends BaseController
     @PostMapping("/importData")
     public AjaxResult importData(MultipartFile file) throws Exception
     {
+        LocalDate importDate = CrmFridayRefreshPolicy.today();
+        boolean recalculateRetention = CrmFridayRefreshPolicy.isFriday(importDate);
         Workbook wb = WorkbookFactory.create(file.getInputStream());
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wb);
         Sheet sheet = wb.getSheetAt(0);
 
         Row headerRow = sheet.getRow(0);
@@ -228,7 +260,8 @@ public class CrmIssueController extends BaseController
 
         // 数据权限门禁：仅允许导入首要责任人在当前用户可写范围内的行
         // （staff=仅本人 / 管理层=本人+全部管理层、不含员工 / admin=不限）
-        Set<Long> writableUserIds = CrmDataScopeUtils.getRoleTierWritableUserIds();
+        boolean fullImport = issueService.isFullImportUser();
+        Set<Long> writableUserIds = fullImport ? null : CrmDataScopeUtils.getRoleTierWritableUserIds();
         int skipNoPermission = 0;
 
         for (int i = 1; i <= sheet.getLastRowNum(); i++) {
@@ -259,20 +292,36 @@ public class CrmIssueController extends BaseController
 
             try {
                 CrmIssue c = new CrmIssue();
-                c.setAnomalySituation(getByHeaders(row, hMap, "异常情况"));
+                String anomalySituation = getByHeaders(row, hMap, "异常情况");
+                String issueCategory = getByHeaders(row, hMap, "问题类型");
+                String followResponsibility = getByHeaders(row, hMap, "跟进责任");
+                String issueStatus = getByHeaders(row, hMap, "问题状态");
+                validateImportChoice(anomalySituation, ANOMALY_OPTIONS, "异常情况");
+                validateImportChoice(issueCategory, ISSUE_CATEGORY_OPTIONS, "问题类型");
+                validateImportChoice(followResponsibility, FOLLOW_RESPONSIBILITY_OPTIONS, "跟进责任");
+                if (CrmRoleLevelUtils.isAdmin()) validateOptionalChoice(issueStatus, ISSUE_STATUS_OPTIONS, "问题状态");
+                c.setAnomalySituation(anomalySituation);
                 c.setCause(getByHeaders(row, hMap, "原因"));
                 c.setFollowUpPlan(getByHeaders(row, hMap, "后续计划"));
-                c.setIssueCategory(getByHeaders(row, hMap, "问题类型"));
-                // 跟进责任不取 Excel 值，由 Service 按问题状态统一派生（E-1）
-                c.setRetainDays(getLongByHeaders(row, hMap, "问题留存时间"));
-                c.setRetainNature(getByHeaders(row, hMap, "问题留存性质"));
-                c.setIssueStatus(getByHeaders(row, hMap, "问题状态"));
+                c.setIssueCategory(issueCategory);
+                c.setFollowResponsibility(followResponsibility);
+                if (!recalculateRetention) {
+                    c.setRetainDays(getLongByHeaders(row, hMap, "问题留存时间"));
+                    c.setRetainNature(getByHeaders(row, hMap, "问题留存性质"));
+                }
+                c.setIssueStatus(issueStatus);
                 c.setCurrentProgress(getByHeaders(row, hMap, "目前进度"));
                 c.setPrimaryResponsible(getByHeaders(row, hMap, "首要责任人"));
-                // 首要责任人须在当前用户可写范围内，否则跳过（不允许导入他人/员工数据）
+                // 首要责任人或登记人至少一人须在当前用户可写范围内，否则跳过。
+                c.setRegistrant(getByHeaders(row, hMap, "登记人"));
                 if (writableUserIds != null) {
                     Long respUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(c.getPrimaryResponsible());
-                    if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)) { skipNoPermission++; continue; }
+                    Long registrantUserId = com.ruoyi.system.utils.CrmResponsibleUserUtils.resolveUserIdByNickName(c.getRegistrant());
+                    if (!CrmDataScopeUtils.isOperable(writableUserIds, respUserId)
+                            && !CrmDataScopeUtils.isOperable(writableUserIds, registrantUserId)) {
+                        skipNoPermission++;
+                        continue;
+                    }
                 }
                 c.setIssueNo(issueNo);
                 c.setTitle(getByHeaders(row, hMap, "标题"));
@@ -303,7 +352,13 @@ public class CrmIssueController extends BaseController
         }
         wb.close();
 
-        Map<String, Object> imp = issueService.importIssues(list);
+        if (fullImport && !failDetails.isEmpty()) {
+            Map<String, Object> first = failDetails.get(0);
+            return AjaxResult.error("全量导入校验失败，未清空历史数据：共 " + failDetails.size()
+                + " 条错误，第 " + first.get("row") + " 行：" + first.get("msg"), failDetails);
+        }
+
+        Map<String, Object> imp = issueService.importIssues(list, importDate);
         int inserted = (Integer) imp.get("inserted");
         @SuppressWarnings("unchecked")
         List<String> skipped = (List<String>) imp.get("skipped");
@@ -312,11 +367,11 @@ public class CrmIssueController extends BaseController
         resultData.put("successCount", inserted);
         resultData.put("failCount", failDetails.size());
         resultData.put("failDetails", failDetails);
-        // 命中已保留异常行 issue_no 而被跳过的问题（保留库中带流程数据的那条）+ 越权跳过
+        // 保留服务层兼容的跳过统计，并计入数据权限门禁跳过的行。
         resultData.put("skipCount", skipped.size() + skipNoPermission);
         resultData.put("skipDetails", skipped);
         if (skipNoPermission > 0) {
-            resultData.put("skipSummary", "首要责任人非本人/超出可写范围 " + skipNoPermission + " 条");
+            resultData.put("skipSummary", "首要责任人和登记人均超出可写范围 " + skipNoPermission + " 条");
         }
         return AjaxResult.success("导入完成", resultData);
     }
@@ -343,7 +398,7 @@ public class CrmIssueController extends BaseController
     public TableDataInfo anomalyList(CrmIssue query)
     {
         CrmDataScopeUtils.setResponsibleScope(query, true);
-        startPage();
+        CrmRecordSort.startPage("issue");
         List<CrmIssue> list = issueService.selectAnomalyList(query);
         return getDataTable(list);
     }
@@ -363,6 +418,9 @@ public class CrmIssueController extends BaseController
     @PutMapping("/anomaly/markAnomaly")
     public AjaxResult markAnomaly(@RequestBody CrmIssue issue)
     {
+        CrmIssue current = issueService.selectIssueById(issue.getId());
+        if (current == null) return error("记录不存在");
+        CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(current.getPrimaryResponsibleUserId(), current.getPrimaryResponsible()), current.getRegistrantUserId());
         return toAjax(issueService.markAnomaly(issue.getId(), issue.getAnomalySituation()));
     }
 
@@ -371,6 +429,9 @@ public class CrmIssueController extends BaseController
     @PutMapping("/anomaly/progress")
     public AjaxResult submitProgress(@RequestBody CrmIssue issue)
     {
+        CrmIssue current = issueService.selectIssueById(issue.getId());
+        if (current == null) return error("记录不存在");
+        CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(current.getPrimaryResponsibleUserId(), current.getPrimaryResponsible()), current.getRegistrantUserId());
         return toAjax(issueService.submitProgress(issue));
     }
 
@@ -379,6 +440,9 @@ public class CrmIssueController extends BaseController
     @PutMapping("/anomaly/note")
     public AjaxResult submitNote(@RequestBody CrmIssue issue)
     {
+        CrmIssue current = issueService.selectIssueById(issue.getId());
+        if (current == null) return error("记录不存在");
+        CrmNamedDataExemption.checkManagement(CrmNamedDataExemption.ownerId(current.getPrimaryResponsibleUserId(), current.getPrimaryResponsible()), current.getRegistrantUserId());
         return toAjax(issueService.submitNote(issue));
     }
 
@@ -387,6 +451,9 @@ public class CrmIssueController extends BaseController
     @PutMapping("/anomaly/dispatch/{id}")
     public AjaxResult dispatch(@PathVariable Long id, @RequestBody CrmIssue issue)
     {
+        CrmIssue current = issueService.selectIssueById(id);
+        if (current == null) return error("记录不存在");
+        CrmNamedDataExemption.checkManagement(CrmNamedDataExemption.ownerId(current.getPrimaryResponsibleUserId(), current.getPrimaryResponsible()), current.getRegistrantUserId());
         return toAjax(issueService.dispatch(id, issue.getLeaderNote()));
     }
 
@@ -403,6 +470,20 @@ public class CrmIssueController extends BaseController
         validation.setErrorStyle(DataValidation.ErrorStyle.STOP);
         validation.createErrorBox("输入错误", "请从下拉列表中选择");
         sheet.addValidationData(validation);
+    }
+
+    private void validateImportChoice(String value, String[] options, String label)
+    {
+        if (fieldMaintenance != null && fieldMaintenance.validateConfiguredLabel("issue", label, value)) return;
+        validateOptionalChoice(value, options, label);
+    }
+
+    static void validateOptionalChoice(String value, String[] options, String label)
+    {
+        if (value == null || value.trim().isEmpty()) return;
+        String normalized = value.trim();
+        if (!Arrays.asList(options).contains(normalized))
+            throw new IllegalArgumentException("“" + label + "”值“" + normalized + "”不在模板下拉选项中");
     }
 
     private String getByHeaders(Row row, Map<String, Integer> hMap, String... headers)
@@ -461,43 +542,12 @@ public class CrmIssueController extends BaseController
 
     private String getCellStr(Row row, int col)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        switch (cell.getCellType()) {
-            case STRING:  return cell.getStringCellValue().trim();
-            case NUMERIC:
-                if (DateUtil.isCellDateFormatted(cell)) {
-                    return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(cell.getDateCellValue());
-                }
-                double d = cell.getNumericCellValue();
-                if (d == Math.floor(d) && !Double.isInfinite(d)) {
-                    return String.valueOf((long) d);
-                }
-                return String.valueOf(d);
-            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
-            default:      return null;
-        }
+        return row == null ? null : CrmImportUtils.cellText(row.getCell(col), null);
     }
 
     private java.util.Date getCellDate(Row row, int col, String fieldName)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getDateCellValue();
-        }
-        if (cell.getCellType() == CellType.STRING) {
-            String s = cell.getStringCellValue().trim().replace("\u00a0", " ");
-            if (s.isEmpty()) return null;
-            try { return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse(s); } catch (Exception ignored) {}
-            try { return new SimpleDateFormat("yyyy-MM-dd HH:mm").parse(s); } catch (Exception ignored) {}
-            try { return new SimpleDateFormat("yyyy-MM-dd").parse(s); } catch (Exception ignored) {}
-            try { return new SimpleDateFormat("yyyy/MM/dd HH:mm:ss").parse(s); } catch (Exception ignored) {}
-            try { return new SimpleDateFormat("yyyy/MM/dd").parse(s); } catch (Exception ignored) {}
-            throw new IllegalArgumentException("\u300c" + fieldName + "\u300d\u65e5\u671f\u683c\u5f0f\u4e0d\u6b63\u786e\uff1a\u5f53\u524d\u586b\u5199\u201c" + s
-                    + "\u201d\uff0c\u8bf7\u4f7f\u7528 yyyy-MM-dd\uff08\u4f8b\uff1a2025-08-15\uff09\uff0c\u4e0d\u8981\u6df7\u5165\u6587\u5b57\u6216\u5176\u4ed6\u7b26\u53f7");
-        }
-        return null;
+        return CrmImportUtils.cellDate(row.getCell(col), fieldName);
     }
 
     private BigDecimal getCellDecimal(Row row, int col, String fieldName)

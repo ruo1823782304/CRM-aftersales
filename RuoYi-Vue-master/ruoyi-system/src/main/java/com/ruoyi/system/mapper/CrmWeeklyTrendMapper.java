@@ -9,6 +9,9 @@ import org.apache.ibatis.annotations.Param;
  */
 public interface CrmWeeklyTrendMapper
 {
+    public List<java.util.Map<String, Object>> selectPersonalSummary(@Param("userId") Long userId,
+        @Param("nickName") String nickName, @Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
+
     public List<CrmWeeklyTrend> selectTrendList(@Param("startWeek") String startWeek,
                                                  @Param("endWeek") String endWeek);
 
@@ -30,6 +33,7 @@ public interface CrmWeeklyTrendMapper
     public int countMojiadiTotal();
     public int countBusinessPromotionTotal();
     public int countBusinessLeadTotal();
+    public int countProjectForecastTotal();
 
     /** 摸家底本周新增数（关注标识=本周新增） */
     public int countMojiadiThisWeekAdjust();
@@ -44,6 +48,7 @@ public interface CrmWeeklyTrendMapper
     public int countHandoverNewByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
     public int countBusinessPromotionNewByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
     public int countBusinessLeadNewByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
+    public int countProjectForecastNewByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
 
     /** 统计各模块本周变更 */
     public int countContractChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
@@ -55,4 +60,5 @@ public interface CrmWeeklyTrendMapper
     public int countHandoverChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
     public int countBusinessPromotionChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
     public int countBusinessLeadChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
+    public int countProjectForecastChangedByWeek(@Param("weekStart") String weekStart, @Param("weekEnd") String weekEnd);
 }

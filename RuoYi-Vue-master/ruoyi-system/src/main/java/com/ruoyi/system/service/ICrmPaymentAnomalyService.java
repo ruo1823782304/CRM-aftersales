@@ -12,6 +12,9 @@ public interface ICrmPaymentAnomalyService
 
     public CrmPaymentAnomaly selectAnomalyById(Long id);
 
+    /** 保存异常分类和明细，不触发提交状态流转。 */
+    public int saveDraft(CrmPaymentAnomaly anomaly);
+
     public int submitProgress(CrmPaymentAnomaly anomaly);
 
     public int submitNote(CrmPaymentAnomaly anomaly);

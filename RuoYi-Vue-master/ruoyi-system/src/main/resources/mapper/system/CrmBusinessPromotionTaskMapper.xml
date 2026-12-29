@@ -17,14 +17,25 @@
         <result property="updateTime" column="update_time"/>
     </resultMap>
 
+    <sql id="detailScope">
+        <if test="params.responsibleUserIdScope != null">
+            and d.responsible_user_id in
+            <foreach collection="params.responsibleUserIdScope" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+        </if>
+    </sql>
     <select id="selectList" parameterType="com.ruoyi.system.domain.CrmBusinessPromotionTask" resultMap="TaskResult">
         select t.*,
-          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id) total_count,
-          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id and d.status='已下发') dispatched_count,
-          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id and d.status='未下发') pending_count,
-          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id and d.status='废弃') discarded_count
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id <include refid="detailScope"/>) total_count,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id <include refid="detailScope"/> and d.status='已下发') dispatched_count,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id <include refid="detailScope"/> and d.status='未下发') pending_count,
+          (select count(*) from crm_business_promotion_task_detail d where d.task_id=t.id <include refid="detailScope"/> and d.status='废弃') discarded_count
         from crm_business_promotion_task t
         <where>
+            <if test="params.responsibleUserIdScope != null">
+                and (exists (select 1 from sys_user owner where binary owner.user_name=binary t.create_by and owner.user_id in
+                <foreach collection="params.responsibleUserIdScope" item="id" open="(" separator="," close=")">#{id}</foreach>)
+                or exists (select 1 from crm_business_promotion_task_detail d where d.task_id=t.id <include refid="detailScope"/>))
+            </if>
             <if test="publicationName != null and publicationName != ''">and t.publication_name like concat('%', #{publicationName}, '%')</if>
             <if test="status != null and status != ''">and t.status = #{status}</if>
         </where>

@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface InvoiceChangeQuery {
+export interface InvoiceChangeQuery extends SortQuery {
   customerName?: string;
   responsible?: string;
   status?: string;
@@ -14,6 +15,13 @@ export const listInvoiceChanges = (params: InvoiceChangeQuery) =>
 export const getInvoiceChange = (id: number) =>
   request.get<any, { data: any }>(`/crm/invoiceChange/${id}`);
 
+export const saveInvoiceChange = (data: {
+  id: number;
+  changedTime: string;
+  cumulativeChangeTime: string;
+  changeReason: string;
+}) => request.put('/crm/invoiceChange/save', data);
+
 export const submitInvoiceChange = (data: {
   id: number;
   changedTime: string;
@@ -21,14 +29,14 @@ export const submitInvoiceChange = (data: {
   changeReason: string;
 }) => request.put('/crm/invoiceChange/submit', data);
 
-export const dispatchInvoiceChange = (id: number, approvalResult: string) =>
-  request.put(`/crm/invoiceChange/dispatch/${id}`, { approvalResult });
+export const dispatchInvoiceChange = (id: number, approvalConclusion: '通过' | '不通过', approvalResult: string) =>
+  request.put(`/crm/invoiceChange/dispatch/${id}`, { approvalConclusion, approvalResult });
 
 export const exportInvoiceChanges = (params: InvoiceChangeQuery) =>
   request.get('/crm/invoiceChange/export', { params, responseType: 'blob' });
 
 export const generateInvoiceChanges = () =>
-  request.get('/crm/invoiceChange/generate');
+  request.get<any, { data: number; msg: string }>('/crm/invoiceChange/generate');
 
 export const importInvoiceChanges = (formData: FormData) =>
   request.post<any, { data: any }>('/crm/invoiceChange/importData', formData, {

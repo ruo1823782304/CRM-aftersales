@@ -112,8 +112,8 @@ public class CrmProjectHandoverAnomalyServiceImpl implements ICrmProjectHandover
      * 3. 查询满足异常条件的记录并为其创建新异常（若不存在活跃记录），异常说明按条件计算
      */
     @Override
-    @Scheduled(cron = "0 5 1 * * ?")
-    public void generateAnomalies()
+    @Scheduled(cron = "0 0 9 * * MON", zone = "Asia/Shanghai")
+    public synchronized void generateAnomalies()
     {
         // 1. 清理孤儿异常记录
         anomalyMapper.deleteOrphaned();

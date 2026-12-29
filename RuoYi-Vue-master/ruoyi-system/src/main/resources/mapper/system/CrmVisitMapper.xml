@@ -93,15 +93,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         update crm_visit
         <trim prefix="SET" suffixOverrides=",">
             <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
-            <if test="city != null">city = #{city},</if>
-            <if test="frequency != null">frequency = #{frequency},</if>
-            <if test="visitTime1 != null">visit_time1 = #{visitTime1},</if>
-            <if test="visitTime2 != null">visit_time2 = #{visitTime2},</if>
-            <if test="visitTime3 != null">visit_time3 = #{visitTime3},</if>
-            <if test="visitTime4 != null">visit_time4 = #{visitTime4},</if>
-            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="city != null or _parameter.isFieldCleared('city')">city = #{city},</if>
+            <if test="frequency != null or _parameter.isFieldCleared('frequency')">frequency = #{frequency},</if>
+            <if test="visitTime1 != null or _parameter.isFieldCleared('visitTime1')">visit_time1 = #{visitTime1},</if>
+            <if test="visitTime2 != null or _parameter.isFieldCleared('visitTime2')">visit_time2 = #{visitTime2},</if>
+            <if test="visitTime3 != null or _parameter.isFieldCleared('visitTime3')">visit_time3 = #{visitTime3},</if>
+            <if test="visitTime4 != null or _parameter.isFieldCleared('visitTime4')">visit_time4 = #{visitTime4},</if>
+            <if test="responsible != null or _parameter.isFieldCleared('responsible')">responsible = #{responsible},</if>
             <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
-            <if test="weeklyStatus != null">weekly_status = #{weeklyStatus},</if>
+            <if test="weeklyStatus != null or _parameter.isFieldCleared('weeklyStatus')">weekly_status = #{weeklyStatus},</if>
             <if test="createTime != null">create_time = #{createTime},</if>
             <if test="updateTime != null">update_time = #{updateTime},</if>
         </trim>

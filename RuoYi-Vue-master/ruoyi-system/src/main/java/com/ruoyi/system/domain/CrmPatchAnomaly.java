@@ -40,9 +40,8 @@ public class CrmPatchAnomaly extends BaseEntity
     @Excel(name = "补丁版本编号", sort = 5)
     private String patchVersion;
 
-    /** 运维补丁版本号 */
-    @Excel(name = "运维补丁版本号", sort = 6)
-    private String opsPatchVersion;
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private Date patchNotifyTime;
 
     /** 补丁推送时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
@@ -120,10 +119,10 @@ public class CrmPatchAnomaly extends BaseEntity
     public String getPatchVersion() { return patchVersion; }
     public void setPatchVersion(String patchVersion) { this.patchVersion = patchVersion; }
 
-    public String getOpsPatchVersion() { return opsPatchVersion; }
-    public void setOpsPatchVersion(String opsPatchVersion) { this.opsPatchVersion = opsPatchVersion; }
 
     public Date getPatchPushTime() { return patchPushTime; }
+    public Date getPatchNotifyTime() { return patchNotifyTime; }
+    public void setPatchNotifyTime(Date patchNotifyTime) { this.patchNotifyTime = patchNotifyTime; }
     public void setPatchPushTime(Date patchPushTime) { this.patchPushTime = patchPushTime; }
 
     public String getReceiver() { return receiver; }

@@ -1,5 +1,6 @@
 package com.ruoyi.system.domain;
 
+import java.util.Date;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.ruoyi.common.annotation.Excel;
 import com.ruoyi.common.core.domain.BaseEntity;
@@ -48,10 +49,23 @@ public class CrmCustomerService extends BaseEntity
     @Excel(name = "服务报告已完成次数", sort = 11)
     private Integer serviceReportDoneCount;
 
-    @Excel(name = "备注", sort = 12)
+    @Excel(name = "任务下发情况", sort = 12, type = Excel.Type.EXPORT, width = 42, height = 64, wrapText = true)
+    private String taskDispatchSummary;
+
+    @Excel(name = "备注", sort = 13)
     private String remark;
 
     private Integer serviceYear;
+
+    /** 是否已经由管理员正式确认年度任务。 */
+    private Integer taskConfirmed;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private Date taskConfirmedTime;
+
+    private Long taskConfirmedBy;
+
+    private String taskConfirmedName;
 
     // ===================== getters / setters =====================
 
@@ -93,6 +107,9 @@ public class CrmCustomerService extends BaseEntity
     public Integer getServiceReportDoneCount() { return serviceReportDoneCount; }
     public void setServiceReportDoneCount(Integer serviceReportDoneCount) { this.serviceReportDoneCount = serviceReportDoneCount; }
 
+    public String getTaskDispatchSummary() { return taskDispatchSummary; }
+    public void setTaskDispatchSummary(String taskDispatchSummary) { this.taskDispatchSummary = taskDispatchSummary; }
+
     @Override
     public String getRemark() { return remark; }
     @Override
@@ -100,4 +117,12 @@ public class CrmCustomerService extends BaseEntity
 
     public Integer getServiceYear() { return serviceYear; }
     public void setServiceYear(Integer serviceYear) { this.serviceYear = serviceYear; }
+    public Integer getTaskConfirmed() { return taskConfirmed; }
+    public void setTaskConfirmed(Integer taskConfirmed) { this.taskConfirmed = taskConfirmed; }
+    public Date getTaskConfirmedTime() { return taskConfirmedTime; }
+    public void setTaskConfirmedTime(Date taskConfirmedTime) { this.taskConfirmedTime = taskConfirmedTime; }
+    public Long getTaskConfirmedBy() { return taskConfirmedBy; }
+    public void setTaskConfirmedBy(Long taskConfirmedBy) { this.taskConfirmedBy = taskConfirmedBy; }
+    public String getTaskConfirmedName() { return taskConfirmedName; }
+    public void setTaskConfirmedName(String taskConfirmedName) { this.taskConfirmedName = taskConfirmedName; }
 }

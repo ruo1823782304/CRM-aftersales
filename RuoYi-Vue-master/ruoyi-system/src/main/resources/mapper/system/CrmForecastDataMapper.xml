@@ -29,12 +29,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectByMonthAndSheet" resultMap="CrmForecastDataResult">
         select d.* from crm_forecast_data d
-        left join crm_forecast_upload u on u.id = d.upload_id
         where d.forecast_month = #{forecastMonth} and d.sheet_type = #{sheetType}
-        and (u.status is null or u.status != '已汇总')
-        <if test="visibleUserIds != null and visibleUserIds.size() > 0">
-            and d.responsible_user_id in
-            <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        <if test="visibleUserIds != null">
+            <choose>
+                <when test="visibleUserIds.size() > 0">
+                    and d.responsible_user_id in
+                    <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+                </when>
+                <otherwise>and 1=0</otherwise>
+            </choose>
         </if>
         <if test="managerUserIds != null and managerUserIds.size() > 0">
             and d.responsible_user_id in
@@ -49,12 +52,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectByMonth" resultMap="CrmForecastDataResult">
         select d.* from crm_forecast_data d
-        left join crm_forecast_upload u on u.id = d.upload_id
         where d.forecast_month = #{forecastMonth}
-        and (u.status is null or u.status != '已汇总')
-        <if test="visibleUserIds != null and visibleUserIds.size() > 0">
-            and d.responsible_user_id in
-            <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        <if test="visibleUserIds != null">
+            <choose>
+                <when test="visibleUserIds.size() > 0">
+                    and d.responsible_user_id in
+                    <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+                </when>
+                <otherwise>and 1=0</otherwise>
+            </choose>
         </if>
         <if test="managerUserIds != null and managerUserIds.size() > 0">
             and d.responsible_user_id in
@@ -69,11 +75,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectMonthsByResponsibleUserIds" resultType="String">
         select distinct d.forecast_month from crm_forecast_data d
-        left join crm_forecast_upload u on u.id = d.upload_id
-        where (u.status is null or u.status != '已汇总')
-        <if test="visibleUserIds != null and visibleUserIds.size() > 0">
-            and d.responsible_user_id in
-            <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+        where 1 = 1
+        <if test="visibleUserIds != null">
+            <choose>
+                <when test="visibleUserIds.size() > 0">
+                    and d.responsible_user_id in
+                    <foreach collection="visibleUserIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+                </when>
+                <otherwise>and 1=0</otherwise>
+            </choose>
         </if>
         order by d.forecast_month desc
     </select>
@@ -86,7 +96,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select * from crm_forecast_data
         where forecast_month = #{forecastMonth}
           and sheet_type = #{sheetType}
-          and responsible_user_id = #{responsibleUserId}
           and business_key = #{businessKey}
         order by id asc
         limit 1
@@ -110,7 +119,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         set upload_id = #{uploadId},
             batch_no = #{batchNo},
             row_index = #{rowIndex},
-            data_json = #{dataJson},
+            data_json = json_remove(#{dataJson}, '$."完成情况"', '$."完成情况(系统)"', '$."关注标识"'),
             complete_status = #{completeStatus},
             business_key = #{businessKey},
             responsible = #{responsible},
@@ -128,7 +137,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </update>
 
     <update id="updateStatus">
-        update crm_forecast_data set complete_status = #{status}, update_time = now() where id = #{id}
+        update crm_forecast_data
+        set complete_status = #{status},
+            data_json = if(json_valid(data_json), json_remove(data_json, '$."完成情况"', '$."完成情况(系统)"', '$."关注标识"'), data_json),
+            update_time = now()
+        where id = #{id}
     </update>
 
     <delete id="deleteByUploadId">
@@ -150,9 +163,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         delete from crm_forecast_data
         where forecast_month = #{forecastMonth}
           and sheet_type = #{sheetType}
-          and responsible_user_id = #{responsibleUserId}
           and business_key = #{businessKey}
           and id != #{keepId}
+          <if test="writableUserIds != null">
+              and responsible_user_id in
+              <foreach collection="writableUserIds" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+          </if>
     </delete>
 
     <delete id="deleteByIds">

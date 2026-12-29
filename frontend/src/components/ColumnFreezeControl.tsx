@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { FieldRuleContext } from '../contexts/FieldRuleContext';
 import { Button, Select } from '@douyinfe/semi-ui';
 import { IconCheckChoiceStroked } from '@douyinfe/semi-icons';
 import type { ColumnsType } from './SemiAntCompat';
@@ -62,7 +63,7 @@ export const getFreezableColumnOptions = <T extends Record<string, any>>(columns
     .map((column: any) => {
       const value = getColumnKey(column);
       const label = getColumnTitle(column.title);
-      return value && label && column.fixed !== 'right' ? { value, label } : null;
+      return value && label && !column.lockPosition && column.fixed !== 'right' ? { value, label } : null;
     })
     .filter((option): option is ColumnOption => Boolean(option));
 };
@@ -92,7 +93,8 @@ export const applyFrozenColumns = <T extends Record<string, any>>(columns: Colum
 };
 
 export const useColumnFreeze = <T extends Record<string, any>>(storageKey: string, columns: ColumnsType<T>) => {
-  const options = useMemo(() => getFreezableColumnOptions(columns), [columns]);
+  const { fields } = useContext(FieldRuleContext);
+  const options = useMemo(() => getFreezableColumnOptions(columns).map(option => ({ ...option, label: fields[option.value]?.label ?? option.label })), [columns, fields]);
   const optionKeys = useMemo(() => options.map((option) => option.value), [options]);
   const optionSignature = optionKeys.join('|');
   const [frozenKeys, setFrozenKeys] = useState<string[]>(() => readStoredKeys(storageKey));
@@ -163,7 +165,7 @@ export default function ColumnFreezeControl({
       <Select
         multiple
         showClear
-        maxTagCount={1}
+        maxTagCount={Math.max(1, options.length, value.length)} ellipsisTrigger expandRestTagsOnClick={false}
         placeholder="冻结列选择"
         value={value}
         onChange={(nextValue) => onChange(normalizeValue(nextValue))}

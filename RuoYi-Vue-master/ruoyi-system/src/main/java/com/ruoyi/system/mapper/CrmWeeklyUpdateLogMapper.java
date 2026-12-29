@@ -15,6 +15,11 @@ public interface CrmWeeklyUpdateLogMapper
                                                       @Param("moduleType") String moduleType,
                                                       @Param("weekKey") String weekKey);
 
+    int ensureSubmissionLog(CrmWeeklyUpdateLog log);
+    CrmWeeklyUpdateLog selectSubmissionForUpdate(CrmWeeklyUpdateLog log);
+    int savePromotionSubmission(CrmWeeklyUpdateLog log);
+    int saveCustomerServiceSubmission(@Param("userId") Long userId, @Param("snapshot") String snapshot);
+
     public int insertCrmWeeklyUpdateLog(CrmWeeklyUpdateLog log);
 
     public int updateCrmWeeklyUpdateLog(CrmWeeklyUpdateLog log);

@@ -33,4 +33,7 @@ public interface ICrmPatchTaskService
     public int discardDetails(Long[] detailIds, String reason, List<String> allowedServiceManagers);
 
     public int deleteCrmPatchTaskByIds(Long[] ids);
+
+    /** 下发人是否在下发时已经指定建议更新时间。 */
+    public boolean isSuggestUpdateLocked(String customerName, String patchVersion);
 }

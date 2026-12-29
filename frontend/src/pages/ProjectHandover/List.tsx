@@ -1,3 +1,5 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -13,7 +15,7 @@ import { submitWeek } from '../../api/weeklyReport';
 import useWeeklySubmitStatus from '../../hooks/useWeeklySubmitStatus';
 import { usePermission, useCanWriteRow } from '../../contexts/PermissionContext';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
-import { getImportErrorMessage } from '../../utils/importError';
+import { showImportError } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
 import {
@@ -41,11 +43,11 @@ const defaultWidths: Record<string, number> = {
 
 const DT_FMT = 'YYYY-MM-DD HH:mm:ss';
 const fmtDate = (v: any) => (v ? dayjs(v).format(DT_FMT) : null);
-// OPT-06: 时间显示统一为"X年X月X日"
+// 业务日期统一显示年月日。
 const showDate = (v: any) => {
   if (!v) return '-';
   const d = dayjs(v);
-  return `${d.year()}年${d.month() + 1}月${d.date()}日`;
+  return d.format('YYYY-MM-DD');
 };
 
 type HandoverFilterState = {
@@ -60,7 +62,7 @@ const initialFilters: HandoverFilterState = {
   projectNo: '',
   customerName: '',
   flowStatus: undefined,
-  adjustType: '本周新增',
+  adjustType: undefined,
   serviceManager: '',
 };
 
@@ -78,6 +80,7 @@ export default function ProjectHandoverList() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('edit');
   const [currentRecord, setCurrentRecord] = useState<HandoverRecord | null>(null);
@@ -85,10 +88,10 @@ export default function ProjectHandoverList() {
   const [focusEditValue, setFocusEditValue] = useState<string>();
   const [hasLegacy, setHasLegacy] = useState<string | undefined>(undefined);
   const [searchParams, setSearchParams] = useState<Record<string, any>>(
-    { ...(initialFlowStatus ? { flowStatus: initialFlowStatus } : {}), adjustType: initialAdjustType || '本周新增' }
+    { ...(initialFlowStatus ? { flowStatus: initialFlowStatus } : {}), adjustType: initialAdjustType }
   );
   const [filters, setFilters] = useState<HandoverFilterState>(
-    { ...initialFilters, flowStatus: initialFlowStatus, adjustType: initialAdjustType || '本周新增' }
+    { ...initialFilters, flowStatus: initialFlowStatus, adjustType: initialAdjustType }
   );
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
@@ -143,11 +146,13 @@ export default function ProjectHandoverList() {
   );
 
   const fetchData = useCallback((params: Record<string, any> = searchParams) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
-    listProjectHandovers({ pageNum, pageSize, ...params })
-      .then(res => { setDataSource(res.rows); setTotal(res.total); })
-      .finally(() => { setLoading(false); refreshSubmitStatus(); });
-  }, [pageNum, pageSize, searchParams, refreshSubmitStatus]);
+    listProjectHandovers({ ...sorting.query, pageNum, pageSize, ...params })
+      .then(res => { if (!isCurrent()) return; setDataSource(res.rows); setTotal(res.total); })
+      .catch(() => {})
+      .finally(() => { if (!isCurrent()) return; setLoading(false); refreshSubmitStatus(); });
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams, refreshSubmitStatus]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -157,7 +162,7 @@ export default function ProjectHandoverList() {
     if (filters.customerName.trim()) params.customerName = filters.customerName.trim();
     if (filters.flowStatus) params.flowStatus = filters.flowStatus;
     if (filters.adjustType) params.adjustType = filters.adjustType;
-    if (filters.serviceManager.trim()) params.serviceManager = filters.serviceManager.trim();
+    params['params[dataScope]'] = filters.serviceManager ? `user:${filters.serviceManager}` : undefined;
     setPageNum(1);
     setSearchParams(params);
   };
@@ -196,7 +201,7 @@ export default function ProjectHandoverList() {
       setImportResult(res.data);
       fetchData();
     } catch (err: any) {
-      message.error(getImportErrorMessage(err, '导入失败'));
+      showImportError(err, message.error, '导入失败');
     }
   };
 
@@ -260,19 +265,9 @@ export default function ProjectHandoverList() {
     fetchData();
   };
 
-  const handleSubmitWeek = () => {
-    modal.confirm({
-      title: '提交本周数据',
-      content: '是否提交本周数据至上级，提交代表本周数据确认已修改无误',
-      okText: '是', cancelText: '否',
-      onOk() {
-        return submitWeek('handover').then(() => {
-          markSubmitted();
-          message.success('本周数据已提交');
-        });
-      },
-    });
-  };
+  const handleSubmitWeek = () => submitWeek('handover').then(({ data }) => {
+    if (data.submitted) markSubmitted();
+  }).catch(() => { /* 请求拦截器显示校验或提交失败原因。 */ });
 
   const handleDelete = () => {
     if (!selectedRowKeys.length) { message.warning('请先选择要删除的记录'); return; }
@@ -346,7 +341,7 @@ export default function ProjectHandoverList() {
 
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="项目编号">
+          <SemiFilterItem label="项目编号" name="projectNo">
             <SemiInput
               placeholder="请输入项目编号"
               showClear
@@ -354,7 +349,7 @@ export default function ProjectHandoverList() {
               onChange={(value) => setFilters((prev) => ({ ...prev, projectNo: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <SemiInput
               placeholder="请输入客户名称"
               showClear
@@ -362,7 +357,7 @@ export default function ProjectHandoverList() {
               onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="当前状态">
+          <SemiFilterItem label="当前状态" name="flowStatus">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -371,7 +366,7 @@ export default function ProjectHandoverList() {
               optionList={FLOW_STATUS_OPTIONS.map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="关注标识">
+          <SemiFilterItem label="关注标识" name="adjustType">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -381,12 +376,7 @@ export default function ProjectHandoverList() {
             />
           </SemiFilterItem>
           <SemiFilterItem label="客户经理">
-            <SemiInput
-              placeholder="请输入客户经理"
-              showClear
-              value={filters.serviceManager}
-              onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))}
-            />
+            <ManagerFilter value={filters.serviceManager} onChange={(value) => setFilters((prev) => ({ ...prev, serviceManager: value }))} />
           </SemiFilterItem>
         </SemiFilterGrid>
         <SemiToolbar
@@ -414,7 +404,7 @@ export default function ProjectHandoverList() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<HandoverRecord>
+        <FreezableTable<HandoverRecord> recordSort={sorting}
           sticky={{ offsetHeader: searchBarH + 6 }}
           rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
           columns={columns}
@@ -466,10 +456,10 @@ export default function ProjectHandoverList() {
             </Space>
             <Space size="middle" wrap style={{ width: '100%' }}>
               <Form.Item name="flowArriveTime" label="流程到达时间" style={{ marginBottom: 0, width: 220 }}>
-                <DatePicker showTime style={{ width: '100%' }} />
+                <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="flowHandleTime" label="流程处理时间" style={{ marginBottom: 0, width: 220 }}>
-                <DatePicker showTime style={{ width: '100%' }} />
+                <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="flowStatus" label="流程状态" style={{ marginBottom: 0, width: 160 }}>
                 <Select>

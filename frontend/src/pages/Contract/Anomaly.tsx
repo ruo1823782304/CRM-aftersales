@@ -1,3 +1,8 @@
+import { DEFAULT_FOCUS, filterValues } from '../../utils/listFilters';
+import ManagerFilter from '../../components/ManagerFilter';
+import { SemiFilterGrid, SemiFilterItem, SemiToolbar } from '../../components/SemiDataPage';
+import { FieldRuleContext } from '../../contexts/FieldRuleContext';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { App, Select as AntSelect, Button as AntButton, Tag, Modal, Tooltip, DatePicker } from '../../components/SemiAntCompat';
@@ -34,7 +39,7 @@ const initialFilters: ContractAnomalyFilterState = {
   manager: undefined,
   anomalyCategory: undefined,
   anomalyDetail: undefined,
-  focus: undefined,
+  focus: JSON.stringify(DEFAULT_FOCUS),
 };
 
 const LAYOUT_HEADER_HEIGHT = 64;
@@ -60,7 +65,7 @@ const normalizeStringValue = (value: unknown) => {
 };
 
 const ANOMALY_DETAIL_MAP: Record<string, string[]> = {
-  '一类': ['不能应签尽签', '超期2个月未签署', '实际签署金额低于预测金额', '预售已到期'],
+  '一类': ['不能应签尽签', '超期2个月未签署', '预售已到期'],
   '二类': ['已超期但未超过2个月', '没有按照90/60/30/0期限跟进且提醒后第二周仍未完成'],
   '三类': ['没有按照90/60/30/0的期限跟进新签任务', '已超期但客户流程较长已签署预售'],
 };
@@ -75,11 +80,13 @@ const statusTagMap: Record<string, { color: string; text: string }> = {
 export default function ContractAnomaly() {
   const { rowClassName: highlightRowClassName } = useHighlightRow();
   const { modal, message } = App.useApp();
+  const { fields: configuredFields, filterOptions: configuredFilters } = React.useContext(FieldRuleContext);
   const [loading, setLoading] = useState(false);
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState<ContractAnomalyFilterState>(() => ({
     ...initialFilters,
@@ -88,7 +95,7 @@ export default function ContractAnomaly() {
     manager: searchParams.get('manager') || undefined,
   }));
   const [managers, setManagers] = useState<ManagerOption[]>([]);
-  const { isLeader, roleLevel } = usePermission();
+  const { isLeader, roleLevel, delegatedOwnerNames } = usePermission();
 
   useEffect(() => {
     getVisibleManagers().then((res: any) => {
@@ -146,13 +153,15 @@ export default function ContractAnomaly() {
   useEffect(() => { getInfo().then((res: any) => setCurrentNick(res?.user?.nickName || res?.user?.userName || '')).catch(() => {}); }, []);
   // 仅"责任人是本人"的待提交数据可由本人填写并提交（含领导自己名下的数据）；领导对下属数据只读
   // admin/系统管理员/总监：拥有全部数据的全部操作权限
-  const isSuper = ['admin', 'sysadmin', 'director'].includes(roleLevel);
-  const canEditRow = (record: any) => isSuper || (!!currentNick && record.responsible === currentNick);
+  const isSuper = ['admin', 'sysadmin', 'director', 'data_entry'].includes(roleLevel);
+  const isDelegatedRow = (record: any) => delegatedOwnerNames.includes(record.responsible);
+  const canEditRow = (record: any) => isDelegatedRow(record) || isSuper || (!!currentNick && record.responsible === currentNick);
 
   const fetchData = useCallback(async (page?: number, size?: number) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
     try {
-      const params: Record<string, any> = {
+      const params: Record<string, any> = { ...sorting.query,
         customerName: filters.customerName || undefined,
         anomalyCategory: filters.anomalyCategory || undefined,
         anomalyDetail: filters.anomalyDetail || undefined,
@@ -160,8 +169,9 @@ export default function ContractAnomaly() {
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
-      if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+      params['params[dataScope]'] = filters.manager ? `user:${filters.manager}` : undefined;
       const res = await listAnomalies(params);
+      if (!isCurrent()) return;
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
       const cp: Record<number, string> = {};
@@ -181,12 +191,12 @@ export default function ContractAnomaly() {
       setEditingDetail(cd);
       setEditingPresaleSigned(cps);
       setEditingPresaleExpire(cpe);
-    } finally {
-      setLoading(false);
+    } catch { /* Request errors are reported by the shared client. */ } finally {
+      if (isCurrent()) setLoading(false);
     }
-  }, [filters, pageNum, pageSize]);
+  }, [sorting.query, sorting.beginRequest, filters, pageNum, pageSize]);
 
-  useEffect(() => { fetchData(); }, [pageNum, pageSize]);
+  useEffect(() => { fetchData(); }, [pageNum, pageSize, sorting.query]);
 
   const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
 
@@ -246,7 +256,7 @@ export default function ContractAnomaly() {
       anomalyDetail: filters.anomalyDetail || undefined,
       focus: filters.focus || undefined,
     };
-    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+    params['params[dataScope]'] = filters.manager ? `user:${filters.manager}` : undefined;
     const blob = await exportContractAnomalies(params);
     triggerDownload(blob as unknown as Blob, '新签异常数据.xlsx');
   };
@@ -271,13 +281,13 @@ export default function ContractAnomaly() {
     fetchData();
   };
 
-  // C-2 选项 b：确认特殊异常 —— 合同「特殊异常确认」置已确认，本异常收口；后续系统不再为「差异金额/不能签署」原因重复报异常
+  // C-2 选项 b：确认特殊异常 —— 合同「特殊异常确认」置已确认，后续系统不再为「不能签署」原因重复报异常
   const handleConfirmSpecial = () => {
     const record = noteModalRecord;
     if (!record) return;
     modal.confirm({
       title: '确认特殊异常',
-      content: `确认后，「${record.customerName}」的「差异金额/不能签署」类异常将被豁免，系统不再为这两类原因重复生成异常（其他原因仍会照常生成）。是否继续？`,
+      content: `确认后，「${record.customerName}」的「不能签署」类异常将被豁免，系统不再为该原因重复生成异常（其他原因仍会照常生成）。是否继续？`,
       okText: '确认特殊异常', cancelText: '取消',
       onOk() {
         return confirmSpecialAnomaly(record.id).then(() => {
@@ -339,11 +349,11 @@ export default function ContractAnomaly() {
       sorter: (a, b) => (a.signDate || '').localeCompare(b.signDate || ''),
     },
     {
-      title: '预计维护金额', dataIndex: 'estimatedAmount', width: colWidths.estimatedAmount, align: 'right',
+      title: '预测维护金额', dataIndex: 'estimatedAmount', width: colWidths.estimatedAmount, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
     },
     {
-      title: '实际签署金额', dataIndex: 'actualAmount', width: colWidths.actualAmount, align: 'right',
+      title: '预计/实际签署金额', dataIndex: 'actualAmount', width: colWidths.actualAmount, align: 'right',
       render: (v: number) => v != null ? Number(v).toLocaleString() : '-',
     },
     {
@@ -426,7 +436,7 @@ export default function ContractAnomaly() {
               提交
             </Button>
           )}
-          {canNote && record.status === '已提交' && (
+          {canNote && !isDelegatedRow(record) && record.status === '已提交' && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>
               处理
             </Button>
@@ -460,39 +470,28 @@ export default function ContractAnomaly() {
     <div className="semi-contract-page">
       <div ref={searchCardRef} className="semi-contract-sticky-search">
         <Card className="semi-contract-filter-card" shadows="hover">
-          <div className="semi-contract-filter-grid">
-            <label className="semi-contract-filter-item">
-              <span>客户名称</span>
+          <SemiFilterGrid>
+            <SemiFilterItem label="客户名称" name="customerName">
               <Input
                 placeholder="请输入客户名称"
                 showClear
                 value={filters.customerName}
                 onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))}
               />
-            </label>
-            <label className="semi-contract-filter-item">
-              <span>客户经理</span>
-              <Select
-                placeholder="全部"
-                showClear
-                filter
-                value={filters.manager}
-                onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeStringValue(value) }))}
-                optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
-              />
-            </label>
-            <label className="semi-contract-filter-item">
-              <span>关注标识</span>
+            </SemiFilterItem>
+            <SemiFilterItem label="客户经理">
+              <ManagerFilter value={filters.manager} options={managers} onChange={(value) => setFilters((prev) => ({ ...prev, manager: value || undefined }))} />
+            </SemiFilterItem>
+            <SemiFilterItem label="关注标识" name="focus">
               <Select
                 placeholder="全部"
                 showClear
                 value={filters.focus}
                 onChange={(value) => setFilters((prev) => ({ ...prev, focus: normalizeStringValue(value) }))}
-                optionList={focusOptions.map((value) => ({ label: value, value }))}
+                optionList={(configuredFilters?.focus ?? focusOptions).map((value) => ({ label: value, value }))}
               />
-            </label>
-            <label className="semi-contract-filter-item">
-              <span>异常类别</span>
+            </SemiFilterItem>
+            <SemiFilterItem label="异常类别" name="anomalyCategory">
               <Select
                 placeholder="全部"
                 showClear
@@ -500,9 +499,8 @@ export default function ContractAnomaly() {
                 onChange={(value) => setFilters((prev) => ({ ...prev, anomalyCategory: normalizeStringValue(value), anomalyDetail: undefined }))}
                 optionList={['一类', '二类', '三类'].map((value) => ({ label: value, value }))}
               />
-            </label>
-            <label className="semi-contract-filter-item">
-              <span>具体分类</span>
+            </SemiFilterItem>
+            <SemiFilterItem label="具体分类" name="anomalyDetail">
               <Select
                 placeholder="全部"
                 showClear
@@ -510,22 +508,20 @@ export default function ContractAnomaly() {
                 onChange={(value) => setFilters((prev) => ({ ...prev, anomalyDetail: normalizeStringValue(value) }))}
                 optionList={[
                   ...(filters.anomalyCategory
-                    ? (ANOMALY_DETAIL_MAP[filters.anomalyCategory] || [])
+                    ? filterValues(filters.anomalyCategory).flatMap(category => ANOMALY_DETAIL_MAP[category] || [])
                     : Object.values(ANOMALY_DETAIL_MAP).flat()),
                   '未分类',
                 ].map((value) => ({ label: value, value }))}
               />
-            </label>
-          </div>
+            </SemiFilterItem>
+          </SemiFilterGrid>
 
-          <div className="semi-contract-toolbar">
-            <div className="semi-contract-action-group">
+          <SemiToolbar actions={<>
               <Button theme="solid" type="primary" icon={<IconSearch />} onClick={handleSearch}>查询</Button>
               <Button theme="light" type="secondary" icon={<IconExport />} onClick={handleExport}>导出</Button>
               <Button theme="light" type="secondary" loading={loading} onClick={handleGenerate}>生成异常</Button>
               <Button theme="solid" type="primary" disabled={!selectedRowKeys.length} onClick={handleBatchSubmit}>批量处理</Button>
-            </div>
-            <div className="semi-contract-freeze-control">
+            </>} freeze={<>
               <ColumnFreezeControl
                 options={freezeOptions}
                 value={draftFrozenColumnKeys}
@@ -533,13 +529,12 @@ export default function ContractAnomaly() {
                 onChange={setDraftFrozenColumnKeys}
                 onConfirm={confirmFrozenColumns}
               />
-            </div>
-          </div>
+            </>} />
         </Card>
       </div>
 
       <Card className="semi-contract-table-card" shadows="hover">
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
           columns={columns}

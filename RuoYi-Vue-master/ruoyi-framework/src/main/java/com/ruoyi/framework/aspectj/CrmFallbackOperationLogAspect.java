@@ -151,6 +151,7 @@ public class CrmFallbackOperationLogAspect
         String uri = normalizeUri(request);
         return "/login".equals(uri)
                 || "/logout".equals(uri)
+                || ("POST".equals(method) && uri.startsWith("/crm/departmentReport/read/"))
                 || uri.startsWith("/crm/operation-log")
                 || uri.startsWith("/monitor/operlog");
     }

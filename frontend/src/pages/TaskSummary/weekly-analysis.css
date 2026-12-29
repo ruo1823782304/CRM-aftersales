@@ -16,6 +16,62 @@
   margin-bottom: 16px;
 }
 
+.forecast-fill-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  white-space: nowrap;
+  min-height: 40px;
+  margin-bottom: 8px;
+}
+
+.forecast-fill-title {
+  flex: none;
+  margin-right: 12px;
+  color: #1677ff;
+  font-weight: 600;
+}
+
+.forecast-fill-upload,
+.forecast-fill-actions {
+  flex: none;
+}
+
+.forecast-fill-filter-row {
+  margin-bottom: 12px;
+  overflow-x: auto;
+}
+
+.forecast-fill-filter-row > .semi-contract-filter-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 0;
+}
+
+.forecast-fill-filter-row .semi-contract-filter-item {
+  flex: 1 0 160px;
+  min-width: 160px;
+}
+
+.forecast-fill-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.forecast-fill-workspace .forecast-fill-card {
+  padding: 12px;
+}
+
+.forecast-fill-card > .ant-tabs > .ant-tabs-nav {
+  margin-bottom: 8px;
+}
+
 .weekly-filter-input {
   width: 160px;
 }
@@ -227,14 +283,46 @@
   cursor: default;
 }
 
-.weekly-analysis-page .forecast-progress-table .forecast-parent-row > td,
-.weekly-analysis-page .forecast-progress-table .forecast-parent-row .ant-btn {
-  font-weight: 700;
-}
-
 .weekly-analysis-page .forecast-progress-table .forecast-child-row > td,
 .weekly-analysis-page .forecast-progress-table .forecast-child-row .ant-btn {
   font-weight: 400;
+}
+
+.weekly-analysis-page .forecast-progress-table .ant-table-thead > tr > th {
+  background: #f2f2f2 !important;
+  color: #111 !important;
+  font-weight: 700;
+}
+
+.weekly-analysis-page .forecast-progress-table .forecast-primary-row > td {
+  background: #dceaf7 !important;
+  color: #111 !important;
+  font-weight: 700;
+}
+
+.weekly-analysis-page .forecast-progress-table .forecast-primary-row .ant-btn {
+  color: #111 !important;
+  font-weight: 700;
+}
+
+.weekly-analysis-page .forecast-progress-table .forecast-secondary-row > td {
+  background: #dceaf7 !important;
+  color: #0667d9 !important;
+  font-weight: 700;
+}
+
+.weekly-analysis-page .forecast-progress-table .forecast-secondary-row .ant-btn {
+  color: #0667d9 !important;
+  font-weight: 700;
+}
+
+.weekly-analysis-page .forecast-progress-table .forecast-child-row > td {
+  background: #fff !important;
+}
+
+.weekly-analysis-page .forecast-progress-table .forecast-child-row > td:not(:first-child),
+.weekly-analysis-page .forecast-progress-table .forecast-child-row .ant-btn {
+  color: #0667d9 !important;
 }
 
 .weekly-pivot-table .ant-table-row {
@@ -274,6 +362,10 @@
 
 .weekly-anomaly-matrix .subtotal-row .weekly-drilldown-number {
   font-weight: 700;
+}
+
+.weekly-anomaly-matrix .weekly-zebra-row > td {
+  background: #eef6ff !important;
 }
 
 .weekly-progress {
@@ -327,4 +419,26 @@
   .weekly-summary-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* 固定列表头使用实色，避免横向滚动时其他列的文字透出。 */
+.forecast-analysis-page .ant-table-thead > tr > .ant-table-cell-fix-left,
+.forecast-analysis-page .ant-table-thead > tr > .ant-table-cell-fix-right {
+  background: #fafbfc !important;
+}
+
+/* 预测分析金额强调仅限本页面，不影响其他分析表格。 */
+.forecast-analysis-page .forecast-summary-values-table .ant-table-tbody > tr > td:not(:first-child),
+.forecast-analysis-page .forecast-summary-values-table .ant-table-summary > tr > td:not(:first-child),
+.forecast-analysis-page .forecast-summary-values-table .ant-btn-link {
+  color: #0667d9;
+  font-weight: 400;
+}
+
+/* 第二张预测收入表与第一张预测进度表共用配色，合计行保持汇总强调。 */
+.forecast-analysis-page .forecast-progress-table .forecast-income-summary-total-row > td,
+.forecast-analysis-page .forecast-progress-table .forecast-income-summary-total-row:hover > td {
+  background: #dceaf7 !important;
+  color: #111111 !important;
+  font-weight: 700 !important;
 }

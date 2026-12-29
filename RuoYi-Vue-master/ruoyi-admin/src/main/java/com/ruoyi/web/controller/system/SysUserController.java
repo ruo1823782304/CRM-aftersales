@@ -1,5 +1,6 @@
 package com.ruoyi.web.controller.system;
 
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.util.List;
 import java.util.stream.Collectors;
 import jakarta.servlet.http.HttpServletResponse;
@@ -60,7 +61,19 @@ public class SysUserController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(SysUser user)
     {
-        startPage();
+        String sortField = com.ruoyi.common.utils.ServletUtils.getParameter("orderByColumn");
+        if ("deptName".equals(sortField) || "groupName".equals(sortField))
+        {
+            // Match the same scoped department tree used by the list's display labels.
+            String ids = deptService.selectDeptList(new SysDept()).stream().map(SysDept::getDeptId)
+                .filter(java.util.Objects::nonNull).map(String::valueOf).collect(Collectors.joining(","));
+            String group = ids.isEmpty() ? "false" : "d.dept_id in (" + ids + ") and d.parent_id in (" + ids
+                + ") and (select parent_id from sys_dept where dept_id=d.parent_id) in (" + ids + ")";
+            CrmRecordSort.startPage("user", java.util.Map.of(
+                "deptName", "case when " + group + " then (select dept_name from sys_dept where dept_id=d.parent_id) else d.dept_name end",
+                "groupName", "case when " + group + " then d.dept_name else null end"));
+        }
+        else CrmRecordSort.startPage("user");
         List<SysUser> list = userService.selectUserList(user);
         return getDataTable(list);
     }

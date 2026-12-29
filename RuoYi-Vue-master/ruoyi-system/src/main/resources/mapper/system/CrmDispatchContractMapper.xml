@@ -94,19 +94,19 @@
     <update id="update" parameterType="com.ruoyi.system.domain.CrmDispatchContract">
         update crm_dispatch_contract
         <set>
-            <if test="focus != null"> focus = #{focus},</if>
-            <if test="responsible != null"> responsible = #{responsible},</if>
+            <if test="focus != null or _parameter.isFieldCleared('focus')"> focus = #{focus},</if>
+            <if test="responsible != null or _parameter.isFieldCleared('responsible')"> responsible = #{responsible},</if>
             <if test="responsibleUserId != null"> responsible_user_id = #{responsibleUserId},</if>
-            <if test="customerName != null"> customer_name = #{customerName},</if>
-            <if test="canSign != null"> can_sign = #{canSign},</if>
-            <if test="signDate != null"> sign_date = #{signDate},</if>
-            <if test="estimatedAmount != null"> estimated_amount = #{estimatedAmount},</if>
-            <if test="actualAmount != null"> actual_amount = #{actualAmount},</if>
-            <if test="diffAmount != null"> diff_amount = #{diffAmount},</if>
-            <if test="maintainStart != null"> maintain_start = #{maintainStart},</if>
-            <if test="maintainEnd != null"> maintain_end = #{maintainEnd},</if>
-            <if test="currentStatus != null"> current_status = #{currentStatus},</if>
-            <if test="taskYear != null"> task_year = #{taskYear},</if>
+            <if test="customerName != null or _parameter.isFieldCleared('customerName')"> customer_name = #{customerName},</if>
+            <if test="canSign != null or _parameter.isFieldCleared('canSign')"> can_sign = #{canSign},</if>
+            <if test="signDate != null or _parameter.isFieldCleared('signDate')"> sign_date = #{signDate},</if>
+            <if test="estimatedAmount != null or _parameter.isFieldCleared('estimatedAmount')"> estimated_amount = #{estimatedAmount},</if>
+            <if test="actualAmount != null or _parameter.isFieldCleared('actualAmount')"> actual_amount = #{actualAmount},</if>
+            <if test="diffAmount != null or _parameter.isFieldCleared('diffAmount')"> diff_amount = #{diffAmount},</if>
+            <if test="maintainStart != null or _parameter.isFieldCleared('maintainStart')"> maintain_start = #{maintainStart},</if>
+            <if test="maintainEnd != null or _parameter.isFieldCleared('maintainEnd')"> maintain_end = #{maintainEnd},</if>
+            <if test="currentStatus != null or _parameter.isFieldCleared('currentStatus')"> current_status = #{currentStatus},</if>
+            <if test="taskYear != null or _parameter.isFieldCleared('taskYear')"> task_year = #{taskYear},</if>
             update_time = now()
         </set>
         where id = #{id}
@@ -135,6 +135,7 @@
         </choose>
         where customer_name = #{customerName}
           and product_mode = #{productMode}
+          and (focus is null or focus &lt;&gt; '已完成')
           <if test="contractNo != null and contractNo != ''"> and contract_no = #{contractNo}</if>
     </update>
 

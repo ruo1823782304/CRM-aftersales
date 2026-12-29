@@ -16,6 +16,9 @@ public interface ICrmCustomerServiceDoneService
 
     int insert(CrmCustomerServiceDone done);
 
+    /** Excel 导入专用：仅周五 01:00 后重算周归属字段。 */
+    int importRow(CrmCustomerServiceDone done);
+
     int update(CrmCustomerServiceDone done);
 
     int deleteByIds(Long[] ids);

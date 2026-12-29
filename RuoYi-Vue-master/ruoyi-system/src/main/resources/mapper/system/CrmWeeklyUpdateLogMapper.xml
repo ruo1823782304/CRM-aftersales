@@ -12,6 +12,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="weekKey"     column="week_key"     />
         <result property="recordCount" column="record_count" />
         <result property="hasChange"   column="has_change"   />
+        <result property="promotionSnapshot" column="promotion_snapshot"/>
         <result property="submitted"   column="submitted"    />
         <result property="submitTime"  column="submit_time"  />
         <result property="updateTime"  column="update_time"  />
@@ -31,6 +32,25 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <insert id="insertCrmWeeklyUpdateLog" parameterType="CrmWeeklyUpdateLog" useGeneratedKeys="true" keyProperty="id">
         insert into crm_weekly_update_log (user_id, user_name, module_type, week_key, record_count, has_change, submitted, submit_time, create_time, update_time)
         values (#{userId}, #{userName}, #{moduleType}, #{weekKey}, #{recordCount}, #{hasChange}, #{submitted}, #{submitTime}, now(), now())
+    </insert>
+
+    <insert id="ensureSubmissionLog" parameterType="CrmWeeklyUpdateLog">
+        insert into crm_weekly_update_log (user_id,user_name,module_type,week_key,record_count,has_change,submitted)
+        values (#{userId},#{userName},#{moduleType},#{weekKey},0,0,0)
+        on duplicate key update id=id
+    </insert>
+    <select id="selectSubmissionForUpdate" parameterType="CrmWeeklyUpdateLog" resultMap="CrmWeeklyUpdateLogResult">
+        select * from crm_weekly_update_log where user_id=#{userId} and module_type=#{moduleType} and week_key=#{weekKey} for update
+    </select>
+    <update id="savePromotionSubmission">
+        update crm_weekly_update_log set submitted=1, submit_time=now(), promotion_snapshot=#{promotionSnapshot}, update_time=now()
+        where id=#{id}
+    </update>
+
+    <insert id="saveCustomerServiceSubmission">
+        insert into crm_customer_service_submission(user_id, submission_date, submit_time, snapshot_json)
+        values (#{userId}, date(utc_timestamp() + interval 8 hour), utc_timestamp() + interval 8 hour, #{snapshot})
+        on duplicate key update submit_time = values(submit_time), snapshot_json = values(snapshot_json)
     </insert>
 
     <update id="updateCrmWeeklyUpdateLog" parameterType="CrmWeeklyUpdateLog">

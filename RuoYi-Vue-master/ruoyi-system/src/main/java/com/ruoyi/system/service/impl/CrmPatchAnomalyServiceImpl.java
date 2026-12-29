@@ -95,8 +95,8 @@ public class CrmPatchAnomalyServiceImpl implements ICrmPatchAnomalyService
      * 2. 已推送但接收人未确认（二级）
      */
     @Override
-    @Scheduled(cron = "0 15 1 * * ?")
-    public void generateAnomalies()
+    @Scheduled(cron = "0 0 9 * * MON", zone = "Asia/Shanghai")
+    public synchronized void generateAnomalies()
     {
         // 1. 清理孤儿异常记录（补丁已被删除但异常记录残留）
         anomalyMapper.deleteOrphaned();
@@ -132,13 +132,13 @@ public class CrmPatchAnomalyServiceImpl implements ICrmPatchAnomalyService
      */
     private String[] classifyPatch(CrmPatch p)
     {
-        if (p.getSuggestUpdateTime() != null && p.getPatchPushTime() == null) {
+        if (p.getSuggestUpdateTime() != null && (p.getPushStatusLabel() == null || CrmPatch.NOT_PUSHED.equals(p.getPushStatusLabel()))) {
             LocalDate suggest = p.getSuggestUpdateTime().toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
             if (suggest.isBefore(LocalDate.now())) {
                 return new String[]{"一类", "建议更新日期截止前仍未推送补丁"};
             }
         }
-        if (p.getPatchPushTime() != null && !"是".equals(p.getReceiverConfirmed())) {
+        if (CrmPatch.PUSHED.equals(p.getPushStatusLabel()) && !"是".equals(p.getReceiverConfirmed())) {
             return new String[]{"二类", "补丁推送但未跟客户二次确认"};
         }
         return null;

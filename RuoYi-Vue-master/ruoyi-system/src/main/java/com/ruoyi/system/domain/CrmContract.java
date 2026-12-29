@@ -46,58 +46,62 @@ public class CrmContract extends BaseEntity
     @Excel(name = "预计签署时间", sort = 7, width = 30, dateFormat = "yyyy-MM-dd")
     private Date signDate;
 
-    /** 预计维护金额 */
-    @Excel(name = "预计维护金额", sort = 8)
+    /** 预测维护金额 */
+    @Excel(name = "预测维护金额", sort = 8)
     private BigDecimal estimatedAmount;
 
-    /** 实际签署金额 */
-    @Excel(name = "实际签署金额", sort = 9)
+    /** 预计/实际签署金额 */
+    @Excel(name = "预计/实际签署金额", sort = 9)
     private BigDecimal actualAmount;
 
     /** 差异金额 */
     @Excel(name = "差异金额", sort = 10)
     private BigDecimal diffAmount;
 
+    /** 本年预计开票金额 */
+    @Excel(name = "本年预计开票金额", sort = 11)
+    private BigDecimal annualInvoiceAmount;
+
     /** 维护开始时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "维护开始时间", sort = 11, width = 30, dateFormat = "yyyy-MM-dd")
+    @Excel(name = "维护开始时间", sort = 12, width = 30, dateFormat = "yyyy-MM-dd")
     private Date maintainStart;
 
     /** 维护结束时间 */
     @JsonFormat(pattern = "yyyy-MM-dd")
-    @Excel(name = "维护结束时间", sort = 12, width = 30, dateFormat = "yyyy-MM-dd")
+    @Excel(name = "维护结束时间", sort = 13, width = 30, dateFormat = "yyyy-MM-dd")
     private Date maintainEnd;
 
     /** 90D 任务是否完成 */
-    @Excel(name = "90D 任务是否完成", sort = 13)
+    @Excel(name = "90D 任务是否完成", sort = 14)
     private String task90d;
 
     /** 60D 任务是否完成 */
-    @Excel(name = "60D 任务是否完成", sort = 14)
+    @Excel(name = "60D 任务是否完成", sort = 15)
     private String task60d;
 
     /** 30D 任务是否完成 */
-    @Excel(name = "30D 任务是否完成", sort = 15)
+    @Excel(name = "30D 任务是否完成", sort = 16)
     private String task30d;
 
     /** 0D 任务是否完成 */
-    @Excel(name = "0D 任务是否完成", sort = 16)
+    @Excel(name = "0D 任务是否完成", sort = 17)
     private String task0d;
 
     /** 目前进度 */
-    @Excel(name = "目前进度", sort = 17)
+    @Excel(name = "目前进度", sort = 18)
     private String currentStatus;
 
     /** 合同编号 */
-    @Excel(name = "合同编号", sort = 18)
+    @Excel(name = "合同编号", sort = 19)
     private String contractNo;
 
     /** 签署金额变更方向(增加/减少/相等) —— 系统自动计算 */
-    @Excel(name = "签署金额变更方向", sort = 19)
+    @Excel(name = "签署金额变更方向", sort = 20)
     private String amountChangeDirection;
 
     /** 签署金额变更原因 —— 用户填写，年底对账用 */
-    @Excel(name = "签署金额变更原因", sort = 20)
+    @Excel(name = "签署金额变更原因", sort = 21)
     private String amountChangeReason;
 
     /** 特殊异常确认(无需确认/已确认) —— 列表默认隐藏 */
@@ -146,6 +150,9 @@ public class CrmContract extends BaseEntity
 
     public void setDiffAmount(BigDecimal diffAmount) { this.diffAmount = diffAmount; }
     public BigDecimal getDiffAmount()        { return diffAmount; }
+
+    public void setAnnualInvoiceAmount(BigDecimal annualInvoiceAmount) { this.annualInvoiceAmount = annualInvoiceAmount; }
+    public BigDecimal getAnnualInvoiceAmount() { return annualInvoiceAmount; }
 
     public void setMaintainStart(Date maintainStart) { this.maintainStart = maintainStart; }
     public Date getMaintainStart()           { return maintainStart; }
@@ -202,6 +209,7 @@ public class CrmContract extends BaseEntity
             .append("estimatedAmount", getEstimatedAmount())
             .append("actualAmount", getActualAmount())
             .append("diffAmount", getDiffAmount())
+            .append("annualInvoiceAmount", getAnnualInvoiceAmount())
             .append("maintainStart", getMaintainStart())
             .append("maintainEnd", getMaintainEnd())
             .append("task90d", getTask90d())

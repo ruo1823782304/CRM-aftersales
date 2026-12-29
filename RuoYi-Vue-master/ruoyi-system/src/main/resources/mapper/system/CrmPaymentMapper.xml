@@ -18,13 +18,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="weeklyStatus"          column="weekly_status"    />
         <result property="needChange"            column="need_change"    />
         <result property="generateChange"        column="generate_change"    />
+        <result property="latestChangeStatus"   column="latest_change_status" />
+        <result property="changeRevocable"     column="change_revocable"     />
         <result property="expectedChangeTime"    column="expected_change_time"    />
         <result property="changeReason"          column="change_reason"    />
         <result property="changeCount"           column="change_count"    />
         <result property="cumulativeChangeTime"  column="cumulative_change_time"    />
         <result property="focus"                 column="focus"    />
+        <result property="expectedPaymentTime"   column="expected_payment_time"    />
         <result property="paymentDueDate"        column="payment_due_date"    />
-        <result property="actualPaymentTime"     column="actual_payment_time"    />
         <result property="contractNo"            column="contract_no"    />
         <result property="contractName"          column="contract_name"    />
         <result property="contractAmount"        column="contract_amount"    />
@@ -37,13 +39,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="selectCrmPaymentVo">
-        select id, customer_name, payment_type, payment_round, amount, paid_amount,
-               paid, payment_date, responsible, responsible_user_id, weekly_status,
-               need_change, generate_change, expected_change_time, change_reason, change_count,
-               cumulative_change_time, focus, payment_due_date, actual_payment_time,
+        select p.id, p.customer_name, p.payment_type, p.payment_round, p.amount, p.paid_amount,
+               p.paid, p.payment_date, p.responsible, p.responsible_user_id, p.weekly_status,
+               p.need_change, p.generate_change,
+               (SELECT cx.status FROM crm_payment_change cx WHERE cx.payment_id = p.id
+                ORDER BY cx.change_count DESC, cx.id DESC LIMIT 1) AS latest_change_status,
+               CASE WHEN EXISTS (SELECT 1 FROM crm_payment_change cx
+                                 WHERE cx.payment_id = p.id AND cx.status IN ('待提交', '待审批'))
+                    THEN 0 ELSE 1 END AS change_revocable,
+               p.expected_change_time, p.change_reason, p.change_count,
+               cumulative_change_time, focus, expected_payment_time, payment_due_date,
                contract_no, contract_name, contract_amount, payment_condition,
                invoice_time, first_payment_time, remark, create_time, update_time
-        from crm_payment
+        from crm_payment p
     </sql>
 
     <select id="selectCrmPaymentList" parameterType="CrmPayment" resultMap="CrmPaymentResult">
@@ -56,6 +64,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="needChange != null and needChange != ''"> and need_change = #{needChange}</if>
             <if test="generateChange != null and generateChange != ''"> and generate_change = #{generateChange}</if>
             <if test="focus != null and focus != ''"> and FIND_IN_SET(focus, #{focus})</if>
+            <if test="expectedPaymentTime != null"> and date(expected_payment_time) = date(#{expectedPaymentTime})</if>
             <if test="(focus == null or focus == '') and params != null and params.hideInactiveCompleted != null and params.hideInactiveCompleted">
                 and (focus is null or focus not in ('未激活', '已完成'))
             </if>
@@ -74,7 +83,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 )
             </if>
         </where>
-        order by create_time desc
+        order by payment_due_date is null, payment_due_date asc, id desc
     </select>
 
     <select id="selectCrmPaymentById" parameterType="Long" resultMap="CrmPaymentResult">
@@ -90,9 +99,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </select>
 
-    <select id="selectByPaymentRound" resultMap="CrmPaymentResult">
+    <select id="selectAllForFocusRefresh" resultMap="CrmPaymentResult">
         <include refid="selectCrmPaymentVo"/>
-        where payment_round = #{paymentRound}
+        where coalesce(focus, '') &lt;&gt; '已完成'
+    </select>
+
+    <select id="selectByBusinessKey" resultMap="CrmPaymentResult">
+        <include refid="selectCrmPaymentVo"/>
+        where customer_name = #{customerName} and payment_round = #{paymentRound}
         limit 1
     </select>
 
@@ -112,21 +126,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where payment_round in
         <foreach collection="paymentRounds" item="paymentRound" open="(" separator="," close=")">#{paymentRound}</foreach>
         and (focus is null or focus &lt;&gt; '已完成')
-        <if test="responsibleUserIdScope != null">
-            and responsible_user_id in
-            <foreach collection="responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
-        </if>
-    </update>
-
-    <!-- 已完成同步：按 payment_round 全量回写完成态 -->
-    <update id="markPaymentCompletedByPaymentRound">
-        update crm_payment
-        set paid = '是',
-            <if test="paidAmount != null">paid_amount = #{paidAmount},</if>
-            <if test="paymentDate != null">payment_date = #{paymentDate},</if>
-            focus = '已完成',
-            update_time = now()
-        where payment_round = #{paymentRound}
         <if test="responsibleUserIdScope != null">
             and responsible_user_id in
             <foreach collection="responsibleUserIdScope" item="_uid" open="(" separator="," close=")">#{_uid}</foreach>
@@ -153,8 +152,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="changeCount != null">change_count,</if>
             <if test="cumulativeChangeTime != null">cumulative_change_time,</if>
             <if test="focus != null">focus,</if>
+            <if test="expectedPaymentTime != null">expected_payment_time,</if>
             <if test="paymentDueDate != null">payment_due_date,</if>
-            <if test="actualPaymentTime != null">actual_payment_time,</if>
             <if test="contractNo != null">contract_no,</if>
             <if test="contractName != null">contract_name,</if>
             <if test="contractAmount != null">contract_amount,</if>
@@ -183,8 +182,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="changeCount != null">#{changeCount},</if>
             <if test="cumulativeChangeTime != null">#{cumulativeChangeTime},</if>
             <if test="focus != null">#{focus},</if>
+            <if test="expectedPaymentTime != null">#{expectedPaymentTime},</if>
             <if test="paymentDueDate != null">#{paymentDueDate},</if>
-            <if test="actualPaymentTime != null">#{actualPaymentTime},</if>
             <if test="contractNo != null">#{contractNo},</if>
             <if test="contractName != null">#{contractName},</if>
             <if test="contractAmount != null">#{contractAmount},</if>
@@ -201,31 +200,31 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         update crm_payment
         <trim prefix="SET" suffixOverrides=",">
             <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
-            <if test="paymentType != null">payment_type = #{paymentType},</if>
-            <if test="paymentRound != null">payment_round = #{paymentRound},</if>
-            <if test="amount != null">amount = #{amount},</if>
-            <if test="paidAmount != null">paid_amount = #{paidAmount},</if>
-            <if test="paid != null">paid = #{paid},</if>
-            <if test="paymentDate != null">payment_date = #{paymentDate},</if>
-            <if test="responsible != null">responsible = #{responsible},</if>
+            <if test="paymentType != null or _parameter.isFieldCleared('paymentType')">payment_type = #{paymentType},</if>
+            <if test="paymentRound != null or _parameter.isFieldCleared('paymentRound')">payment_round = #{paymentRound},</if>
+            <if test="amount != null or _parameter.isFieldCleared('amount')">amount = #{amount},</if>
+            <if test="paidAmount != null or _parameter.isFieldCleared('paidAmount')">paid_amount = #{paidAmount},</if>
+            <if test="paid != null or _parameter.isFieldCleared('paid')">paid = #{paid},</if>
+            <if test="paymentDate != null or _parameter.isFieldCleared('paymentDate')">payment_date = #{paymentDate},</if>
+            <if test="responsible != null or _parameter.isFieldCleared('responsible')">responsible = #{responsible},</if>
             <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
-            <if test="weeklyStatus != null">weekly_status = #{weeklyStatus},</if>
-            <if test="needChange != null">need_change = #{needChange},</if>
-            <if test="generateChange != null">generate_change = #{generateChange},</if>
+            <if test="weeklyStatus != null or _parameter.isFieldCleared('weeklyStatus')">weekly_status = #{weeklyStatus},</if>
+            <if test="needChange != null or _parameter.isFieldCleared('needChange')">need_change = #{needChange},</if>
+            <if test="generateChange != null or _parameter.isFieldCleared('generateChange')">generate_change = #{generateChange},</if>
             expected_change_time = #{expectedChangeTime},
-            <if test="changeReason != null">change_reason = #{changeReason},</if>
+            <if test="changeReason != null or _parameter.isFieldCleared('changeReason')">change_reason = #{changeReason},</if>
             change_count = #{changeCount},
             cumulative_change_time = #{cumulativeChangeTime},
-            <if test="focus != null">focus = #{focus},</if>
-            <if test="paymentDueDate != null">payment_due_date = #{paymentDueDate},</if>
-            <if test="actualPaymentTime != null">actual_payment_time = #{actualPaymentTime},</if>
-            <if test="contractNo != null">contract_no = #{contractNo},</if>
-            <if test="contractName != null">contract_name = #{contractName},</if>
-            <if test="contractAmount != null">contract_amount = #{contractAmount},</if>
-            <if test="paymentCondition != null">payment_condition = #{paymentCondition},</if>
-            <if test="invoiceTime != null">invoice_time = #{invoiceTime},</if>
-            <if test="firstPaymentTime != null">first_payment_time = #{firstPaymentTime},</if>
-            <if test="remark != null">remark = #{remark},</if>
+            <if test="focus != null or _parameter.isFieldCleared('focus')">focus = #{focus},</if>
+            expected_payment_time = #{expectedPaymentTime},
+            <if test="paymentDueDate != null or _parameter.isFieldCleared('paymentDueDate')">payment_due_date = #{paymentDueDate},</if>
+            <if test="contractNo != null or _parameter.isFieldCleared('contractNo')">contract_no = #{contractNo},</if>
+            <if test="contractName != null or _parameter.isFieldCleared('contractName')">contract_name = #{contractName},</if>
+            <if test="contractAmount != null or _parameter.isFieldCleared('contractAmount')">contract_amount = #{contractAmount},</if>
+            <if test="paymentCondition != null or _parameter.isFieldCleared('paymentCondition')">payment_condition = #{paymentCondition},</if>
+            <if test="invoiceTime != null or _parameter.isFieldCleared('invoiceTime')">invoice_time = #{invoiceTime},</if>
+            <if test="firstPaymentTime != null or _parameter.isFieldCleared('firstPaymentTime')">first_payment_time = #{firstPaymentTime},</if>
+            <if test="remark != null or _parameter.isFieldCleared('remark')">remark = #{remark},</if>
             <if test="updateTime != null">update_time = #{updateTime},</if>
         </trim>
         where id = #{id}
@@ -237,9 +236,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         AND (focus = '已超期' OR DATEDIFF(payment_due_date, CURDATE()) &lt; 7 OR change_count >= 3)
     </sql>
 
-    <!-- 变更触发条件（仅 WHERE 表达式）：需要变更。供生成与列表实时过滤复用 -->
+    <!-- 变更触发条件（仅 WHERE 表达式）：需要变更且明确选择生成。 -->
     <sql id="paymentChangeConditions">
-        need_change = '是'
+        need_change = '是' and generate_change = '是'
     </sql>
 
     <select id="selectAnomalyPayments" resultMap="CrmPaymentResult">
@@ -263,12 +262,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectIdByBusinessKey" resultType="java.lang.Long">
         select id from crm_payment
-        where customer_name = #{customerName} and contract_name = #{contractName} and payment_round = #{paymentRound}
+        where customer_name = #{customerName} and payment_round = #{paymentRound}
         limit 1
     </select>
 
-    <update id="updateGenerateChange">
-        update crm_payment set generate_change = #{v}, update_time = now() where id = #{id}
+    <update id="updatePaymentDueDate">
+        update crm_payment set payment_due_date = #{paymentDueDate}, update_time = now() where id = #{id}
     </update>
 
     <delete id="deleteCrmPaymentById" parameterType="Long">

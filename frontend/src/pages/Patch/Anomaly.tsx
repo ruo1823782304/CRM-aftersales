@@ -1,3 +1,6 @@
+import { filterValues } from '../../utils/listFilters';
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { App, Input as AntInput, Select as AntSelect, Button as AntButton, Tag, Modal, Tooltip } from '../../components/SemiAntCompat';
@@ -43,7 +46,6 @@ const defaultWidths: Record<string, number> = {
   productModule: 110,
   version: 90,
   patchVersion: 130,
-  opsPatchVersion: 140,
   patchNotifyTime: 160,
   patchPushTime: 160,
   receiver: 80,
@@ -77,7 +79,8 @@ export default function PatchAnomaly() {
   const [total, setTotal] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const { isLeader, roleLevel } = usePermission();
+  const sorting = useRecordSort(() => setPageNum(1));
+  const { isLeader, roleLevel, delegatedOwnerNames } = usePermission();
   const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState<PatchAnomalyFilterState>(() => ({
@@ -165,21 +168,24 @@ export default function PatchAnomaly() {
   useEffect(() => { getInfo().then((res: any) => setCurrentNick(res?.user?.nickName || res?.user?.userName || '')).catch(() => {}); }, []);
   // 仅"客服经理是本人"的待提交数据可由本人填写并提交（含领导自己名下的数据）；领导对下属数据只读
   // admin/系统管理员/总监：拥有全部数据的全部操作权限
-  const isSuper = ['admin', 'sysadmin', 'director'].includes(roleLevel);
-  const canEditRow = (record: any) => isSuper || (!!currentNick && record.serviceManager === currentNick);
+  const isSuper = ['admin', 'sysadmin', 'director', 'data_entry'].includes(roleLevel);
+  const isDelegatedRow = (record: any) => delegatedOwnerNames.includes(record.serviceManager);
+  const canEditRow = (record: any) => isDelegatedRow(record) || isSuper || (!!currentNick && record.serviceManager === currentNick);
 
   const fetchData = useCallback(async (page?: number, size?: number) => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
     try {
-      const params: Record<string, any> = {
+      const params: Record<string, any> = { ...sorting.query,
         customerName: filters.customerName.trim() || undefined,
         anomalyCategory: filters.anomalyCategory,
         anomalyDetail: filters.anomalyDetail,
         pageNum: page ?? pageNum,
         pageSize: size ?? pageSize,
       };
-      if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+      params['params[dataScope]'] = filters.manager ? `user:${filters.manager}` : undefined;
       const res = await listPatchAnomalies(params);
+      if (!isCurrent()) return;
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
       const cp: Record<number, string> = {};
@@ -193,10 +199,10 @@ export default function PatchAnomaly() {
       setEditingProgress(cp);
       setEditingCategory(cc);
       setEditingDetail(cd);
-    } finally { setLoading(false); }
-  }, [filters, pageNum, pageSize]);
+    } catch { /* Request errors are reported by the shared client. */ } finally { if (isCurrent()) setLoading(false); }
+  }, [sorting.query, sorting.beginRequest, filters, pageNum, pageSize]);
 
-  useEffect(() => { fetchData(); }, [pageNum, pageSize]);
+  useEffect(() => { fetchData(); }, [pageNum, pageSize, sorting.query]);
   const handleSearch = () => { setPageNum(1); fetchData(1, pageSize); };
 
   const handleSubmitProgress = async (record: any) => {
@@ -244,7 +250,7 @@ export default function PatchAnomaly() {
       anomalyCategory: filters.anomalyCategory,
       anomalyDetail: filters.anomalyDetail,
     };
-    if (filters.manager) params['params[dataScope]'] = `user:${filters.manager}`;
+    params['params[dataScope]'] = filters.manager ? `user:${filters.manager}` : undefined;
     const blob = await exportPatchAnomalies(params);
     triggerDownload(blob as unknown as Blob, '补丁异常数据.xlsx');
   };
@@ -312,7 +318,6 @@ export default function PatchAnomaly() {
     { title: '产品模块', dataIndex: 'productModule', width: 110 },
     { title: '版本', dataIndex: 'version', width: 90 },
     { title: '补丁版本编号', dataIndex: 'patchVersion', width: 130 },
-    { title: '运维补丁版本号', dataIndex: 'opsPatchVersion', width: 140 },
     { title: '补丁通知时间', dataIndex: 'patchNotifyTime', width: 160 },
     { title: '补丁推送时间', dataIndex: 'patchPushTime', width: 160 },
     { title: '接收人', dataIndex: 'receiver', width: 80 },
@@ -367,7 +372,7 @@ export default function PatchAnomaly() {
           {canEditRow(record) && record.status === '待提交' && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleSubmitProgress(record)}>提交</Button>
           )}
-          {canNote && record.status === '已提交' && (
+          {canNote && !isDelegatedRow(record) && record.status === '已提交' && (
             <Button theme="borderless" size="small" type="primary" onClick={() => handleOpenNote(record)}>处理</Button>
           )}
         </div>
@@ -398,7 +403,7 @@ export default function PatchAnomaly() {
     <SemiDataPage>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <Input
               placeholder="请输入客户名称"
               showClear
@@ -407,16 +412,9 @@ export default function PatchAnomaly() {
             />
           </SemiFilterItem>
           <SemiFilterItem label="客户经理">
-            <Select
-              placeholder="全部"
-              showClear
-              filter
-              value={filters.manager}
-              onChange={(value) => setFilters((prev) => ({ ...prev, manager: normalizeSemiValue(value) }))}
-              optionList={managers.map((m) => ({ value: String(m.userId), label: m.nickName }))}
-            />
+            <ManagerFilter value={filters.manager} options={managers} onChange={(value) => setFilters((prev) => ({ ...prev, manager: value || undefined }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="异常类别">
+          <SemiFilterItem label="异常类别" name="anomalyCategory">
             <Select
               placeholder="全部"
               showClear
@@ -425,7 +423,7 @@ export default function PatchAnomaly() {
               optionList={['一类', '二类'].map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="具体分类">
+          <SemiFilterItem label="具体分类" name="anomalyDetail">
             <Select
               placeholder="全部"
               showClear
@@ -433,7 +431,7 @@ export default function PatchAnomaly() {
               onChange={(value) => setFilters((prev) => ({ ...prev, anomalyDetail: normalizeSemiValue(value) }))}
               optionList={[
                 ...(filters.anomalyCategory
-                  ? (ANOMALY_DETAIL_MAP[filters.anomalyCategory] || [])
+                  ? filterValues(filters.anomalyCategory).flatMap(category => ANOMALY_DETAIL_MAP[category] || [])
                   : Object.values(ANOMALY_DETAIL_MAP).flat()),
                 '未分类',
               ].map((value) => ({ label: value, value }))}
@@ -462,7 +460,7 @@ export default function PatchAnomaly() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-        <FreezableTable<any>
+        <FreezableTable<any> recordSort={sorting}
           size="small"
           sticky={{ offsetHeader: searchBarH + 6 }}
           columns={resizableCols}

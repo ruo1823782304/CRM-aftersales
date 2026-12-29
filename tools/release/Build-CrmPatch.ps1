@@ -77,6 +77,10 @@ function New-TarGzipFromDirectory
 
 try
 {
+    # Fail before building if the published catalog and either migration source drift apart.
+    & python (Join-Path $repo 'scripts\check_field_schema.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Field configuration schema check failed; patch was not built' }
+
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Path $payload, $output -Force | Out-Null
 

@@ -1,3 +1,4 @@
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback } from 'react';
 import { App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, InputNumber } from 'antd';
 import { SearchOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -22,25 +23,28 @@ export default function RoleManagement() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<any>(null);
 
   const fetchData = useCallback(async () => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
     try {
-      const params = { ...form.getFieldsValue(), pageNum, pageSize };
+      const params = { ...sorting.query, ...form.getFieldsValue(), pageNum, pageSize };
       const res = await listRoles(params);
+      if (!isCurrent()) return;
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
-    } finally {
-      setLoading(false);
+    } catch { /* Request errors are reported by the shared client. */ } finally {
+      if (isCurrent()) setLoading(false);
     }
-  }, [pageNum, pageSize, form]);
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, form]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSearch = () => { setPageNum(1); fetchData(); };
-  const handleReset = () => { form.resetFields(); setPageNum(1); setTimeout(fetchData, 0); };
+  const handleReset = () => { sorting.reset(); form.resetFields(); };
 
   const handleEdit = (record: any) => {
     if (!canSystemSettings) { message.warning('无操作权限'); return; }
@@ -80,7 +84,7 @@ export default function RoleManagement() {
   ];
 
   return (
-    <Card title="角色管理">
+    <Card title="角色管理" className="crm-fixed-card">
       <Form form={form} layout="inline" style={{ marginBottom: 16 }}>
         <Form.Item name="roleName" label="角色名称">
           <Input placeholder="请输入" allowClear style={{ width: 140 }} />
@@ -100,7 +104,9 @@ export default function RoleManagement() {
       </Form>
 
       <Table
-        columns={columns}
+        className="crm-fixed-table"
+        scroll={{ y: '100%' }}
+        columns={sorting.columns(columns)}
         dataSource={dataSource}
         rowKey="roleId"
         loading={loading}

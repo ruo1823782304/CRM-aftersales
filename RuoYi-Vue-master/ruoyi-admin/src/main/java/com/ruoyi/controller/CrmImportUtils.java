@@ -1,7 +1,6 @@
 package com.ruoyi.system.controller;
 
 import java.math.BigDecimal;
-import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -9,7 +8,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
-import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.FormulaEvaluator;
+import org.apache.poi.xssf.usermodel.XSSFCell;
+import com.ruoyi.common.exception.CrmFieldValidationException;
 
 /**
  * CRM 各模块 Excel 导入的公共工具：
@@ -22,6 +24,18 @@ public final class CrmImportUtils
     private CrmImportUtils() {}
 
     private static final Pattern TOO_LONG = Pattern.compile("Data too long for column '([^']+)'");
+    private static final Pattern REQUIRED = Pattern.compile("(?:Column '([^']+)' cannot be null|Field '([^']+)' doesn't have a default value)");
+    private static final Pattern INVALID_VALUE = Pattern.compile("Incorrect (decimal|integer|double|float|date|datetime|time|string) value: '(.*?)' for column '([^']+)'", Pattern.DOTALL);
+    private static final Pattern OUT_OF_RANGE = Pattern.compile("Out of range value for column '([^']+)'");
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CrmImportUtils.class);
+    /** 读取公式计算后的显示值，供包含公式的文本列导入。 */
+    public static String cellText(Cell cell, FormulaEvaluator evaluator)
+    {
+        if (cell == null) return null;
+        String value = evaluator == null ? com.ruoyi.common.utils.poi.ExcelUtil.cellText(cell)
+            : new DataFormatter().formatCellValue(cell, evaluator).trim();
+        return value.isEmpty() ? null : value;
+    }
 
     /** 数据库列名 → 中文字段名（跨模块通用；同名列含义一致） */
     private static final Map<String, String> COLUMN_CN = new HashMap<>();
@@ -40,11 +54,15 @@ public final class CrmImportUtils
         COLUMN_CN.put("service_manager", "客服经理");
         COLUMN_CN.put("version", "版本");
         COLUMN_CN.put("patch_version", "补丁版本编号");
-        COLUMN_CN.put("ops_patch_version", "运维补丁版本号");
         COLUMN_CN.put("receiver", "接收人");
         COLUMN_CN.put("current_status", "目前进度");
         COLUMN_CN.put("focus", "关注标识");
         COLUMN_CN.put("can_sign", "是否能正常签署");
+        COLUMN_CN.put("amount_change_reason", "签署金额变更原因");
+        COLUMN_CN.put("estimated_amount", "预测维护金额");
+        COLUMN_CN.put("actual_amount", "预计/实际签署金额");
+        COLUMN_CN.put("annual_invoice_amount", "本年预计开票金额");
+        COLUMN_CN.put("diff_amount", "差异金额");
         COLUMN_CN.put("invoice_no", "发票号码");
         COLUMN_CN.put("invoice_type", "发票类型");
         COLUMN_CN.put("payment_round", "回款笔次");
@@ -56,32 +74,18 @@ public final class CrmImportUtils
         COLUMN_CN.put("remark", "备注");
     }
 
-    /**
-     * 解析日期单元格；非空但格式不正确时抛出明确提示。空单元格返回 null。
-     */
     public static Date cellDate(Cell cell, String fieldName)
     {
-        if (cell == null) return null;
-        // 列存在但留空时 POI 读出 BLANK/_NONE（非 null），按“未填写”处理，返回 null 而非报错
-        if (cell.getCellType() == CellType.BLANK || cell.getCellType() == CellType._NONE) return null;
-        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getDateCellValue();
-        }
-        if (cell.getCellType() == CellType.STRING) {
-            String s = cell.getStringCellValue().trim();
-            if (s.isEmpty()) return null;
-            String[] patterns = { "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd", "yyyy/MM/dd" };
-            for (String p : patterns) {
-                try {
-                    SimpleDateFormat f = new SimpleDateFormat(p);
-                    f.setLenient(false);
-                    return f.parse(s);
-                } catch (Exception ignored) {}
+        Date value = com.ruoyi.common.utils.poi.CrmExcelDates.read(cell, fieldName);
+        if (fieldName.startsWith("预计"))
+        {
+            try { com.ruoyi.common.utils.poi.CrmExcelDates.requireNotPast(value, fieldName); }
+            catch (IllegalArgumentException error) {
+                throw new IllegalArgumentException("工作表“" + cell.getSheet().getSheetName() + "”第" + (cell.getRowIndex() + 1)
+                    + "行，原值“" + new DataFormatter().formatCellValue(cell) + "”：" + error.getMessage(), error);
             }
-            throw new IllegalArgumentException("「" + fieldName + "」日期格式不正确：当前填写“" + s
-                    + "”，请使用 yyyy-MM-dd（例：2025-08-15），不要混入文字、时间或其他符号");
         }
-        throw new IllegalArgumentException("「" + fieldName + "」日期格式不正确，请填写形如 2025-08-15 的日期");
+        return value;
     }
 
     /**
@@ -89,13 +93,31 @@ public final class CrmImportUtils
      */
     public static BigDecimal cellDecimal(Cell cell, String fieldName)
     {
+        return cellDecimal(cell, fieldName, null);
+    }
+
+    public static BigDecimal cellDecimal(Cell cell, String fieldName, FormulaEvaluator evaluator)
+    {
         if (cell == null) return null;
+        CellType type = cell.getCellType();
+        if (type == CellType.FORMULA) {
+            if (evaluator == null) evaluator = cell.getSheet().getWorkbook().getCreationHelper().createFormulaEvaluator();
+            try { type = evaluator.evaluateFormulaCell(cell); }
+            catch (RuntimeException e) {
+                throw new IllegalArgumentException("「" + fieldName + "」公式无法计算：=" + cell.getCellFormula(), e);
+            }
+            if (type == CellType.ERROR)
+                throw new IllegalArgumentException("「" + fieldName + "」公式计算错误：=" + cell.getCellFormula()
+                    + "（" + org.apache.poi.ss.usermodel.FormulaError.forInt(cell.getErrorCellValue()).getString() + "）");
+        }
         // 列存在但留空时 POI 读出 BLANK/_NONE（非 null），按“未填写”处理，返回 null 而非报错
-        if (cell.getCellType() == CellType.BLANK || cell.getCellType() == CellType._NONE) return null;
-        if (cell.getCellType() == CellType.NUMERIC) {
+        if (type == CellType.BLANK || type == CellType._NONE) return null;
+        if (type == CellType.NUMERIC) {
+            if (cell instanceof XSSFCell xlsx && xlsx.getRawValue() != null)
+                return new BigDecimal(xlsx.getRawValue());
             return BigDecimal.valueOf(cell.getNumericCellValue());
         }
-        if (cell.getCellType() == CellType.STRING) {
+        if (type == CellType.STRING) {
             String s = cell.getStringCellValue().trim().replace(",", "");
             if (s.isEmpty()) return null;
             try {
@@ -113,22 +135,44 @@ public final class CrmImportUtils
      */
     public static String toFriendlyImportMsg(Exception e)
     {
-        // 我们自己抛出的解析异常已是中文友好提示，直接透传
-        if (e instanceof IllegalArgumentException && e.getMessage() != null) {
-            return e.getMessage();
+        CrmFieldValidationException fieldError = CrmFieldValidationException.find(e);
+        if (fieldError != null) return fieldError.getMessage();
+        StringBuilder messages = new StringBuilder();
+        Throwable root = e;
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable cause = e; cause != null && seen.add(cause); cause = cause.getCause()) {
+            if ((cause instanceof com.ruoyi.common.exception.ServiceException || cause instanceof IllegalArgumentException)
+                && !(cause instanceof NumberFormatException)
+                && cause.getMessage() != null && !cause.getMessage().isBlank()) return cause.getMessage();
+            if (cause.getMessage() != null) messages.append(cause.getMessage()).append('\n');
+            root = cause;
         }
-        String m = e.getMessage() == null ? "" : e.getMessage();
+        log.warn("CRM导入数据处理异常", e);
+        String m = messages.toString();
         Matcher tooLong = TOO_LONG.matcher(m);
         if (tooLong.find()) {
             return "「" + cn(tooLong.group(1)) + "」内容过长，超出系统长度限制，请缩短后重试";
         }
-        if (m.contains("Incorrect") && (m.contains("value") || m.contains("date") || m.contains("decimal"))) {
-            return "该行存在格式不正确的字段，请检查日期、金额等是否按要求填写";
+        Matcher required = REQUIRED.matcher(m);
+        if (required.find()) {
+            return "「" + cn(required.group(1) != null ? required.group(1) : required.group(2)) + "」不能为空，请补全后重新导入";
         }
-        if (m.contains("cannot be null") || m.contains("doesn't have a default value")) {
-            return "该行有必填字段为空，请补全后重试";
+        Matcher invalid = INVALID_VALUE.matcher(m);
+        if (invalid.find()) {
+            String advice = switch (invalid.group(1)) {
+                case "date", "datetime", "time" -> "请填写有效日期或时间";
+                case "string" -> "请检查是否含有系统不支持的字符";
+                default -> "请填写有效数字";
+            };
+            return "「" + cn(invalid.group(3)) + "」格式不正确：当前填写“" + invalid.group(2) + "”，" + advice;
         }
-        return "该行数据有误，请检查内容是否符合模板格式要求";
+        Matcher range = OUT_OF_RANGE.matcher(m);
+        if (range.find()) {
+            return "「" + cn(range.group(1)) + "」数值超出系统允许范围，请调整后重新导入";
+        }
+        if (m.contains("Duplicate entry")) return "该行数据与已有记录重复，请核对业务主键后重新导入";
+        if (root instanceof NumberFormatException) return "该行数字格式不正确，请核对金额或数字字段后重新导入";
+        return "系统处理异常（" + root.getClass().getSimpleName() + "），请联系管理员查看后台日志";
     }
 
     private static String cn(String col)

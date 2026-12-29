@@ -2,6 +2,7 @@ package com.ruoyi.system.service.impl;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -13,6 +14,7 @@ import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.ruoyi.system.domain.CrmCompletedData;
@@ -23,13 +25,17 @@ import com.ruoyi.common.core.domain.entity.SysDept;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.system.mapper.CrmForecastDataMapper;
 import com.ruoyi.system.mapper.CrmForecastUploadMapper;
+import com.ruoyi.system.mapper.CrmCustomerMapper;
 import com.ruoyi.system.mapper.SysDeptMapper;
 import com.ruoyi.system.mapper.SysUserMapper;
 import com.ruoyi.system.service.ICrmCompletedService;
 import com.ruoyi.system.service.ICrmForecastService;
 import com.ruoyi.system.utils.CrmForecastDiffUtils;
+import com.ruoyi.system.utils.CrmCompletedTemplateConfig;
 import com.ruoyi.system.utils.CrmForecastOverviewUtils;
+import com.ruoyi.system.utils.CrmNamedDataExemption;
 import com.ruoyi.system.utils.CrmRoleLevelUtils;
+import com.ruoyi.common.utils.poi.CrmExcelDates;
 
 /**
  * 月度预测Service实现
@@ -42,6 +48,9 @@ public class CrmForecastServiceImpl implements ICrmForecastService
 
     @Autowired
     private CrmForecastDataMapper dataMapper;
+
+    @Autowired
+    private CrmCustomerMapper customerMapper;
 
     @Autowired
     private ICrmCompletedService completedService;
@@ -64,34 +73,41 @@ public class CrmForecastServiceImpl implements ICrmForecastService
     private static final String GROUP_XINQIAN_INVOICE = "xinqian_invoice";
     private static final String GROUP_INCOME = "income";
     private static final List<String> MATCH_KEY_PRIORITIES = Arrays.asList(
-        "contract:", "contractRound:", "round:", "customerProduct:", "customerCategory:");
+        "invoiceRound:", "invoiceCustomer:", "contractProduct:", "contract:", "contractRound:", "round:",
+        "customerProduct:", "customerCategory:");
 
-    private static final String STATUS_UPLOADED = "已上传";
-    private static final String STATUS_CONSOLIDATED = "已汇总";
+    private static final String STATUS_SHARED = "共享快照";
     private static final ZoneId CRM_ZONE = ZoneId.of("Asia/Shanghai");
     private static final Long CUSTOMER_SERVICE_2_DEPT_ID = 201L;
 
     private static final Map<String, String> SHEET_LABELS = new LinkedHashMap<>();
     static {
-        SHEET_LABELS.put(SHEET_XINQIAN, "新签");
-        SHEET_LABELS.put(SHEET_KAIPIAO, "存量开票");
-        SHEET_LABELS.put(SHEET_HUIKUAN, "存量回款");
+        SHEET_LABELS.put(SHEET_XINQIAN, "预测新签");
+        SHEET_LABELS.put(SHEET_KAIPIAO, "预测存量开票");
+        SHEET_LABELS.put(SHEET_HUIKUAN, "预测存量回款");
     }
 
     /** 各 sheet 的列定义（与导入模板一致；含年份标签列） */
     private static final Map<String, String[]> SHEET_HEADERS = new LinkedHashMap<>();
     static {
-        SHEET_HEADERS.put(SHEET_XINQIAN, new String[]{"关注标识","客户经理","客户名称","产品模块","合同类型","预计签署时间","预计开票金额","预计维护金额","维护开始时间","维护结束时间","目前进度","年度日期","全年可确认收入","年度维护占比","合同编号"});
-        SHEET_HEADERS.put(SHEET_KAIPIAO, new String[]{"完成情况","收入","维护开始时间","维护结束时间","年底时间","款项类型","预计开票时间","应开票时间","客户名称","合同编号","合同名称","合同金额","回款笔次","支付条件","应付金额","客户经理"});
-        SHEET_HEADERS.put(SHEET_HUIKUAN, new String[]{"完成情况","款项类型","预计回款时间","应回款时间","客户名称","合同编号","合同名称","合同金额","回款笔次","支付条件","应付金额","客户经理"});
+        SHEET_HEADERS.put(SHEET_XINQIAN, new String[]{"完成情况","客户经理","客户名称","产品模块","合同类型","预计签署时间","预计开票金额","预测维护金额","维护开始时间","维护结束时间","目前进度","年度日期","全年可确认收入","年度维护占比","合同编号","年初日期","预测填报时间"});
+        SHEET_HEADERS.put(SHEET_KAIPIAO, new String[]{"完成情况","收入","维护开始时间","维护结束时间","年底时间","款项类型","预计开票时间","应开票时间","客户名称","合同编号","合同名称","合同金额","回款笔次","支付条件","应付金额","客户经理","预测填报时间"});
+        SHEET_HEADERS.put(SHEET_HUIKUAN, new String[]{"完成情况","款项类型","预计回款时间","应回款时间","客户名称","合同编号","合同名称","合同金额","回款笔次","支付条件","应付金额","客户经理","预测填报时间"});
     }
+
+    private static final Set<String> DATE_HEADERS = Set.of("预计签署时间", "维护开始时间", "维护结束时间",
+        "年度日期", "年初日期", "年底时间", "预计开票时间", "应开票时间", "预计回款时间", "应回款时间");
+    private static final Set<String> NUMBER_HEADERS = Set.of("预计开票金额", "预测维护金额", "全年可确认收入",
+        "年度维护占比", "收入", "合同金额", "应付金额");
+    private static final List<String> CONTRACT_TYPES = List.of("维护合同", "制度合同", "商务合同");
+    private static final List<String> PAYMENT_TYPES = List.of("项目尾款", "维护", "制度包", "商务");
 
     /** 各 sheet 必需列（用于表头校验，容忍年份标签列差异） */
     private static final Map<String, String[]> REQUIRED_HEADERS = new LinkedHashMap<>();
     static {
-        REQUIRED_HEADERS.put(SHEET_XINQIAN, new String[]{"客户名称","产品模块","合同类型","预计开票金额","预计维护金额","全年可确认收入","合同编号"});
-        REQUIRED_HEADERS.put(SHEET_KAIPIAO, new String[]{"完成情况","客户名称","合同编号","回款笔次","款项类型","应付金额"});
-        REQUIRED_HEADERS.put(SHEET_HUIKUAN, new String[]{"完成情况","客户名称","合同编号","回款笔次","款项类型","应付金额"});
+        REQUIRED_HEADERS.put(SHEET_XINQIAN, new String[]{"客户名称","产品模块","合同类型","预计开票金额","预测维护金额","合同编号"});
+        REQUIRED_HEADERS.put(SHEET_KAIPIAO, new String[]{"客户名称","合同编号","回款笔次","款项类型","应付金额"});
+        REQUIRED_HEADERS.put(SHEET_HUIKUAN, new String[]{"客户名称","合同编号","回款笔次","款项类型","应付金额"});
     }
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -100,12 +116,16 @@ public class CrmForecastServiceImpl implements ICrmForecastService
     // ============================ 导入 ============================
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> importData(MultipartFile file, String forecastMonth,
                                           Long userId, String userName, Long deptId)
     {
         validateForecastMonth(forecastMonth);
         validateCurrentMonth(forecastMonth, "只能导入当月预测数据，历史月份仅支持查看");
-        if (!CrmRoleLevelUtils.isLeader())
+        String roleLevel = CrmRoleLevelUtils.getCurrentRoleLevel();
+        boolean fullReplacement = com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(CrmRoleLevelUtils.getCurrentResolvedUser());
+        boolean teamIncremental = !fullReplacement && !CrmRoleLevelUtils.LEVEL_STAFF.equals(roleLevel);
+        if (!teamIncremental && !fullReplacement)
         {
             throw new RuntimeException("仅组长及以上可导入预测数据");
         }
@@ -126,23 +146,25 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                 }
             }
 
+            // 只有全局账号可替换全库快照；部门导入校验新归属和命中的旧记录。
             Set<Long> writableUserIds = writableForecastUserIds();
+            Set<String> activeCustomerNames = activeCustomerNames();
             Map<String, List<CrmForecastData>> parsed = new LinkedHashMap<>();
             for (Map.Entry<String, Sheet> entry : matched.entrySet())
             {
                 String sheetType = entry.getKey();
-                List<CrmForecastData> rows = parseSheet(entry.getValue(), sheetType, batchNo, forecastMonth, writableUserIds);
+                List<CrmForecastData> rows = parseSheet(entry.getValue(), sheetType, batchNo, forecastMonth,
+                    writableUserIds, activeCustomerNames);
                 parsed.put(sheetType, rows);
             }
 
-            boolean fullReload = CrmRoleLevelUtils.isAdmin();
-            if (fullReload)
+            if (fullReplacement)
             {
                 dataMapper.deleteByMonth(forecastMonth);
                 uploadMapper.deleteByMonth(forecastMonth);
             }
 
-            CrmForecastUpload upload = saveUploadRecord(userId, userName, deptId, batchNo,
+            CrmForecastUpload upload = saveSharedUploadRecord(userId, userName, deptId, batchNo,
                 file.getOriginalFilename(), forecastMonth);
 
             int inserted = 0;
@@ -155,7 +177,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                 {
                     row.setUploadId(upload.getId());
                 }
-                int[] counts = saveImportedRows(rows, fullReload);
+                int[] counts = saveImportedRows(rows, fullReplacement, writableUserIds);
                 inserted += counts[0];
                 updated += counts[1];
                 result.put(sheetType, rows.size());
@@ -165,7 +187,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             result.put("forecastMonth", forecastMonth);
             result.put("inserted", inserted);
             result.put("updated", updated);
-            result.put("mode", fullReload ? "fullReload" : "upsert");
+            result.put("mode", fullReplacement ? "replace_all" : "incremental");
         }
         catch (RuntimeException e)
         {
@@ -194,7 +216,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
     }
 
     private List<CrmForecastData> parseSheet(Sheet sheet, String sheetType, String batchNo, String forecastMonth,
-                                             Set<Long> writableUserIds)
+                                             Set<Long> writableUserIds, Set<String> activeCustomerNames)
         throws Exception
     {
         Row headerRow = sheet.getRow(0);
@@ -216,6 +238,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         }
 
         Map<String, CrmForecastData> rowsByKey = new LinkedHashMap<>();
+        Map<String, Integer> firstExcelRowByKey = new LinkedHashMap<>();
         int dataRowCount = 0;
         for (int r = 1; r <= sheet.getLastRowNum(); r++)
         {
@@ -223,11 +246,22 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             if (row == null) continue;
 
             boolean allEmpty = true;
+            String originalCustomerName = "";
             Map<String, Object> rowData = new LinkedHashMap<>();
             for (int c = 0; c < headers.size(); c++)
             {
-                String value = getCellStringValue(row.getCell(c));
+                Cell cell = row.getCell(c);
+                String value;
+                if (DATE_HEADERS.contains(headers.get(c)))
+                {
+                    Date date = CrmExcelDates.read(cell, headers.get(c));
+                    value = date == null ? "" : java.time.format.DateTimeFormatter
+                        .ofPattern("yyyy-MM-dd HH:mm:ss.SSS").withZone(CRM_ZONE)
+                        .format(java.time.Instant.ofEpochMilli(date.getTime()));
+                }
+                else value = getCellStringValue(cell);
                 if (value != null && !value.isEmpty()) allEmpty = false;
+                if ("客户名称".equals(headers.get(c))) originalCustomerName = getCellOriginalStringValue(cell);
                 rowData.put(headers.get(c), value);
             }
             if (allEmpty) continue;
@@ -237,10 +271,28 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             data.setBatchNo(batchNo);
             data.setForecastMonth(forecastMonth);
             data.setSheetType(sheetType);
+            String status = pickStatus(rowData);
+            try { data.setCompleteStatus(status.isEmpty() ? null : normalizeStatus(status)); }
+            catch (IllegalArgumentException error) { throw rowError(sheetType, r + 1, "完成情况", error.getMessage()); }
+            fillDenormalized(sheetType, rowData, data, r + 1, writableUserIds,
+                activeCustomerNames, originalCustomerName);
+            if (data.getCompleteStatus() == null)
+            {
+                // 全量替换删除旧行前，按同月同表业务键保留未填写的状态。
+                CrmForecastData existing = dataMapper.selectByBusinessKey(forecastMonth, sheetType, data.getBusinessKey());
+                data.setCompleteStatus(normalizeStatus(existing == null ? "" : existing.getCompleteStatus()));
+            }
+            rowData.remove("完成情况");
+            rowData.remove("完成情况(系统)");
+            rowData.remove("关注标识");
             data.setDataJson(JSON.writeValueAsString(rowData));
-            data.setCompleteStatus(normalizeStatus(pickStatus(rowData)));
-            fillDenormalized(sheetType, rowData, data, r + 1, writableUserIds);
-            rowsByKey.put(sheetType + "||" + data.getResponsibleUserId() + "||" + data.getBusinessKey(), data);
+            String importKey = sheetType + "||" + data.getBusinessKey();
+            Integer firstExcelRow = firstExcelRowByKey.putIfAbsent(importKey, r + 1);
+            if (firstExcelRow != null)
+            {
+                throw rowError(sheetType, r + 1, "业务唯一键", "与本批次第 " + firstExcelRow + " 行重复，请修正后重新导入");
+            }
+            rowsByKey.put(importKey, data);
         }
         List<CrmForecastData> rows = new ArrayList<>(rowsByKey.values());
         for (CrmForecastData row : rows)
@@ -250,61 +302,91 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         return rows;
     }
 
-    /** 状态列：优先"完成情况"，其次"关注标识" */
+    /** 兼容旧导出：系统列才是当时的有效状态，原明细列可能已过期。 */
     private String pickStatus(Map<String, Object> row)
     {
-        String s = str(row.get("完成情况"));
+        String s = str(row.get("完成情况(系统)"));
         if (!s.isEmpty()) return s;
-        return str(row.get("关注标识"));
+        return str(row.get("完成情况"));
     }
 
     private String normalizeStatus(String raw)
     {
         String s = raw == null ? "" : raw.trim();
-        if (s.isEmpty()) return STATUS_PREDICT;
-        if (s.contains("已完成")) return STATUS_DONE;
-        if (s.contains("不可")) return STATUS_CANNOT;
-        return STATUS_PREDICT;
+        return switch (s)
+        {
+            case "", "预计可完成", "预测可完成", STATUS_PREDICT -> STATUS_PREDICT;
+            case STATUS_DONE -> STATUS_DONE;
+            case STATUS_CANNOT -> STATUS_CANNOT;
+            default -> throw new IllegalArgumentException("仅可选择预测本月完成、已完成、本月不可完成，原值：" + s);
+        };
     }
 
     private void fillDenormalized(String sheetType, Map<String, Object> row, CrmForecastData data, int excelRowNum,
-                                  Set<Long> writableUserIds)
+                                  Set<Long> writableUserIds, Set<String> activeCustomerNames,
+                                  String originalCustomerName)
     {
+        try { row.put("预测填报时间", normalizeReportingTime(row.get("预测填报时间"))); }
+        catch (IllegalArgumentException error) { throw rowError(sheetType, excelRowNum, "预测填报时间", error.getMessage()); }
         String responsible = str(row.get("客户经理"));
         if (responsible.isEmpty())
         {
             throw rowError(sheetType, excelRowNum, "客户经理", "不能为空，请检查该单元格");
         }
-        SysUser manager = userMapper.selectUserByNickName(responsible);
+        SysUser manager = userMapper.selectRetainedUserByNickName(responsible);
         if (manager == null)
         {
-            throw rowError(sheetType, excelRowNum, "客户经理", "的用户不存在或已停用：" + responsible);
+            throw rowError(sheetType, excelRowNum, "客户经理", "的用户不存在或已删除：" + responsible);
         }
         if (writableUserIds != null && !writableUserIds.contains(manager.getUserId()))
         {
             throw rowError(sheetType, excelRowNum, "客户经理", "超出当前用户可导入范围：" + responsible);
         }
 
-        data.setCustomerName(str(row.get("客户名称")));
+        try { data.setCustomerName(com.ruoyi.system.utils.CrmCustomerNames.require(str(row.get("客户名称")))); }
+        catch (com.ruoyi.common.exception.ServiceException error) { throw rowError(sheetType, excelRowNum, "客户名称", error.getMessage()); }
+        row.put("客户名称", data.getCustomerName());
+        if (!activeCustomerNames.contains(data.getCustomerName()))
+        {
+            throw rowError(sheetType, excelRowNum, "客户名称",
+                "不存在于有效客户主数据，原始值：" + originalCustomerName);
+        }
         data.setResponsible(manager.getNickName());
         data.setResponsibleUserId(manager.getUserId());
         data.setResponsibleDeptId(manager.getDeptId());
+        String contractType = str(row.get("合同类型"));
+        if (!contractType.isEmpty() && !CONTRACT_TYPES.contains(contractType))
+            throw rowError(sheetType, excelRowNum, "合同类型", "仅可选择维护合同、制度合同、商务合同");
         if (SHEET_XINQIAN.equals(sheetType))
         {
             data.setProductModule(str(row.get("产品模块")));
-            if (data.getCustomerName().isEmpty() || data.getProductModule().isEmpty())
-            {
-                throw rowError(sheetType, excelRowNum, "客户名称/产品模块", "不能为空，请检查对应单元格");
-            }
-            data.setBusinessKey(key(data.getCustomerName(), data.getProductModule()));
             data.setCategory(str(row.get("合同类型")));
+            String maintenanceAmountKey;
+            try
+            {
+                maintenanceAmountKey = amountKey(row.get("预测维护金额"));
+            }
+            catch (NumberFormatException e)
+            {
+                throw rowError(sheetType, excelRowNum, "预测维护金额", "必须为数字");
+            }
+            if (data.getCustomerName().isEmpty() || data.getProductModule().isEmpty()
+                || data.getCategory().isEmpty() || maintenanceAmountKey.isEmpty())
+            {
+                throw rowError(sheetType, excelRowNum, "客户名称/产品模块/合同类型/预测维护金额", "不能为空，请检查对应单元格");
+            }
+            data.setBusinessKey(key(data.getCustomerName(), data.getProductModule(), data.getCategory(), maintenanceAmountKey));
             data.setAmount(num(row.get("预计开票金额")));
-            data.setIncome(num(row.get("全年可确认收入")));
+            try { calculateXinqian(row, data); }
+            catch (IllegalArgumentException error) { throw rowError(sheetType, excelRowNum, "自动计算", error.getMessage()); }
             data.setContractNo(str(row.get("合同编号")));
             data.setPaymentRound("");
         }
         else
         {
+            String paymentType = str(row.get("款项类型"));
+            if ((excelRowNum > 0 || !paymentType.isEmpty()) && !PAYMENT_TYPES.contains(paymentType))
+                throw rowError(sheetType, excelRowNum, "款项类型", "仅可选择项目尾款、维护、制度包、商务");
             data.setProductModule("");
             data.setContractNo(str(row.get("合同编号")));
             data.setPaymentRound(str(row.get("回款笔次")));
@@ -312,7 +394,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             {
                 throw rowError(sheetType, excelRowNum, "回款笔次", "不能为空，请检查该单元格");
             }
-            data.setBusinessKey(data.getPaymentRound());
+            data.setBusinessKey(key(data.getCustomerName(), data.getPaymentRound()));
             data.setCategory(str(row.get("款项类型")));
             data.setAmount(num(row.get("应付金额")));
             data.setIncome(SHEET_KAIPIAO.equals(sheetType) ? num(row.get("收入")) : null);
@@ -326,6 +408,45 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         if (!str(row.get("客户经理")).isEmpty()) return;
         String oldHeader = SHEET_KAIPIAO.equals(sheetType) ? "开票责任人" : "回款责任人";
         row.put("客户经理", str(row.get(oldHeader)));
+    }
+
+    /** 与月度预测 Excel 的日期差口径一致；维护占比限定在 0～100%，其他合同收入保留手工值。 */
+    private void calculateXinqian(Map<String, Object> row, CrmForecastData data)
+    {
+        Date annual = CrmExcelDates.parse(str(row.get("年度日期")), "年度日期");
+        Date start = CrmExcelDates.parse(str(row.get("维护开始时间")), "维护开始时间");
+        Date yearStart = CrmExcelDates.parse(str(row.get("年初日期")), "年初日期");
+        if (yearStart == null && annual != null)
+        {
+            LocalDate firstDay = LocalDate.parse(CrmExcelDates.format(annual)).withDayOfYear(1);
+            yearStart = Date.from(firstDay.atStartOfDay(CRM_ZONE).toInstant());
+            row.put("年初日期", firstDay.toString());
+        }
+        BigDecimal ratio = null;
+        if (annual != null && start != null && yearStart != null)
+        {
+            long days = annual.getTime() - yearStart.getTime();
+            if (days <= 0) throw new IllegalArgumentException("「年度日期」必须晚于「年初日期」，原值："
+                + row.get("年度日期") + " / " + row.get("年初日期"));
+            ratio = BigDecimal.valueOf(annual.getTime() - start.getTime())
+                .divide(BigDecimal.valueOf(days), MathContext.DECIMAL128).max(BigDecimal.ZERO).min(BigDecimal.ONE);
+        }
+        row.put("年度维护占比", ratio);
+        if ("维护合同".equals(str(row.get("合同类型"))))
+        {
+            String maintenance = calculationAmount(first(row, "预测维护金额", "预计维护金额"), "预测维护金额");
+            String invoice = calculationAmount(row.get("预计开票金额"), "预计开票金额");
+            row.put("全年可确认收入", ratio == null || maintenance.isEmpty() || invoice.isEmpty() ? null
+                : new BigDecimal(maintenance).multiply(ratio).min(new BigDecimal(invoice))
+                    .divide(new BigDecimal("1.06"), MathContext.DECIMAL128));
+        }
+        data.setIncome(str(row.get("全年可确认收入")).isEmpty() ? null : num(row.get("全年可确认收入")));
+    }
+
+    private String calculationAmount(Object value, String field)
+    {
+        try { return amountKey(value); }
+        catch (NumberFormatException error) { throw new IllegalArgumentException("「" + field + "」必须为数字，原值：" + value, error); }
     }
 
     // ============================ 查询 ============================
@@ -358,6 +479,12 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             col.put("title", h);
             col.put("dataIndex", h);
             col.put("key", h);
+            if ("完成情况".equals(h)) col.put("options", String.join(",", STATUS_PREDICT, STATUS_DONE, STATUS_CANNOT));
+            if (DATE_HEADERS.contains(h)) col.put("type", "date");
+            else if (NUMBER_HEADERS.contains(h)) col.put("type", "number");
+            if ("年初日期".equals(h)) col.put("hidden", "true");
+            if ("合同类型".equals(h)) col.put("options", String.join(",", CONTRACT_TYPES));
+            if ("款项类型".equals(h)) col.put("options", String.join(",", PAYMENT_TYPES));
             cols.add(col);
         }
         return cols;
@@ -366,9 +493,148 @@ public class CrmForecastServiceImpl implements ICrmForecastService
     @Override
     public int updateStatus(Long userId, Long id, String status)
     {
-        validateCurrentRowOwnerAndMonth(userId, id, "历史月份预测数据不可修改");
+        validateEditableRowOwnerAndMonth(userId, id, "该月份预测数据已过修改期限");
+        if (str(status).isEmpty()) throw new IllegalArgumentException("完成情况不能为空");
         String normalized = normalizeStatus(status);
         return dataMapper.updateStatus(id, normalized);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int updateEditableFields(Long userId, Long id, String customerName, String productModule, String reportingTime, String contractType, String paymentType)
+    {
+        CrmForecastData row = dataMapper.selectById(id);
+        if (row == null)
+        {
+            throw new RuntimeException("预测数据不存在");
+        }
+        validateEditableMonth(row.getForecastMonth(), "该月份预测数据已过修改期限");
+        if (!canAccessForecastRow(userId, row))
+        {
+            throw new RuntimeException("无权修改该预测数据");
+        }
+
+        String normalizedCustomer = str(customerName);
+        if (normalizedCustomer.isEmpty() || !activeCustomerNames().contains(normalizedCustomer))
+        {
+            throw new RuntimeException("客户名称必须精确匹配有效客户主数据，原始值：" + (customerName == null ? "" : customerName));
+        }
+
+        String normalizedProduct = str(productModule);
+        String nextBusinessKey = row.getBusinessKey();
+        Map<String, Object> json = parse(row.getDataJson());
+        if (reportingTime != null) json.put("预测填报时间", normalizeReportingTime(reportingTime));
+        if (paymentType != null && !SHEET_XINQIAN.equals(row.getSheetType()))
+        {
+            String type = str(paymentType);
+            if (!type.isEmpty() && !PAYMENT_TYPES.contains(type))
+                throw new IllegalArgumentException("款项类型仅可选择项目尾款、维护、制度包、商务");
+            json.put("款项类型", type); row.setCategory(type);
+        }
+        if (contractType != null && SHEET_XINQIAN.equals(row.getSheetType()))
+        {
+            String type = str(contractType);
+            if (!type.isEmpty() && !CONTRACT_TYPES.contains(type))
+                throw new IllegalArgumentException("合同类型仅可选择维护合同、制度合同、商务合同");
+            if (type.isEmpty())
+                throw new IllegalArgumentException("合同类型不能为空");
+            json.put("合同类型", type);
+            row.setCategory(type);
+        }
+        json.put("客户名称", normalizedCustomer);
+        if (SHEET_XINQIAN.equals(row.getSheetType()))
+        {
+            if (normalizedProduct.isEmpty())
+            {
+                throw new RuntimeException("产品模块不能为空");
+            }
+            json.put("产品模块", normalizedProduct);
+            nextBusinessKey = key(normalizedCustomer, normalizedProduct, row.getCategory(),
+                amountKey(maintenanceAmount(json)));
+        }
+        else
+        {
+            nextBusinessKey = key(normalizedCustomer, row.getPaymentRound());
+        }
+
+        CrmForecastData conflict = dataMapper.selectByBusinessKey(
+            row.getForecastMonth(), row.getSheetType(), nextBusinessKey);
+        if (conflict != null && !Objects.equals(conflict.getId(), row.getId()))
+        {
+            throw new RuntimeException("修改后的客户/产品与现有预测数据重复，冲突数据ID：" + conflict.getId());
+        }
+
+        try
+        {
+            if (SHEET_XINQIAN.equals(row.getSheetType())) calculateXinqian(json, row);
+            row.setDataJson(JSON.writeValueAsString(json));
+        }
+        catch (Exception e)
+        {
+            throw new RuntimeException("更新预测数据失败：" + e.getMessage(), e);
+        }
+        row.setCustomerName(normalizedCustomer);
+        if (SHEET_XINQIAN.equals(row.getSheetType()))
+        {
+            row.setProductModule(normalizedProduct);
+        }
+        row.setBusinessKey(nextBusinessKey);
+        return dataMapper.updateByBusinessKey(row);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int createRow(Long userId, String userName, Long deptId, String forecastMonth, String sheetType, Map<String, Object> values)
+    {
+        if (!CrmRoleLevelUtils.isLeader()) throw new RuntimeException("仅组长及以上可新增预测数据");
+        validateForecastMonth(forecastMonth);
+        validateEditableMonth(forecastMonth, "该月份预测数据已过新增期限");
+        String[] headers = SHEET_HEADERS.get(sheetType);
+        if (headers == null || values == null) throw new IllegalArgumentException("请选择有效的预测工作表并填写数据");
+        if (!new HashSet<>(Arrays.asList(headers)).containsAll(values.keySet()))
+            throw new IllegalArgumentException("包含当前工作表不支持的字段，请刷新后重试");
+        Map<String, Object> json = new LinkedHashMap<>();
+        for (String header : headers)
+        {
+            String value = str(values.get(header));
+            if (DATE_HEADERS.contains(header))
+            {
+                Date date = CrmExcelDates.parse(value, header);
+                json.put(header, date == null ? "" : java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
+                    .withZone(CRM_ZONE).format(java.time.Instant.ofEpochMilli(date.getTime())));
+            }
+            else if (NUMBER_HEADERS.contains(header))
+            {
+                try { json.put(header, amountKey(value)); }
+                catch (NumberFormatException error) { throw new IllegalArgumentException("「" + header + "」必须为数字"); }
+            }
+            else json.put(header, value);
+        }
+        CrmForecastData row = new CrmForecastData();
+        row.setForecastMonth(forecastMonth);
+        row.setSheetType(sheetType);
+        row.setBatchNo(UUID.randomUUID().toString().replace("-", ""));
+        row.setCompleteStatus(normalizeStatus(str(json.remove("完成情况"))));
+        fillDenormalized(sheetType, json, row, 0, writableForecastUserIds(), activeCustomerNames(), str(values.get("客户名称")));
+        if (dataMapper.selectByBusinessKey(forecastMonth, sheetType, row.getBusinessKey()) != null)
+            throw new IllegalArgumentException("同月同工作表已存在相同业务主键，请编辑已有记录");
+        try { row.setDataJson(JSON.writeValueAsString(json)); }
+        catch (Exception error) { throw new IllegalArgumentException("保存预测数据失败", error); }
+        CrmForecastUpload upload = uploadMapper.selectLatestByMonth(forecastMonth);
+        if (upload == null) upload = saveSharedUploadRecord(userId, userName, deptId, row.getBatchNo(), "手工新增", forecastMonth);
+        row.setUploadId(upload.getId());
+        List<CrmForecastData> existing = dataMapper.selectByMonthAndSheet(null, forecastMonth, sheetType, null, null);
+        row.setRowIndex(existing.stream().map(CrmForecastData::getRowIndex).filter(Objects::nonNull).max(Integer::compareTo).orElse(0) + 1);
+        dataMapper.batchInsert(List.of(row));
+        return 1;
+    }
+
+    private String normalizeReportingTime(Object value)
+    {
+        String time = str(value);
+        if (!time.isEmpty() && !Set.of("月初预测", "月中预测").contains(time))
+            throw new IllegalArgumentException("预测填报时间只能选择月初预测或月中预测");
+        return time;
     }
 
     // ============================ 同步已完成 ============================
@@ -377,7 +643,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
     public Map<String, Object> syncCompleted(Long userId, String forecastMonth)
     {
         validateForecastMonth(forecastMonth);
-        validateCurrentMonth(forecastMonth, "历史月份预测数据不可同步已完成");
+        validateEditableMonth(forecastMonth, "该月份预测数据已过修改期限，不可同步已完成");
         CrmCompletedUpload completed = completedService.getLatestCurrentUpload();
         if (completed == null)
         {
@@ -394,9 +660,8 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                 Map<String, Object> json = parse(d.getDataJson());
                 LocalDate signDate = dateOf(completedSignDate(sheet, json));
                 if (signDate == null || !YearMonth.from(signDate).equals(targetMonth)) continue;
-                String customer = ("xinqian_product".equals(sheet) || "xinqian_commerce".equals(sheet))
-                    ? first(json, "实际客户名称", "客户名称") : first(json, "客户名称");
-                String product = completedXinqianSyncProduct(sheet, json);
+                String customer = CrmCompletedTemplateConfig.customerName(json);
+                String product = CrmCompletedTemplateConfig.product(json);
                 if (!customer.isEmpty() && !product.isEmpty())
                 {
                     List<String> contractNos = doneXinqian.computeIfAbsent(
@@ -431,20 +696,24 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             Map<String, Object> json = parse(d.getDataJson());
             LocalDate actualDate = dateOf(first(json, invoice ? "实开票时间" : "实回款时间"));
             if (actualDate == null || !YearMonth.from(actualDate).equals(targetMonth)) continue;
+            if (invoice)
+            {
+                LocalDate erpDate = dateOf(first(json, "ERP登记日期"));
+                if (erpDate == null || YearMonth.from(erpDate).equals(targetMonth)) continue;
+            }
             String contractNo = first(json, "合同编号");
             String round = first(json, "回款笔次");
-            if (!round.isEmpty()) set.add(key(contractNo, round));
+            if (!round.isEmpty()) set.add(invoice ? matchIdentity(round) : key(contractNo, round));
         }
         return set;
     }
 
-    /** 新签命中后同步完成状态、关注标识及已完成表中的合同编号。 */
+    /** 新签命中后同步完成状态及已完成表中的合同编号。 */
     private int flipMatchedXinqian(Long userId, String forecastMonth, Map<String, List<String>> doneRows)
     {
         int matched = 0;
         for (CrmForecastData row : selectForecastRows(userId, forecastMonth, SHEET_XINQIAN, null, null))
         {
-            if (!STATUS_PREDICT.equals(row.getCompleteStatus()) && !STATUS_DONE.equals(row.getCompleteStatus())) continue;
             String category = forecastXinqianSyncCategory(row.getCategory());
             if (category.isEmpty()) continue;
             String matchKey = xinqianSyncKey(category, row.getCustomerName(), row.getProductModule());
@@ -453,11 +722,9 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                 String contractNo = completedContractNo(row.getContractNo(), doneRows.get(matchKey));
                 Map<String, Object> json = parse(row.getDataJson());
                 boolean needsUpdate = !STATUS_DONE.equals(row.getCompleteStatus())
-                    || !STATUS_DONE.equals(str(json.get("关注标识")))
                     || !contractNo.equals(str(json.get("合同编号")))
                     || !contractNo.equals(str(row.getContractNo()));
                 if (!needsUpdate) continue;
-                json.put("关注标识", STATUS_DONE);
                 json.put("合同编号", contractNo);
                 try
                 {
@@ -488,22 +755,6 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         }
     }
 
-    private String completedXinqianSyncProduct(String sheet, Map<String, Object> json)
-    {
-        String productName = first(json, "产品名称");
-        if (!"xinqian_product".equals(sheet) && !"xinqian_commerce".equals(sheet))
-        {
-            return productName;
-        }
-        String productCode = first(json, "产品编码");
-        if (productCode.isEmpty()) return productName;
-
-        // 制度包/商务表的编码在 Excel 中常被按数字读取而丢失前导 0，恢复为预测表的“0编码-名称”格式。
-        String normalizedCode = productCode.startsWith("0") ? productCode : "0" + productCode;
-        if (productName.isEmpty()) return normalizedCode;
-        return normalizedCode + (productName.startsWith("-") ? "" : "-") + productName;
-    }
-
     private String forecastXinqianSyncCategory(String contractType)
     {
         String category = CrmForecastOverviewUtils.normalizeCategory(SHEET_XINQIAN, contractType);
@@ -526,14 +777,16 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         return completedContractNos.get(0);
     }
 
-    /** 存量命中且当前为"预测本月完成"的行翻成"已完成"，不动"本月不可完成"。 */
+    /** 实际完成事实优先，存量命中后统一改为已完成。 */
     private int flipMatchedStock(Long userId, String forecastMonth, String sheetType, Set<String> doneKeys)
     {
         int matched = 0;
         for (CrmForecastData row : selectForecastRows(userId, forecastMonth, sheetType, null, null))
         {
-            if (!STATUS_PREDICT.equals(row.getCompleteStatus())) continue;
-            if (doneKeys.contains(key(row.getContractNo(), row.getPaymentRound())))
+            if (STATUS_DONE.equals(row.getCompleteStatus())) continue;
+            String matchKey = SHEET_KAIPIAO.equals(sheetType)
+                ? matchIdentity(row.getPaymentRound()) : key(row.getContractNo(), row.getPaymentRound());
+            if (doneKeys.contains(matchKey))
             {
                 dataMapper.updateStatus(row.getId(), STATUS_DONE);
                 matched++;
@@ -549,6 +802,8 @@ public class CrmForecastServiceImpl implements ICrmForecastService
     {
         validateForecastMonth(forecastMonth);
         List<CrmForecastData> rows = selectForecastRows(userId, forecastMonth, null, managerUserIds, deptIds);
+        CompletionMatchResult completionMatches = matchCompletedRows(rows,
+            completedProgressRows(userId, forecastMonth, managerUserIds, deptIds));
 
         Map<String, LinkedHashMap<String, BigDecimal[]>> groups = progressGroups();
         BigDecimal[] income = zero4();
@@ -579,7 +834,28 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             if (row.getIncome() != null) addByStatus(income, row.getCompleteStatus(), row.getIncome());
         }
 
-        for (CompletedProgressRow row : completedOutsideRows(userId, forecastMonth, managerUserIds, deptIds, rows))
+        // 开票的“预测-已完成”按已完成开票的 ERP 月份和业务键实时匹配，不再只看预测状态。
+        for (BigDecimal[] slot : groups.get(SHEET_KAIPIAO).values()) slot[1] = BigDecimal.ZERO;
+        for (BigDecimal[] slot : groups.get(GROUP_XINQIAN_INVOICE).values()) slot[1] = BigDecimal.ZERO;
+        for (CrmForecastData row : rows)
+        {
+            if (SHEET_KAIPIAO.equals(row.getSheetType())
+                && !completionMatches.matchedRows(SHEET_KAIPIAO, row.getId()).isEmpty())
+            {
+                String category = CrmForecastOverviewUtils.normalizeCategory(SHEET_KAIPIAO, row.getCategory());
+                groups.get(SHEET_KAIPIAO).computeIfAbsent(category, k -> zero5())[1] =
+                    groups.get(SHEET_KAIPIAO).get(category)[1].add(forecastAmount(row));
+            }
+            if (SHEET_XINQIAN.equals(row.getSheetType())
+                && !completionMatches.matchedRows(GROUP_XINQIAN_INVOICE, row.getId()).isEmpty())
+            {
+                String category = CrmForecastOverviewUtils.normalizeNewInvoiceForecastCategory(row.getCategory());
+                groups.get(GROUP_XINQIAN_INVOICE).computeIfAbsent(category, k -> zero5())[1] =
+                    groups.get(GROUP_XINQIAN_INVOICE).get(category)[1].add(forecastNewInvoiceAmount(row));
+            }
+        }
+
+        for (CompletedProgressRow row : completionMatches.outsideRows)
         {
             LinkedHashMap<String, BigDecimal[]> categorySlots = groups.get(row.groupKey);
             if (categorySlots != null)
@@ -637,13 +913,14 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         {
             for (CrmForecastData row : forecastRows)
             {
-                if (!matchesProgressGroup(row, groupKey, categoryKey) || !matchesMetric(row.getCompleteStatus(), metricKey))
+                if (!matchesProgressGroup(row, groupKey, categoryKey))
                 {
                     continue;
                 }
                 String effectiveGroup = effectiveForecastGroup(row, groupKey);
-                details.add(forecastDetail(row, groupKey, effectiveGroup,
-                    completionMatches.matchedRows(effectiveGroup, row.getId())));
+                List<CompletedProgressRow> matchedRows = completionMatches.matchedRows(effectiveGroup, row.getId());
+                if (!matchesProgressMetric(row.getCompleteStatus(), effectiveGroup, metricKey, matchedRows)) continue;
+                details.add(forecastDetail(row, groupKey, effectiveGroup, matchedRows));
             }
         }
         if (("outsideDone".equals(metricKey) || "totalDone".equals(metricKey)) && !GROUP_INCOME.equals(groupKey))
@@ -743,7 +1020,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         BigDecimal amount;
         switch (metricKey)
         {
-            case "estimatedAmount": amount = num(json.get("预计维护金额")); break;
+            case "estimatedAmount": amount = maintenanceAmount(json); break;
             case "invoiceAmount": amount = num(json.get("预计开票金额")); break;
             case "income": amount = num(json.get(SHEET_XINQIAN.equals(row.getSheetType())
                 ? "全年可确认收入" : "收入")); break;
@@ -759,7 +1036,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         return detail;
     }
 
-    /** 新签汇总：按合同类型 → 预计维护金额 / 预计开票金额 / 全年可确认收入 */
+    /** 新签汇总：按合同类型 → 预测维护金额 / 预计开票金额 / 全年可确认收入 */
     private Map<String, Object> summarizeXinqian(Long userId, String forecastMonth, List<Long> managerUserIds, List<Long> deptIds)
     {
         Map<String, BigDecimal[]> groups = new LinkedHashMap<>();
@@ -768,7 +1045,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             Map<String, Object> json = parse(row.getDataJson());
             String category = emptyTo(row.getCategory(), "未分类");
             BigDecimal[] v = groups.computeIfAbsent(category, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
-            v[0] = v[0].add(num(json.get("预计维护金额")));
+            v[0] = v[0].add(maintenanceAmount(json));
             v[1] = v[1].add(num(json.get("预计开票金额")));
             v[2] = v[2].add(num(json.get("全年可确认收入")));
         }
@@ -785,7 +1062,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             for (int i = 0; i < 3; i++) total[i] = total[i].add(e.getValue()[i]);
         }
         Map<String, Object> table = new LinkedHashMap<>();
-        table.put("columns", Arrays.asList("合同类型", "预计维护金额", "预计开票金额", "全年可确认收入"));
+        table.put("columns", Arrays.asList("合同类型", "预测维护金额", "预计开票金额", "全年可确认收入"));
         table.put("rows", rows);
         table.put("total", Arrays.asList(total[0], total[1], total[2]));
         return table;
@@ -826,7 +1103,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
     private BigDecimal forecastAmount(CrmForecastData row)
     {
         Map<String, Object> json = parse(row.getDataJson());
-        if (SHEET_XINQIAN.equals(row.getSheetType())) return num(json.get("预计维护金额"));
+        if (SHEET_XINQIAN.equals(row.getSheetType())) return maintenanceAmount(json);
         if (SHEET_KAIPIAO.equals(row.getSheetType()) || SHEET_HUIKUAN.equals(row.getSheetType())) return num(json.get("应付金额"));
         return BigDecimal.ZERO;
     }
@@ -920,6 +1197,18 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         }
     }
 
+    private boolean matchesProgressMetric(String status, String effectiveGroup, String metricKey,
+                                          List<CompletedProgressRow> completedRows)
+    {
+        if (SHEET_KAIPIAO.equals(effectiveGroup) || GROUP_XINQIAN_INVOICE.equals(effectiveGroup))
+        {
+            boolean matched = completedRows != null && !completedRows.isEmpty();
+            if ("done".equals(metricKey) || "totalDone".equals(metricKey)) return matched;
+            if ("diff".equals(metricKey)) return !matched;
+        }
+        return matchesMetric(status, metricKey);
+    }
+
     private Map<String, Object> forecastDetail(CrmForecastData row, String requestedGroup,
                                                 String effectiveGroup,
                                                 List<CompletedProgressRow> completedRows)
@@ -970,14 +1259,6 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         return detail;
     }
 
-    private List<CompletedProgressRow> completedOutsideRows(Long userId, String forecastMonth,
-                                                            List<Long> managerUserIds, List<Long> deptIds,
-                                                            List<CrmForecastData> forecastRows)
-    {
-        return matchCompletedRows(forecastRows,
-            completedProgressRows(userId, forecastMonth, managerUserIds, deptIds)).outsideRows;
-    }
-
     private CompletionMatchResult matchCompletedRows(List<CrmForecastData> forecastRows,
                                                       List<CompletedProgressRow> completedRows)
     {
@@ -998,7 +1279,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         Set<CompletedProgressRow> consumed = Collections.newSetFromMap(new IdentityHashMap<>());
         if (forecastRows != null)
         {
-            // 先跑合同号/回款笔次等精确键，再跑客户+产品/类别兜底键，避免兜底键抢占精确匹配。
+            // 先按合同+客户+产品拆分同合同的多产品，再跑合同号/回款笔次及客户+产品等兜底键。
             for (String priority : MATCH_KEY_PRIORITIES)
             {
                 for (CrmForecastData forecastRow : forecastRows)
@@ -1017,8 +1298,16 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                             if (candidates == null) continue;
                             for (CompletedProgressRow candidate : candidates)
                             {
-                                // 同一条预测可能对应拆分后的多条开票/回款，全部视为预测内已完成。
-                                if (consumed.add(candidate)) matchedRows.add(candidate);
+                                boolean invoiceGroup = SHEET_KAIPIAO.equals(group)
+                                    || GROUP_XINQIAN_INVOICE.equals(group);
+                                // 开票采用“是否存在匹配”口径：实际记录不进预测外，同客户的预测行各自只计一次。
+                                if (invoiceGroup)
+                                {
+                                    consumed.add(candidate);
+                                    if (!matchedRows.contains(candidate)) matchedRows.add(candidate);
+                                }
+                                // 其他类别保持原来的一对一消费规则。
+                                else if (consumed.add(candidate)) matchedRows.add(candidate);
                             }
                         }
                     }
@@ -1066,9 +1355,8 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                 if (visibleNames != null && !visibleNames.contains(responsible)) continue;
                 LocalDate actualDate = dateOf(completedSignDate(sheet, json));
                 if (actualDate == null || !YearMonth.from(actualDate).equals(targetMonth)) continue;
-                String customer = ("xinqian_product".equals(sheet) || "xinqian_commerce".equals(sheet))
-                    ? first(json, "实际客户名称", "客户名称") : first(json, "客户名称");
-                String product = first(json, "产品名称");
+                String customer = CrmCompletedTemplateConfig.customerName(json);
+                String product = CrmCompletedTemplateConfig.product(json);
                 String category = completedXinqianCategory(sheet);
                 String contractNo = first(json, "合同编号");
                 BigDecimal amount = "xinqian_standard".equals(sheet)
@@ -1128,13 +1416,15 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             if (invoice)
             {
                 rawCategory = first(json, "开票类型", "开票大类", "款项类型");
-                actualGroup = isNewInvoiceType(rawCategory) ? GROUP_XINQIAN_INVOICE : SHEET_KAIPIAO;
+                actualGroup = classifyCompletedInvoiceGroup(first(json, "ERP登记日期"),
+                    targetMonth.toString(), rawCategory);
+                if (actualGroup.isEmpty()) continue;
                 category = GROUP_XINQIAN_INVOICE.equals(actualGroup)
                     ? CrmForecastOverviewUtils.normalizeNewInvoiceCompletedCategory(rawCategory)
                     : CrmForecastOverviewUtils.normalizeStockInvoiceCompletedCategory(rawCategory);
                 matchKeys = GROUP_XINQIAN_INVOICE.equals(actualGroup)
-                    ? newInvoiceMatchKeys(contractNo, customerName, category)
-                    : stockMatchKeys(contractNo, paymentRound, category, false);
+                    ? invoiceCustomerMatchKeys(customerName)
+                    : invoiceRoundMatchKeys(paymentRound);
             }
             else
             {
@@ -1148,19 +1438,28 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         }
     }
 
-    private boolean isNewInvoiceType(String invoiceType)
+    static String classifyCompletedInvoiceGroup(String erpDateValue, String forecastMonth, String invoiceType)
     {
-        String type = str(invoiceType);
-        return "新签商务开票".equals(type) || "新签维护".equals(type)
-            || "新签工单".equals(type) || "新签制度包".equals(type)
-            || type.startsWith("新签");
+        LocalDate erpDate = dateOf(erpDateValue);
+        if (erpDate == null) return "";
+        YearMonth targetMonth;
+        try { targetMonth = YearMonth.parse(forecastMonth); }
+        catch (Exception e) { return ""; }
+        if (!YearMonth.from(erpDate).equals(targetMonth)) return SHEET_KAIPIAO;
+        return isNewInvoiceType(invoiceType) ? GROUP_XINQIAN_INVOICE : "";
+    }
+
+    private static boolean isNewInvoiceType(String invoiceType)
+    {
+        String type = invoiceType == null ? "" : invoiceType.trim();
+        return Arrays.asList("新签维护", "新签工单", "新签产品推广", "新签制度包", "新签商务开票").contains(type);
     }
 
     private String completedResponsible(CrmCompletedData data, Map<String, Object> json, String sheet)
     {
+        if (Set.of("kaipiao", "huikuan").contains(sheet)) return first(json, CrmCompletedTemplateConfig.responsibleField(sheet));
         String responsible = str(data.getResponsible());
-        if (!responsible.isEmpty()) return responsible;
-        return first(json, sheet.startsWith("xinqian_") ? "客服专员" : "客户经理");
+        return responsible.isEmpty() ? first(json, "客服专员") : responsible;
     }
 
     private List<String> forecastMatchKeys(CrmForecastData row, String groupKey)
@@ -1172,14 +1471,17 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         }
         if (GROUP_XINQIAN_INVOICE.equals(groupKey))
         {
-            return newInvoiceMatchKeys(row.getContractNo(), row.getCustomerName(),
-                CrmForecastOverviewUtils.normalizeNewInvoiceForecastCategory(row.getCategory()));
+            return invoiceCustomerMatchKeys(row.getCustomerName());
         }
-        if (SHEET_KAIPIAO.equals(groupKey) || SHEET_HUIKUAN.equals(groupKey))
+        if (SHEET_KAIPIAO.equals(groupKey))
+        {
+            return invoiceRoundMatchKeys(row.getPaymentRound());
+        }
+        if (SHEET_HUIKUAN.equals(groupKey))
         {
             String category = CrmForecastOverviewUtils.normalizeCategory(groupKey, row.getCategory());
             return stockMatchKeys(row.getContractNo(), row.getPaymentRound(), category,
-                SHEET_HUIKUAN.equals(groupKey) && "标准维护".equals(category));
+                "标准维护".equals(category));
         }
         return Collections.emptyList();
     }
@@ -1188,28 +1490,23 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                                            String category)
     {
         List<String> keys = new ArrayList<>();
-        addMatchKey(keys, "contract:", category, contractNo);
+        addMatchKey(keys, "contractProduct:", category, contractNo, customerName, productName);
         addMatchKey(keys, "customerProduct:", category, customerName, productName);
-        String normalizedProduct = normalizeProductName(productName);
-        if (!normalizedProduct.equals(matchIdentity(productName)))
-        {
-            addMatchKey(keys, "customerProduct:", category, customerName, normalizedProduct);
-        }
-        // 商务新签的已完成表与预测表产品名称口径不稳定，最后按客户+商务类别兜底。
-        if ("商务".equals(category))
-        {
-            addMatchKey(keys, "customerCategory:", category, customerName);
-        }
         return keys;
     }
 
-    private List<String> newInvoiceMatchKeys(String contractNo, String customerName, String category)
+    private List<String> invoiceCustomerMatchKeys(String customerName)
     {
-        List<String> keys = new ArrayList<>();
-        addMatchKey(keys, "contract:", category, contractNo);
-        // 旧预测数据没有合同编号时，按客户+归一化类别兜底；不再把金额相等作为匹配前提。
-        addMatchKey(keys, "customerCategory:", category, customerName);
-        return keys;
+        String customer = matchIdentity(customerName);
+        return customer.isEmpty() ? Collections.emptyList()
+            : Collections.singletonList("invoiceCustomer:" + customer);
+    }
+
+    private List<String> invoiceRoundMatchKeys(String paymentRound)
+    {
+        String round = matchIdentity(paymentRound);
+        return round.isEmpty() ? Collections.emptyList()
+            : Collections.singletonList("invoiceRound:" + round);
     }
 
     private List<String> stockMatchKeys(String contractNo, String paymentRound, String category,
@@ -1248,11 +1545,6 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             .replaceAll("[\\s\\u00a0\\u3000]+", "");
     }
 
-    private String normalizeProductName(String productName)
-    {
-        return matchIdentity(productName).replaceFirst("^[a-z0-9]+[-_]+", "");
-    }
-
     private String completedXinqianCategory(String sheet)
     {
         switch (sheet)
@@ -1265,7 +1557,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         }
     }
 
-    // ============================ 差异（本月预测 vs 去年同月完成，聚焦新签） ============================
+    // ============================ 差异（本年截至当月预测 vs 去年同期累计完成，聚焦新签） ============================
 
     @Override
     public Map<String, Object> getDiff(Long userId, String forecastMonth, List<Long> managerUserIds, List<Long> deptIds)
@@ -1275,10 +1567,24 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         int year = forecastYm.getYear();
         int lastYear = year - 1;
 
-        Map<String, BigDecimal> monthForecast = forecastXinqianByCategory(userId, forecastMonth, managerUserIds, deptIds);
-        Map<String, BigDecimal> lastYearCompleted = historyXinqianByCategory(
-                userId, YearMonth.of(lastYear, forecastYm.getMonth()), managerUserIds, deptIds);
-        Map<String, Object> diff = CrmForecastDiffUtils.build(monthForecast, lastYearCompleted);
+        List<CrmForecastData> forecastRows = selectForecastRows(userId, forecastMonth, SHEET_XINQIAN, managerUserIds, deptIds);
+        Map<String, BigDecimal> monthForecast = forecastXinqianByCategory(forecastRows, false);
+        Map<String, BigDecimal> monthForecastDone = forecastXinqianByCategory(forecastRows, true);
+        YearMonth currentStart = YearMonth.of(year, 1);
+        YearMonth currentCompletedEnd = forecastYm.minusMonths(1);
+        CrmCompletedUpload currentUpload = completedService.getLatestCurrentUpload();
+        Map<String, BigDecimal> yearToDateForecast = new LinkedHashMap<>(monthForecast);
+        mergeAmounts(yearToDateForecast, completedXinqianByCategory(currentUpload, currentStart,
+            currentCompletedEnd, userId, managerUserIds, deptIds));
+        YearMonth lastYearStart = YearMonth.of(lastYear, 1);
+        YearMonth lastYearEnd = YearMonth.of(lastYear, forecastYm.getMonth());
+        CrmCompletedUpload lastYearUpload = findHistoryUpload(lastYear);
+        Map<String, BigDecimal> lastYearMonthCompleted = completedXinqianByCategory(
+            lastYearUpload, lastYearEnd, lastYearEnd, userId, managerUserIds, deptIds);
+        Map<String, BigDecimal> lastYearCompleted = completedXinqianByCategory(
+            lastYearUpload, lastYearStart, lastYearEnd, userId, managerUserIds, deptIds);
+        Map<String, Object> diff = CrmForecastDiffUtils.build(
+            monthForecast, monthForecastDone, lastYearMonthCompleted, yearToDateForecast, lastYearCompleted);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("forecastMonth", forecastMonth);
@@ -1286,6 +1592,13 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         result.put("lastYear", lastYear);
         result.put("monthLabel", year + "." + forecastYm.getMonthValue());
         result.put("lastYearMonthLabel", lastYear + "." + forecastYm.getMonthValue());
+        result.put("monthForecastLabel", year + "年" + forecastYm.getMonthValue() + "月预测");
+        result.put("lastYearMonthCompletedLabel", lastYear + "年" + forecastYm.getMonthValue() + "月已完成");
+        result.put("monthDiffLabel", "差值（" + year + "年" + forecastYm.getMonthValue() + "月预测-"
+            + lastYear + "年" + forecastYm.getMonthValue() + "月完成）");
+        result.put("forecastRangeLabel", year + "年1-" + forecastYm.getMonthValue() + "月预测（1-"
+            + Math.max(0, forecastYm.getMonthValue() - 1) + "月已完成+" + forecastYm.getMonthValue() + "月预测）");
+        result.put("lastYearRangeLabel", lastYear + "年1-" + forecastYm.getMonthValue() + "月完成");
         result.putAll(diff);
         return result;
     }
@@ -1296,7 +1609,8 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                                                     List<Long> managerUserIds, List<Long> deptIds)
     {
         validateForecastMonth(forecastMonth);
-        if (!Arrays.asList("monthForecast", "lastYearCompleted", "diff").contains(metricKey))
+        if (!Arrays.asList("monthForecast", "monthForecastDone", "monthForecastPending", "lastYearMonthCompleted", "monthDiff", "yearToDateForecast",
+            "lastYearCompleted", "diff").contains(metricKey))
         {
             throw new RuntimeException("同期差异下钻指标不正确");
         }
@@ -1307,43 +1621,67 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         }
 
         List<Map<String, Object>> details = new ArrayList<>();
-        if (!"lastYearCompleted".equals(metricKey))
+        boolean includeCurrentForecast = Arrays.asList("monthForecast", "monthForecastDone", "monthForecastPending", "monthDiff", "yearToDateForecast", "diff")
+            .contains(metricKey);
+        boolean includeCurrentCompleted = "yearToDateForecast".equals(metricKey) || "diff".equals(metricKey);
+        if (includeCurrentCompleted)
         {
-            for (CrmForecastData row : selectForecastRows(
-                userId, forecastMonth, SHEET_XINQIAN, managerUserIds, deptIds))
+            YearMonth currentMonth = YearMonth.parse(forecastMonth);
+            details.addAll(completedXinqianDetails(completedService.getLatestCurrentUpload(),
+                YearMonth.of(currentMonth.getYear(), 1), currentMonth.minusMonths(1), selectedCategory,
+                false, "本年截止上月已完成", userId, managerUserIds, deptIds));
+        }
+        if (includeCurrentForecast)
+        {
+            List<CrmForecastData> forecastRows = selectForecastRows(
+                userId, forecastMonth, SHEET_XINQIAN, managerUserIds, deptIds);
+            CompletionMatchResult matches = matchCompletedRows(forecastRows.stream()
+                .filter(row -> STATUS_DONE.equals(row.getCompleteStatus())).toList(),
+                completedProgressRows(userId, forecastMonth, managerUserIds, deptIds));
+            for (CrmForecastData row : forecastRows)
             {
-                String rowCategory = emptyTo(row.getCategory(), "未分类");
+                if ("monthForecastDone".equals(metricKey) && !STATUS_DONE.equals(row.getCompleteStatus())
+                    || "monthForecastPending".equals(metricKey) && STATUS_DONE.equals(row.getCompleteStatus())) continue;
+                String rowCategory = forecastDiffCategory(row);
                 if (!CrmForecastDiffUtils.emptyCategories().containsKey(rowCategory)
                     || (!selectedCategory.isEmpty() && !selectedCategory.equals(rowCategory)))
                 {
                     continue;
                 }
-                BigDecimal amount = num(parse(row.getDataJson()).get("预计维护金额"));
-                Map<String, Object> detail = forecastBaseDetail(row);
+                BigDecimal amount = maintenanceAmount(parse(row.getDataJson()));
+                Map<String, Object> detail = forecastDetail(row, SHEET_XINQIAN, SHEET_XINQIAN,
+                    matches.matchedRows(SHEET_XINQIAN, row.getId()));
                 detail.put("source", "本月预测");
                 detail.put("category", rowCategory);
                 detail.put("predictedAmount", amount);
-                detail.put("actualAmount", null);
                 detail.put("amount", amount);
                 details.add(detail);
             }
         }
-        if (!"monthForecast".equals(metricKey))
+        if ("lastYearMonthCompleted".equals(metricKey) || "monthDiff".equals(metricKey))
         {
             YearMonth targetMonth = YearMonth.parse(forecastMonth).minusYears(1);
-            details.addAll(historyXinqianDetails(
-                userId, targetMonth, selectedCategory, "diff".equals(metricKey),
-                managerUserIds, deptIds));
+            details.addAll(completedXinqianDetails(findHistoryUpload(targetMonth.getYear()),
+                targetMonth, targetMonth, selectedCategory, "monthDiff".equals(metricKey), "去年同月已完成",
+                userId, managerUserIds, deptIds));
+        }
+        if ("lastYearCompleted".equals(metricKey) || "diff".equals(metricKey))
+        {
+            YearMonth targetMonth = YearMonth.parse(forecastMonth).minusYears(1);
+            details.addAll(completedXinqianDetails(findHistoryUpload(targetMonth.getYear()),
+                YearMonth.of(targetMonth.getYear(), 1), targetMonth, selectedCategory,
+                "diff".equals(metricKey), "去年同期完成", userId, managerUserIds, deptIds));
         }
         return details;
     }
 
-    private Map<String, BigDecimal> historyXinqianByCategory(Long userId, YearMonth targetMonth,
-                                                              List<Long> managerUserIds, List<Long> deptIds)
+    private Map<String, BigDecimal> completedXinqianByCategory(CrmCompletedUpload upload,
+                                                               YearMonth startMonth, YearMonth endMonth,
+                                                               Long userId, List<Long> managerUserIds,
+                                                               List<Long> deptIds)
     {
-        CrmCompletedUpload upload = findHistoryUpload(userId, targetMonth.getYear());
         Map<String, BigDecimal> result = CrmForecastDiffUtils.emptyCategories();
-        if (upload == null) return result;
+        if (upload == null || endMonth.isBefore(startMonth)) return result;
         Set<String> visibleNames = visibleResponsibleNames(userId, managerUserIds, deptIds);
         for (String sheet : new String[]{"xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce"})
         {
@@ -1354,18 +1692,19 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                 LocalDate signDate = dateOf(completedSignDate(sheet, json));
                 BigDecimal amount = "xinqian_standard".equals(sheet)
                         ? num(json.get("维护金额")) : num(json.get("售卖金额"));
-                CrmForecastDiffUtils.addCompleted(result, sheet, signDate, targetMonth, amount);
+                CrmForecastDiffUtils.addCompletedRange(result, sheet, signDate, startMonth, endMonth, amount);
             }
         }
         return result;
     }
 
-    private List<Map<String, Object>> historyXinqianDetails(Long userId, YearMonth targetMonth,
-                                                             String selectedCategory, boolean negateAmount,
-                                                             List<Long> managerUserIds, List<Long> deptIds)
+    private List<Map<String, Object>> completedXinqianDetails(CrmCompletedUpload upload,
+                                                              YearMonth startMonth, YearMonth endMonth,
+                                                              String selectedCategory, boolean negateAmount,
+                                                              String source, Long userId,
+                                                              List<Long> managerUserIds, List<Long> deptIds)
     {
-        CrmCompletedUpload upload = findHistoryUpload(userId, targetMonth.getYear());
-        if (upload == null) return Collections.emptyList();
+        if (upload == null || endMonth.isBefore(startMonth)) return Collections.emptyList();
         Set<String> visibleNames = visibleResponsibleNames(userId, managerUserIds, deptIds);
         List<Map<String, Object>> details = new ArrayList<>();
         for (String sheet : new String[]{"xinqian_standard", "xinqian_product", "xinqian_work_order", "xinqian_commerce"})
@@ -1377,17 +1716,17 @@ public class CrmForecastServiceImpl implements ICrmForecastService
                 Map<String, Object> json = parse(data.getDataJson());
                 if (!isVisibleResponsible(data, json, sheet, visibleNames)) continue;
                 LocalDate signDate = dateOf(completedSignDate(sheet, json));
-                if (signDate == null || !YearMonth.from(signDate).equals(targetMonth)) continue;
+                if (signDate == null || YearMonth.from(signDate).isBefore(startMonth)
+                    || YearMonth.from(signDate).isAfter(endMonth)) continue;
                 BigDecimal actualAmount = "xinqian_standard".equals(sheet)
                     ? num(json.get("维护金额")) : num(json.get("售卖金额"));
                 Map<String, Object> detail = new LinkedHashMap<>();
                 detail.put("id", "history-" + sheet + "-" + data.getId());
-                detail.put("source", "去年同期完成");
+                detail.put("source", source);
                 detail.put("completeStatus", "已完成");
-                detail.put("customerName", ("xinqian_product".equals(sheet) || "xinqian_commerce".equals(sheet))
-                    ? first(json, "实际客户名称", "客户名称") : first(json, "客户名称"));
+                detail.put("customerName", CrmCompletedTemplateConfig.customerName(json));
                 detail.put("category", category);
-                detail.put("productOrPaymentType", first(json, "产品名称"));
+                detail.put("productOrPaymentType", CrmCompletedTemplateConfig.product(json));
                 detail.put("contractNo", first(json, "合同编号"));
                 detail.put("paymentRound", "");
                 detail.put("responsible", completedResponsible(data, json, sheet));
@@ -1406,33 +1745,47 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         {
             case "xinqian_standard": return "维护合同";
             case "xinqian_product": return "制度包";
-            case "xinqian_work_order":
+            case "xinqian_work_order": return "工单合同";
             case "xinqian_commerce": return "商务合同";
             default: return "";
         }
     }
 
-    private CrmCompletedUpload findHistoryUpload(Long userId, int year)
+    private CrmCompletedUpload findHistoryUpload(int year)
     {
         String status = "历史导入-" + year;
-        for (CrmCompletedUpload u : completedService.getUploadList(userId, null))
+        for (CrmCompletedUpload u : completedService.getUploadList(null, null))
         {
             if (status.equals(u.getStatus())) return u;
         }
         return null;
     }
 
-    private Map<String, BigDecimal> forecastXinqianByCategory(Long userId, String forecastMonth, List<Long> managerUserIds, List<Long> deptIds)
+    private void mergeAmounts(Map<String, BigDecimal> target, Map<String, BigDecimal> source)
+    {
+        if (target == null || source == null) return;
+        source.forEach((key, value) -> target.merge(key,
+            value == null ? BigDecimal.ZERO : value, BigDecimal::add));
+    }
+
+    private Map<String, BigDecimal> forecastXinqianByCategory(List<CrmForecastData> rows, boolean completedOnly)
     {
         Map<String, BigDecimal> map = CrmForecastDiffUtils.emptyCategories();
-        for (CrmForecastData row : selectForecastRows(userId, forecastMonth, SHEET_XINQIAN, managerUserIds, deptIds))
+        for (CrmForecastData row : rows)
         {
-            String category = row.getCategory() == null ? "" : row.getCategory().trim();
+            if (completedOnly && !STATUS_DONE.equals(row.getCompleteStatus())) continue;
+            String category = forecastDiffCategory(row);
             if (!map.containsKey(category)) continue;
             Map<String, Object> json = parse(row.getDataJson());
-            map.merge(category, num(json.get("预计维护金额")), BigDecimal::add);
+            map.merge(category, maintenanceAmount(json), BigDecimal::add);
         }
         return map;
+    }
+
+    private String forecastDiffCategory(CrmForecastData row)
+    {
+        String category = CrmForecastOverviewUtils.normalizeCategory(SHEET_XINQIAN, row.getCategory());
+        return "制度包".equals(category) ? category : category + "合同";
     }
 
     // ============================ 汇总 / 删除 ============================
@@ -1448,67 +1801,28 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         {
             throw new RuntimeException("仅部门经理及以上可汇总预测数据");
         }
-
-        List<Long> sourceDeptIds = normalizeConsolidateDeptIds(deptId, deptIds, level);
-        List<Long> sourceUserIds = readableForecastUserIds(userId, null, sourceDeptIds);
-        if (sourceUserIds != null)
+        CrmForecastUpload upload = uploadMapper.selectLatestByMonth(forecastMonth);
+        if (upload == null)
         {
-            sourceUserIds.remove(userId);
+            throw new RuntimeException("暂无预测数据，请先导入");
         }
-        Map<String, CrmForecastData> copiedByKey = new LinkedHashMap<>();
-        String batchNo = UUID.randomUUID().toString().replace("-", "");
-
-        if (sourceUserIds != null && !sourceUserIds.isEmpty())
-        {
-            for (String sheetType : SHEET_HEADERS.keySet())
-            {
-                for (CrmForecastData source : dataMapper.selectByMonthAndSheet(sourceUserIds, forecastMonth, sheetType, null, null))
-                {
-                    CrmForecastData target = copyForecastRow(source, batchNo);
-                    copiedByKey.put(target.getResponsibleUserId() + "||" + target.getSheetType() + "||" + target.getBusinessKey(), target);
-                }
-            }
-        }
-
-        CrmForecastUpload old = uploadMapper.selectByUploaderAndMonth(userId, forecastMonth);
-        if (old != null)
-        {
-            dataMapper.deleteByUploadId(old.getId());
-            uploadMapper.deleteByUploaderAndMonth(userId, forecastMonth);
-        }
-
-        CrmForecastUpload upload = new CrmForecastUpload();
-        upload.setUploaderId(userId);
-        upload.setUploaderName(userName);
-        upload.setDeptId(deptId);
-        upload.setBatchNo(batchNo);
-        upload.setFileName("预测汇总_" + forecastMonth);
-        upload.setForecastMonth(forecastMonth);
-        upload.setStatus(STATUS_CONSOLIDATED);
-        uploadMapper.insertCrmForecastUpload(upload);
-
         Map<String, Integer> counts = new LinkedHashMap<>();
+        int total = 0;
         for (String sheetType : SHEET_HEADERS.keySet())
         {
-            counts.put(sheetType, 0);
+            int count = selectForecastRows(userId, forecastMonth, sheetType, null, deptIds).size();
+            counts.put(sheetType, count);
+            total += count;
         }
-        int rowIndex = 0;
-        List<CrmForecastData> copied = new ArrayList<>(copiedByKey.values());
-        for (CrmForecastData row : copied)
-        {
-            row.setUploadId(upload.getId());
-            row.setRowIndex(++rowIndex);
-            counts.put(row.getSheetType(), counts.getOrDefault(row.getSheetType(), 0) + 1);
-        }
-        batchInsert(copied);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", upload.getId());
         result.put("forecastMonth", forecastMonth);
-        result.put("sourceUserCount", sourceUserIds == null ? 0 : sourceUserIds.size());
+        result.put("sourceUserCount", 0);
         result.put("missing", Collections.emptyList());
         result.put("counts", counts);
-        result.put("total", copied.size());
+        result.put("total", total);
+        result.put("mode", "shared_snapshot");
         return result;
     }
 
@@ -1530,31 +1844,10 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             {
                 continue;
             }
-            validateCurrentMonth(row.getForecastMonth(), "历史月份预测数据不可删除");
+            validateEditableMonth(row.getForecastMonth(), "该月份预测数据已过修改期限，不可删除");
+            if (!canAccessForecastRow(userId, row)) throw new com.ruoyi.common.exception.ServiceException("无权删除其他部门或不可维护的预测数据", 403);
         }
         return dataMapper.deleteByIds(ids);
-    }
-
-    private CrmForecastData copyForecastRow(CrmForecastData source, String batchNo)
-    {
-        CrmForecastData target = new CrmForecastData();
-        target.setBatchNo(batchNo);
-        target.setForecastMonth(source.getForecastMonth());
-        target.setSheetType(source.getSheetType());
-        target.setDataJson(source.getDataJson());
-        target.setCompleteStatus(source.getCompleteStatus());
-        target.setBusinessKey(source.getBusinessKey());
-        target.setResponsible(source.getResponsible());
-        target.setResponsibleUserId(source.getResponsibleUserId());
-        target.setResponsibleDeptId(source.getResponsibleDeptId());
-        target.setCustomerName(source.getCustomerName());
-        target.setProductModule(source.getProductModule());
-        target.setContractNo(source.getContractNo());
-        target.setPaymentRound(source.getPaymentRound());
-        target.setCategory(source.getCategory());
-        target.setAmount(source.getAmount());
-        target.setIncome(source.getIncome());
-        return target;
     }
 
     private String completedSignDate(String sheet, Map<String, Object> json)
@@ -1585,24 +1878,40 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         }
     }
 
-    private void validateCurrentRowOwnerAndMonth(Long userId, Long id, String historyMessage)
+    private void validateEditableMonth(String forecastMonth, String message)
+    {
+        if (!isForecastMonthEditable(forecastMonth, LocalDate.now(CRM_ZONE)))
+        {
+            throw new RuntimeException(message);
+        }
+    }
+
+    static boolean isForecastMonthEditable(String forecastMonth, LocalDate today)
+    {
+        YearMonth currentMonth = YearMonth.from(today);
+        YearMonth targetMonth = YearMonth.parse(forecastMonth);
+        return targetMonth.equals(currentMonth)
+            || (today.getDayOfMonth() <= 5 && targetMonth.equals(currentMonth.minusMonths(1)));
+    }
+
+    private void validateEditableRowOwnerAndMonth(Long userId, Long id, String historyMessage)
     {
         CrmForecastData row = dataMapper.selectById(id);
         if (row == null)
         {
             throw new RuntimeException("预测数据不存在");
         }
-        validateCurrentMonth(row.getForecastMonth(), historyMessage);
+        validateEditableMonth(row.getForecastMonth(), historyMessage);
         if (!canAccessForecastRow(userId, row))
         {
             throw new RuntimeException("无权修改该预测数据");
         }
     }
 
-    private CrmForecastUpload saveUploadRecord(Long userId, String userName, Long deptId, String batchNo,
-                                               String fileName, String forecastMonth)
+    private CrmForecastUpload saveSharedUploadRecord(Long userId, String userName, Long deptId, String batchNo,
+                                                     String fileName, String forecastMonth)
     {
-        CrmForecastUpload upload = uploadMapper.selectByUploaderAndMonth(userId, forecastMonth);
+        CrmForecastUpload upload = uploadMapper.selectLatestByMonth(forecastMonth);
         if (upload == null)
         {
             upload = new CrmForecastUpload();
@@ -1612,20 +1921,22 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             upload.setBatchNo(batchNo);
             upload.setFileName(fileName);
             upload.setForecastMonth(forecastMonth);
-            upload.setStatus(STATUS_UPLOADED);
+            upload.setStatus(STATUS_SHARED);
             uploadMapper.insertCrmForecastUpload(upload);
             return upload;
         }
+        upload.setUploaderId(userId);
         upload.setUploaderName(userName);
         upload.setDeptId(deptId);
         upload.setBatchNo(batchNo);
         upload.setFileName(fileName);
-        upload.setStatus(STATUS_UPLOADED);
+        upload.setStatus(STATUS_SHARED);
         uploadMapper.updateCrmForecastUpload(upload);
         return upload;
     }
 
-    private int[] saveImportedRows(List<CrmForecastData> rows, boolean fullReload)
+    private int[] saveImportedRows(List<CrmForecastData> rows, boolean fullReload,
+                                   Set<Long> writableUserIds)
     {
         if (rows == null || rows.isEmpty()) return new int[]{0, 0};
         if (fullReload)
@@ -1639,16 +1950,21 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         for (CrmForecastData row : rows)
         {
             CrmForecastData existing = dataMapper.selectByBusinessKey(
-                row.getForecastMonth(), row.getSheetType(), row.getResponsibleUserId(), row.getBusinessKey());
+                row.getForecastMonth(), row.getSheetType(), row.getBusinessKey());
             if (existing == null)
             {
                 inserts.add(row);
                 continue;
             }
+            if (writableUserIds != null && !writableUserIds.contains(existing.getResponsibleUserId()))
+            {
+                throw new RuntimeException("无权限修改工作表【" + sheetLabel(row.getSheetType())
+                        + "】中主键为【" + displayBusinessKey(row.getBusinessKey()) + "】的数据");
+            }
             row.setId(existing.getId());
             dataMapper.updateByBusinessKey(row);
             dataMapper.deleteDuplicatesByBusinessKey(row.getForecastMonth(), row.getSheetType(),
-                row.getResponsibleUserId(), row.getBusinessKey(), row.getId());
+                row.getBusinessKey(), row.getId(), writableUserIds == null ? null : new ArrayList<>(writableUserIds));
             updated++;
         }
         batchInsert(inserts);
@@ -1679,16 +1995,27 @@ public class CrmForecastServiceImpl implements ICrmForecastService
     {
         List<Long> visibleUserIds = readableForecastUserIds(userId, managerUserIds, deptIds);
         if (visibleUserIds != null && visibleUserIds.isEmpty()) return Collections.emptyList();
-        return sheetType == null
+        List<CrmForecastData> rows = sheetType == null
             ? dataMapper.selectByMonth(visibleUserIds, forecastMonth, null, null)
             : dataMapper.selectByMonthAndSheet(visibleUserIds, forecastMonth, sheetType, null, null);
+        for (CrmForecastData row : rows)
+        {
+            Map<String, Object> json = parse(row.getDataJson());
+            json.remove("完成情况");
+            json.remove("完成情况(系统)");
+            json.remove("关注标识");
+            if (SHEET_XINQIAN.equals(row.getSheetType())) calculateXinqian(json, row);
+            try { row.setDataJson(JSON.writeValueAsString(json)); }
+            catch (Exception error) { throw new RuntimeException("读取预测数据失败，数据ID：" + row.getId(), error); }
+        }
+        return rows;
     }
 
     private boolean canAccessForecastRow(Long userId, CrmForecastData row)
     {
         if (row == null) return false;
-        List<Long> visibleUserIds = readableForecastUserIds(userId, null, null);
-        return visibleUserIds == null || visibleUserIds.contains(row.getResponsibleUserId());
+        Set<Long> writable = writableForecastUserIds();
+        return writable == null || writable.contains(row.getResponsibleUserId());
     }
 
     private List<Long> safeIds(List<Long> ids)
@@ -1719,31 +2046,14 @@ public class CrmForecastServiceImpl implements ICrmForecastService
 
     private Set<Long> baseReadableForecastUserIds(Long userId)
     {
-        if (CrmRoleLevelUtils.isAdmin())
+        var user = CrmRoleLevelUtils.getCurrentResolvedUser();
+        if (user != null && !user.isAdmin() && CrmRoleLevelUtils.LEVEL_STAFF.equals(CrmRoleLevelUtils.getRoleLevel(user)))
         {
-            return null;
+            Set<Long> ids = com.ruoyi.system.utils.CrmDataScopeUtils.getBusinessUnitUserIds(user);
+            ids.retainAll(Collections.singleton(user.getUserId()));
+            return ids;
         }
-        SysUser currentUser = CrmRoleLevelUtils.getCurrentResolvedUser();
-        if (currentUser == null)
-        {
-            return Collections.emptySet();
-        }
-        String level = CrmRoleLevelUtils.getCurrentRoleLevel();
-        if (CrmRoleLevelUtils.LEVEL_STAFF.equals(level))
-        {
-            return Collections.singleton(currentUser.getUserId());
-        }
-        Long scopeDeptId = CrmRoleLevelUtils.LEVEL_TEAM_LEAD.equals(level)
-            ? currentUser.getDeptId()
-            : businessUnitDeptId(currentUser.getDeptId());
-        if (scopeDeptId == null)
-        {
-            return Collections.singleton(currentUser.getUserId());
-        }
-        List<Long> users = userMapper.selectUserIdsByDeptIdAndChildren(scopeDeptId);
-        Set<Long> result = new LinkedHashSet<>(users == null ? Collections.emptyList() : users);
-        result.add(currentUser.getUserId());
-        return result;
+        return com.ruoyi.system.utils.CrmDataScopeUtils.getReadableUserIds(user);
     }
 
     private Set<Long> requestedForecastUserIds(List<Long> requestedManagerUserIds, List<Long> requestedDeptIds)
@@ -1760,7 +2070,7 @@ public class CrmForecastServiceImpl implements ICrmForecastService
             Set<Long> deptUsers = new LinkedHashSet<>();
             for (Long deptId : deptIds)
             {
-                List<Long> users = userMapper.selectUserIdsByDeptIdAndChildren(deptId);
+                List<Long> users = CrmNamedDataExemption.reportingDeptUserIds(deptId);
                 if (users != null) deptUsers.addAll(users);
             }
             if (requested == null)
@@ -1777,7 +2087,9 @@ public class CrmForecastServiceImpl implements ICrmForecastService
 
     private Set<Long> writableForecastUserIds()
     {
-        if (CrmRoleLevelUtils.isAdmin())
+        if (CrmRoleLevelUtils.isDataEntry(CrmRoleLevelUtils.getCurrentResolvedUser()))
+            return com.ruoyi.system.utils.CrmDataScopeUtils.getBusinessUnitUserIds(CrmRoleLevelUtils.getCurrentResolvedUser());
+        if (com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(CrmRoleLevelUtils.getCurrentResolvedUser()))
         {
             return null;
         }
@@ -1786,17 +2098,47 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         {
             return Collections.emptySet();
         }
+        if (CrmRoleLevelUtils.LEVEL_STAFF.equals(CrmRoleLevelUtils.getRoleLevel(currentUser)))
+            return Collections.singleton(currentUser.getUserId());
         String level = CrmRoleLevelUtils.getCurrentRoleLevel();
         if (CrmRoleLevelUtils.LEVEL_TEAM_LEAD.equals(level))
         {
-            return new HashSet<>(safeIds(userMapper.selectUserIdsByDeptIdAndChildren(currentUser.getDeptId())));
+            List<Long> users = safeIds(userMapper.selectUserIdsByDeptIdAndChildren(currentUser.getDeptId()));
+            Set<Long> writable = new LinkedHashSet<>(users == null ? Collections.emptyList() : users);
+            writable.add(currentUser.getUserId());
+            writable = CrmNamedDataExemption.extendCurrentUserIds(
+                    CrmNamedDataExemption.MODULE_FORECAST, writable);
+            writable.retainAll(com.ruoyi.system.utils.CrmDataScopeUtils.getBusinessUnitUserIds(currentUser));
+            return writable;
         }
+        if (CrmNamedDataExemption.usesNamedScope(currentUser))
+            return CrmNamedDataExemption.writableUserIds(currentUser);
         Long buDeptId = businessUnitDeptId(currentUser.getDeptId());
         if (buDeptId == null)
         {
-            return Collections.singleton(currentUser.getUserId());
+            return CrmNamedDataExemption.extendCurrentUserIds(
+                    CrmNamedDataExemption.MODULE_FORECAST,
+                    Collections.singleton(currentUser.getUserId()));
         }
-        return new HashSet<>(safeIds(userMapper.selectUserIdsByDeptIdAndChildren(buDeptId)));
+        List<Long> users = safeIds(userMapper.selectUserIdsByDeptIdAndChildren(buDeptId));
+        return CrmNamedDataExemption.extendCurrentUserIds(
+                CrmNamedDataExemption.MODULE_FORECAST,
+                users == null ? Collections.emptyList() : users);
+    }
+
+    private Set<String> activeCustomerNames()
+    {
+        List<String> names = customerMapper.selectAllCustomerNames();
+        Set<String> result = new LinkedHashSet<>();
+        if (names != null)
+        {
+            for (String name : names)
+            {
+                String normalized = str(name);
+                if (!normalized.isEmpty()) result.add(normalized);
+            }
+        }
+        return result;
     }
 
     private List<Long> normalizeConsolidateDeptIds(Long currentDeptId, List<Long> requestedDeptIds, String level)
@@ -1868,14 +2210,28 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         return "";
     }
 
-    private String key(String a, String b)
+    private String key(String... parts)
     {
-        return str(a).trim() + "||" + str(b).trim();
+        StringJoiner joiner = new StringJoiner("||");
+        for (String part : parts) joiner.add(str(part).trim());
+        return joiner.toString();
+    }
+
+    private String amountKey(Object value)
+    {
+        String raw = str(value).replace(",", "").replace("，", "");
+        return raw.isEmpty() ? "" : new BigDecimal(raw).stripTrailingZeros().toPlainString();
+    }
+
+    private String displayBusinessKey(String businessKey)
+    {
+        return businessKey == null ? "" : businessKey.replace("||", " / ");
     }
 
     private RuntimeException rowError(String sheetType, int excelRowNum, String field, String message)
     {
-        return new RuntimeException("预测数据导入失败：工作表【" + sheetLabel(sheetType) + "】第 " + excelRowNum + " 行，字段【" + field + "】" + message);
+        return new RuntimeException((excelRowNum == 0 ? "预测数据保存失败：" : "预测数据导入失败：") + "工作表【" + sheetLabel(sheetType)
+            + "】" + (excelRowNum == 0 ? "" : "第 " + excelRowNum + " 行，") + "字段【" + field + "】" + message);
     }
 
     private String sheetLabel(String sheetType)
@@ -1900,6 +2256,17 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         if (v instanceof Number) return BigDecimal.valueOf(((Number) v).doubleValue());
         try { return new BigDecimal(String.valueOf(v).replace(",", "").replace("，", "").trim()); }
         catch (Exception e) { return BigDecimal.ZERO; }
+    }
+
+    /** 新导入只接受新表头；读取历史已入库 JSON 时兼容旧键，避免存量预测数据归零。 */
+    private BigDecimal maintenanceAmount(Map<String, Object> row)
+    {
+        Object value = row == null ? null : row.get("预测维护金额");
+        if (value == null || String.valueOf(value).trim().isEmpty())
+        {
+            value = row == null ? null : row.get("预计维护金额");
+        }
+        return num(value);
     }
 
     private BigDecimal nz(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
@@ -1990,13 +2357,10 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         return date == null ? null : date.getYear();
     }
 
-    private LocalDate dateOf(String dateStr)
+    private static LocalDate dateOf(String dateStr)
     {
-        if (dateStr == null || dateStr.trim().isEmpty()) return null;
-        String v = dateStr.trim().replace("/", "-");
-        if (v.length() >= 10) v = v.substring(0, 10);
-        try { return LocalDate.parse(v); }
-        catch (Exception e) { return null; }
+        Date date = CrmExcelDates.parse(dateStr, "业务日期");
+        return date == null ? null : LocalDate.parse(CrmExcelDates.format(date));
     }
 
     private String getCellStringValue(Cell cell)
@@ -2021,8 +2385,22 @@ public class CrmForecastServiceImpl implements ICrmForecastService
         }
     }
 
+    private String getCellOriginalStringValue(Cell cell)
+    {
+        if (cell == null) return "";
+        if (cell.getCellType() == CellType.STRING) return cell.getStringCellValue();
+        if (cell.getCellType() == CellType.FORMULA
+            && cell.getCachedFormulaResultType() == CellType.STRING)
+        {
+            return cell.getStringCellValue();
+        }
+        return getCellStringValue(cell);
+    }
+
     private String numericToString(Cell cell)
     {
+        if (cell.getCellStyle().getDataFormatString().matches("0{2,}.*"))
+            return com.ruoyi.common.utils.poi.ExcelUtil.cellText(cell);
         if (DateUtil.isCellDateFormatted(cell))
         {
             return new java.text.SimpleDateFormat("yyyy/MM/dd").format(cell.getDateCellValue());

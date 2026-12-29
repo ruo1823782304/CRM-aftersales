@@ -3,12 +3,13 @@ import request from '../utils/request';
 /** 完成情况枚举 */
 export const FORECAST_STATUS = ['预测本月完成', '已完成', '本月不可完成'] as const;
 export type ForecastStatus = typeof FORECAST_STATUS[number];
+export const FORECAST_REPORTING_TIMES = ['月初预测', '月中预测'] as const;
 
 /** 预测 sheet 类型 */
 export const FORECAST_SHEETS = [
-  { key: 'xinqian', label: '新签' },
-  { key: 'kaipiao_stock', label: '存量开票' },
-  { key: 'huikuan_stock', label: '存量回款' },
+  { key: 'xinqian', label: '预测新签' },
+  { key: 'kaipiao_stock', label: '预测存量开票' },
+  { key: 'huikuan_stock', label: '预测存量回款' },
 ] as const;
 
 export interface ForecastFilterParams {
@@ -18,7 +19,21 @@ export interface ForecastFilterParams {
 
 export type ForecastMetricKey = 'predicted' | 'done' | 'pending' | 'cannot' | 'diff' | 'outsideDone' | 'totalDone';
 export type ForecastSummaryMetricKey = 'estimatedAmount' | 'invoiceAmount' | 'payableAmount' | 'income';
-export type ForecastDiffMetricKey = 'monthForecast' | 'lastYearCompleted' | 'diff';
+export type ForecastDiffMetricKey = 'monthForecast' | 'monthForecastDone' | 'monthForecastPending' | 'lastYearMonthCompleted' | 'monthDiff' | 'yearToDateForecast' | 'lastYearCompleted' | 'diff';
+
+export function forecastDiffColumns(diff?: Record<string, string | undefined>): { key: ForecastDiffMetricKey; title: string }[] {
+  const monthForecastLabel = diff?.monthForecastLabel || `${diff?.monthLabel || ''}月预测`;
+  return [
+    { key: 'monthForecast', title: monthForecastLabel },
+    { key: 'monthForecastDone', title: `${monthForecastLabel}已完成数据` },
+    { key: 'monthForecastPending', title: `${monthForecastLabel}未完成数据` },
+    { key: 'lastYearMonthCompleted', title: diff?.lastYearMonthCompletedLabel || `${diff?.lastYearMonthLabel || ''}月已完成` },
+    { key: 'monthDiff', title: diff?.monthDiffLabel || '差值（本月预测-上年同月完成）' },
+    { key: 'yearToDateForecast', title: diff?.forecastRangeLabel || '截止目前预测' },
+    { key: 'lastYearCompleted', title: diff?.lastYearRangeLabel || '同期完成' },
+    { key: 'diff', title: '差异（截止目前预测-同期完成）' },
+  ];
+}
 
 export interface ForecastProgressDetail {
   id: string;
@@ -66,11 +81,19 @@ export const getForecastSheetColumns = (sheetType: string) =>
 export const updateForecastStatus = (id: number, status: string) =>
   request.put('/crm/forecast/status', { id, status });
 
+/** 修改当前月预测行的客户名称/产品模块 */
+export const updateForecastRow = (id: number, customerName: string, productModule: string | undefined, reportingTime: string, contractType?: string, paymentType?: string) =>
+  request.put('/crm/forecast/row', { id, customerName, productModule, reportingTime,
+    ...(contractType === undefined ? {} : { contractType }), ...(paymentType === undefined ? {} : { paymentType }) });
+
+export const createForecastRow = (forecastMonth: string, sheetType: string, values: Record<string, any>) =>
+  request.post('/crm/forecast/row', { forecastMonth, sheetType, values });
+
 /** 同步已完成 */
 export const syncForecastCompleted = (month: string) =>
   request.post<any, { data: { matched: number; completedFileName?: string } }>('/crm/forecast/syncCompleted', null, { params: { month } });
 
-/** 汇总预测数据 */
+/** 兼容旧汇总入口（当前共享快照无需手工汇总） */
 export const consolidateForecast = (forecastMonth: string, deptIds?: number[]) =>
   request.post<any, { data: any }>('/crm/forecast/consolidate', null, {
     params: withFilters({ forecastMonth }, { deptIds }),

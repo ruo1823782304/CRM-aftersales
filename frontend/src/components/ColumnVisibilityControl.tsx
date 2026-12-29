@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useMemo, useState } from 'react';
+import { FieldRuleContext } from '../contexts/FieldRuleContext';
 import { Button, Select } from '@douyinfe/semi-ui';
 import { IconEyeOpened } from '@douyinfe/semi-icons';
 import type { ColumnsType } from './SemiAntCompat';
@@ -64,7 +65,8 @@ export const useHiddenColumns = <T extends Record<string, any>>(
   columns: ColumnsType<T>,
   defaultHidden: string[] = [],
 ) => {
-  const options = useMemo(() => getHideableColumnOptions(columns), [columns]);
+  const { fields } = useContext(FieldRuleContext);
+  const options = useMemo(() => getHideableColumnOptions(columns).map(option => ({ ...option, label: fields[option.value]?.label ?? option.label })), [columns, fields]);
   const [hiddenKeys, setHiddenKeys] = useState<string[]>(() => readHidden(storageKey, defaultHidden));
 
   const setHidden = useCallback((keys: string[]) => {
@@ -96,7 +98,7 @@ export default function ColumnVisibilityControl({ options, value, onChange }: Co
       <Select
         multiple
         showClear
-        maxTagCount={1}
+        maxTagCount={Math.max(1, options.length, value.length)} ellipsisTrigger expandRestTagsOnClick={false}
         placeholder="隐藏列选择"
         value={value}
         onChange={(nextValue) => onChange(normalizeValue(nextValue))}

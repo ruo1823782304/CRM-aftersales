@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -33,7 +34,9 @@ import com.ruoyi.system.mapper.CrmDispatchContractMapper;
 import com.ruoyi.system.mapper.CrmDispatchTaskMapper;
 import com.ruoyi.system.domain.CrmDispatchAlertSnooze;
 import com.ruoyi.system.service.ICrmDispatchService;
+import com.ruoyi.system.utils.CrmCustomerServiceTaskPlanner;
 import com.ruoyi.system.utils.CrmDataScopeUtils;
+import com.ruoyi.system.utils.CrmNamedDataExemption;
 
 /**
  * 任务下发Service业务层处理
@@ -48,6 +51,7 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     @Autowired private CrmDispatchAlertSnoozeMapper snoozeMapper;
     @Autowired private CrmCustomerServiceMapper customerServiceMapper;
     @Autowired private CrmCustomerServiceDoneMapper doneMapper;
+    @Autowired private com.ruoyi.system.service.ICrmCustomerServiceDoneService customerServiceDoneService;
 
     private static final String SRC_CONTRACT = "新签";
     private static final String SRC_SERVICE = "客户服务";
@@ -94,9 +98,12 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     public int importContracts(List<CrmDispatchContract> list)
     {
         if (list == null || list.isEmpty()) return 0;
+        for (CrmDispatchContract c : list)
+            c.setCustomerName(com.ruoyi.system.utils.CrmCustomerNames.require(c.getCustomerName()));
         int n = 0;
         for (CrmDispatchContract c : list)
         {
+            CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(c.getResponsibleUserId(), c.getResponsible()));
             if (StringUtils.isEmpty(c.getTaskName()) || StringUtils.isEmpty(c.getCustomerName())) continue;
             CrmDispatchContract exist = contractMapper.selectByUk(
                     c.getTaskName(), nz(c.getProductMode()), nz(c.getContractNo()));
@@ -106,6 +113,7 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
             }
             else
             {
+                CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(exist.getResponsibleUserId(), exist.getResponsible()));
                 c.setId(exist.getId());
                 contractMapper.update(c);
             }
@@ -123,6 +131,7 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     {
         CrmDispatchContract q = new CrmDispatchContract();
         q.setTaskYear(year);
+        CrmDataScopeUtils.setResponsibleScope(q);
         List<CrmDispatchContract> contracts = contractMapper.selectList(q);
 
         // 指标
@@ -139,7 +148,7 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
         Map<String, java.util.Set<String>> ownerModule = new HashMap<>();
         Map<String, Integer> ownerTask = new HashMap<>();
         Map<String, BigDecimal[]> ownerAmt = new HashMap<>();
-        // 按客户名称汇总（增补-2）：产品数(模块去重)/预计签署月份(去重)/预计维护金额(求和)
+        // 按客户名称汇总（增补-2）：产品数(模块去重)/预计签署月份(去重)/预测维护金额(求和)
         Map<String, java.util.Set<String>> custModules = new TreeMap<>();
         Map<String, java.util.Set<Integer>> custMonths = new TreeMap<>();
         Map<String, BigDecimal> custEst = new TreeMap<>();
@@ -191,6 +200,7 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
         // 客户服务
         CrmCustomerService sq = new CrmCustomerService();
         sq.setServiceYear(year);
+        CrmDataScopeUtils.setResponsibleScope(sq);
         List<CrmCustomerService> services = customerServiceMapper.selectList(sq);
         java.util.Set<String> svcCustomers = new java.util.HashSet<>();
         int[] freqTotals = new int[4];
@@ -217,7 +227,7 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
         r.put("serviceCustomerCount", svcCustomers.size());
         int svcTaskTotal = freqTotals[0] + freqTotals[1] + freqTotals[2] + freqTotals[3];
         r.put("serviceTaskCount", svcTaskTotal);
-        r.put("pendingNodeCount", contracts.size() * 4 + svcTaskTotal);
+        r.put("pendingNodeCount", contracts.size() * 4);
 
         // 模块汇总表
         List<Map<String, Object>> moduleRows = new ArrayList<>();
@@ -308,32 +318,15 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     @Transactional
     public int generateNodes(Integer year)
     {
-        int count = 0;
-        count += generateContractNodes(year);
-        count += generateServiceNodes(year);
-        return count;
+        return generateContractNodes(year);
     }
 
     @Override
     @Transactional
     public int regenerateServiceNodes(Integer year, Set<Long> serviceIds)
     {
-        if (year == null || serviceIds == null || serviceIds.isEmpty()) return 0;
-
-        Set<Long> importedIds = new java.util.HashSet<>();
-        for (Long serviceId : serviceIds)
-        {
-            if (serviceId != null) importedIds.add(serviceId);
-        }
-        if (importedIds.isEmpty()) return 0;
-
-        // 本次重导只刷新导入行对应的任务，避免越权影响未包含在文件中的其他客户。
-        // 已处理任务是完成台账的一部分，必须冻结保留；待下发和待处理任务均删除后重建。
-        Long[] importedIdArray = importedIds.toArray(new Long[0]);
-        taskMapper.deleteUnprocessedServiceTasksByRefIds(importedIdArray);
-
-        List<CrmCustomerService> services = customerServiceMapper.selectByIds(importedIdArray);
-        return generateServiceNodes(year, services);
+        // 客户关怀任务已迁移至“客户服务总览-任务预览-正式生成任务”。
+        return 0;
     }
 
     private int generateContractNodes(Integer year)
@@ -348,6 +341,9 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
             {
                 List<CrmDispatchContract> group = contractMapper.selectByTaskName(taskName, year);
                 if (group == null || group.isEmpty()) continue;
+                // ponytail: 跨部同名任务拒绝部门级重算；共享任务需将部门加入业务键后再支持。
+                for (CrmDispatchContract row : group)
+                    CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(row.getResponsibleUserId(), row.getResponsible()));
                 // 基准：组内最早维护开始时间（剔除空值）
                 LocalDate base = null;
                 for (CrmDispatchContract c : group)
@@ -381,6 +377,7 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
                     LocalDate winEnd = (i < NODES.length - 1) ? base.minusDays(NODE_DAYS[i + 1]) : base;
 
                     CrmDispatchTask exist = taskMapper.selectByUk(SRC_CONTRACT, taskName, node);
+                    if (exist != null) CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(exist.getResponsibleUserId(), exist.getResponsible()));
                     if (i > cutoff)
                     {
                         // 签署阶段之后：不生成；撤回旧节点（待下发 + 已下发待处理都删除，仅保留已处理）
@@ -540,9 +537,11 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
                     int month = months[k];
                     LocalDate dispatch = LocalDate.of(year, month, 1);
                     int nextMonth = (k < n - 1) ? months[k + 1] : 13;
-                    LocalDate winEnd = (nextMonth <= 12)
-                            ? LocalDate.of(year, nextMonth, 1).minusDays(1)
-                            : LocalDate.of(year, 12, 31);
+                    LocalDate winEnd = n == 1
+                            ? LocalDate.of(year, 6, 30)
+                            : (nextMonth <= 12
+                                ? LocalDate.of(year, nextMonth, 1).minusDays(1)
+                                : LocalDate.of(year, 12, 31));
                     String node = SVC_TYPES[ti] + "#" + (k + 1);
                     String refKey = "svc:" + s.getId() + ":" + SVC_TYPES[ti];
 
@@ -609,27 +608,21 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     {
         CrmDispatchTask q = new CrmDispatchTask();
         q.setTaskYear(year);
-        if (StringUtils.isNotEmpty(source)) q.setSource(source);
+        q.setSource(SRC_CONTRACT);
+        CrmDataScopeUtils.setResponsibleScope(q);
         List<CrmDispatchTask> all = taskMapper.selectList(q);
 
-        // 按 来源+节点(新签用 90D/60D/30D/0D；客户服务用类型) 聚合
+        // 下发计划仅保留新签来源。
         Map<String, Map<String, Object>> batches = new LinkedHashMap<>();
         for (CrmDispatchTask t : all)
         {
-            if (!SRC_CONTRACT.equals(t.getSource()) && !SRC_SERVICE.equals(t.getSource()))
+            if (!SRC_CONTRACT.equals(t.getSource()))
             {
                 continue;
             }
             String batchKey;
             String nodeLabel;
-            if (SRC_CONTRACT.equals(t.getSource()))
-            {
-                nodeLabel = t.getNode();
-            }
-            else
-            {
-                nodeLabel = t.getTaskName(); // 回访/巡检/...
-            }
+            nodeLabel = t.getNode();
             batchKey = t.getSource() + "|" + nodeLabel;
             Map<String, Object> b = batches.computeIfAbsent(batchKey, k -> {
                 Map<String, Object> m = new LinkedHashMap<>();
@@ -672,8 +665,8 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     public int dispatchNow()
     {
         Date today = DateUtils.getNowDate();
-        reconcileDueServiceCompletions(today);
-        return taskMapper.markDispatched(today);
+        Set<Long> owners = com.ruoyi.common.utils.SecurityUtils.getAuthentication() == null ? null : CrmDataScopeUtils.getOperableUserIds();
+        return taskMapper.markDispatched(today, owners == null ? null : owners.isEmpty() ? List.of(-1L) : new ArrayList<>(owners));
     }
 
     @Override
@@ -699,14 +692,16 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     @Override
     public List<CrmDispatchTask> selectMyTasks(CrmDispatchTask query)
     {
-        // 统一视图：新签+客户服务 UNION 补丁明细（增补-1）
+        // 通用“我的任务”只展示新签；客户关怀任务在客户服务总览内闭环。
         return taskMapper.selectUnifiedMyTasks(query);
     }
 
     @Override
     public CrmDispatchTask selectTaskById(Long id)
     {
-        return taskMapper.selectById(id);
+        CrmDispatchTask row = taskMapper.selectById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(row.getResponsibleUserId(), row.getResponsible()));
+        return row;
     }
 
     @Override
@@ -715,6 +710,7 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     {
         CrmDispatchTask t = taskMapper.selectByIdForUpdate(input.getId());
         if (t == null) return 0;
+        if (!SRC_CONTRACT.equals(t.getSource())) return 0;
         // 写权限校验：只能处理可操作范围内的数据
         if (!CrmDataScopeUtils.isOperable(operableUserIds, t.getResponsibleUserId())) return 0;
         // 只有已经触发、仍待处理的本人任务可以完成；未触发和已完成任务均拒绝。
@@ -738,10 +734,6 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
             {
                 throw new IllegalArgumentException("请填写客户对接人");
             }
-            if ("回访".equals(t.getTaskName()) && input.getVisitEmailFeedbackTime() == null)
-            {
-                throw new IllegalArgumentException("回访任务请填写回访邮件反馈时间");
-            }
             String remainingIssues = StringUtils.trim(input.getRemainingIssues());
             if (remainingIssues != null && remainingIssues.length() > 1000)
             {
@@ -758,16 +750,16 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
             done.setResponsibleUserId(t.getResponsibleUserId());
             done.setCustomerName(t.getCustomerName());
             done.setServiceType(doneTypeOf(t.getTaskName()));
+            applyServicePlanningFields(t, done);
             done.setCompletionMethod(completionMethod);
             done.setCompletionTime(input.getCompletionTime());
-            if (today.getDayOfWeek() == DayOfWeek.FRIDAY)
-            {
-                done.setFocus(CrmCustomerServiceDoneServiceImpl.calculateFridayFocus(input.getCompletionTime(), today));
-            }
+            // 新完成记录必须带初始关注标识；周五批处理只负责刷新存量记录。
+            done.setFocus(CrmCustomerServiceDoneServiceImpl.calculateFridayFocus(input.getCompletionTime(), today));
             done.setContact(contact);
-            done.setVisitEmailFeedbackTime(input.getVisitEmailFeedbackTime());
+            if (input.getVisitEmailFeedbackTime() != null)
+                done.setVisitEmailFeedbackTime(input.getVisitEmailFeedbackTime());
             done.setRemainingIssues(remainingIssues);
-            doneMapper.insertDone(done);
+            customerServiceDoneService.insert(done);
         }
         else
         {
@@ -789,6 +781,36 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
             }
         }
         return 1;
+    }
+
+    private static void applyServicePlanningFields(CrmDispatchTask task, CrmCustomerServiceDone done)
+    {
+        done.setServiceRequirementId(task.getRefId());
+        done.setPlanYear(task.getTaskYear());
+        int separator = task.getNode() == null ? -1 : task.getNode().lastIndexOf('#');
+        if (separator < 0) return;
+        try
+        {
+            int sequence = Integer.parseInt(task.getNode().substring(separator + 1));
+            done.setPlanSequence(sequence);
+            String frequencyText = StringUtils.trim(task.getAmountOrFreq());
+            int frequency = frequencyText == null ? 0
+                : Integer.parseInt(frequencyText.replace("频率", "").trim());
+            List<Integer> months = CrmCustomerServiceTaskPlanner.planMonths(frequency);
+            if (sequence <= 0 || sequence > months.size()) return;
+            int month = months.get(sequence - 1);
+            done.setPlanMonth(month);
+            CrmCustomerServiceTaskPlanner.PlanPeriod period = CrmCustomerServiceTaskPlanner.planPeriods(task.getTaskYear(), frequency).get(sequence - 1);
+            done.setDispatchDate(toDate(period.getDispatchDate()));
+            done.setDeadlineDate(toDate(period.getDeadline()));
+            done.setTaskStatus("已完成");
+            done.setActivatedAt(DateUtils.getNowDate());
+            done.setSystemTaskKey(CrmCustomerServiceTaskPlanner.systemTaskKey(
+                task.getRefId(), done.getServiceType(), task.getTaskYear(), sequence));
+        }
+        catch (NumberFormatException ignored)
+        {
+        }
     }
 
     private static String doneTypeOf(String svcType)
@@ -859,11 +881,28 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     @Transactional
     public int syncCompletedServiceTask(CrmCustomerServiceDone done)
     {
-        if (done == null || StringUtils.isEmpty(done.getCustomerName()) || done.getCompletionTime() == null) return 0;
-        String taskName = taskTypeOf(done.getServiceType());
-        if (taskName == null) return 0;
-        return reconcileServiceCompletions(
-                done.getCustomerName(), taskName, toLocal(done.getCompletionTime()).getYear());
+        // 历史接口保留兼容，但客户关怀完成数据不再同步到通用任务表。
+        return 0;
+    }
+
+    /** 已明确计划序号时只完成对应任务，避免多频次任务串期。 */
+    private int completePlannedServiceTask(CrmCustomerServiceDone done, String taskName)
+    {
+        Integer year = done.getPlanYear() != null
+            ? done.getPlanYear() : toLocal(done.getCompletionTime()).getYear();
+        String expectedNode = taskName + "#" + done.getPlanSequence();
+        List<CrmDispatchTask> tasks = taskMapper.selectServiceTasksForReconcile(
+            done.getCustomerName(), taskName, year);
+        for (CrmDispatchTask task : tasks)
+        {
+            if (!Objects.equals(done.getServiceRequirementId(), task.getRefId())
+                || !expectedNode.equals(task.getNode())) continue;
+            if ("已处理".equals(task.getStatus())) return 0;
+            task.setStatus("已处理");
+            task.setProcessTime(done.getCompletionTime());
+            return taskMapper.update(task);
+        }
+        return 0;
     }
 
     private void reconcileDueServiceCompletions(Date today)
@@ -884,6 +923,11 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     @Transactional
     public int deleteTasks(Long[] ids)
     {
+        for (Long id : ids)
+        {
+            CrmDispatchTask row = taskMapper.selectById(id);
+            if (row != null) CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(row.getResponsibleUserId(), row.getResponsible()));
+        }
         return taskMapper.deleteByIds(ids);
     }
 
@@ -953,8 +997,7 @@ public class CrmDispatchServiceImpl implements ICrmDispatchService
     {
         Date today = DateUtils.getNowDate();
         // 1. 到点下发
-        reconcileDueServiceCompletions(today);
-        taskMapper.markDispatched(today);
+        taskMapper.markDispatched(today, null);
         // 2. 越窗未完成的新签节点 -> 回灌"否"触发异常
         List<CrmDispatchTask> overdue = taskMapper.selectOverdueContractTasks(today);
         for (CrmDispatchTask t : overdue)

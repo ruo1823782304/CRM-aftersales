@@ -1,0 +1,1150 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>客服二部工作汇报</title>
+<style>
+  :root { color-scheme: light; --ink: #182e70; --muted: #475985; --blue: #1f4eec; --line: #dbe4f0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: #f3f6fb; font: 15px/1.55 'Microsoft YaHei', system-ui, sans-serif; }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+  header button:focus-visible { outline-color: white; }
+  button:disabled { cursor: default; opacity: .45; }
+  [hidden] { display: none !important; }
+  header { background: var(--blue); color: white; }
+  .heading, main { width: 100%; margin: auto; padding-inline: clamp(12px,2vw,32px); }
+  .heading { padding-block: clamp(22px,4vw,52px); position: relative; }
+  .in-chapter .heading { padding-block: 18px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { margin: 6px 0 12px; font-size: clamp(28px,4.5vw,56px); line-height: 1.2; letter-spacing: -.025em; }
+  .in-chapter h1 { font-size: clamp(23px,3vw,36px); margin-bottom: 8px; }
+  .eyebrow { font-size: 13px; font-weight: 700; letter-spacing: .15em; color: #e2e9ff; }
+  #fullscreen { border-color: #aec0ff; background: transparent; color: white; margin-top: 15px; }
+  main { padding-block: 24px 48px; }
+  .in-mind-map { display: flex; flex-direction: column; height: 100dvh; }
+  .in-mind-map .heading, .in-mind-map main { max-width: none; padding-inline: clamp(20px,3vw,64px); }
+  .in-mind-map main { display: flex; flex: 1; flex-direction: column; min-height: 0; width: 100%; padding-block: 20px 28px; }
+  .in-mind-map #view, .in-mind-map #content { display: flex; flex: 1; min-width: 0; min-height: 0; }
+  .mind-card { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 420px; margin-bottom: 0; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  .control { border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; padding: 6px 14px; }
+  .control[aria-current="page"] { border-color: #bacaff; color: var(--blue); background: #eaf0ff; font-weight: 700; }
+  .overview { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; }
+  .chapter { text-align: left; color: var(--ink); background: white; padding: 23px; min-height: 146px; border: 1px solid var(--line); border-top: 4px solid var(--accent); border-radius: 12px; transition: transform 220ms, box-shadow 220ms; }
+  .chapter:hover { transform: translateY(-3px); box-shadow: 0 8px 28px #1f4eec20; }
+  .chapter span { display: block; }
+  .chapter .index { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .chapter .name { font-size: clamp(18px,2.4vw,28px); font-weight: 750; margin-top: 7px; }
+  .chapter .caption, .muted { color: var(--muted); }
+  .chapter .caption { margin-top: 5px; }
+  #content { animation: enter 220ms ease-out; }
+  @keyframes enter { from { opacity: .45; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  .section-title { font-size: 25px; margin-bottom: 13px; }
+  .report-card { margin-bottom: 12px; padding: 17px; background: white; border: 1px solid var(--line); border-radius: 12px; }
+  .group-title { margin: 21px 0 10px; font-size: 20px; }
+  .group-switch { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  .group-switch .control { min-width: 120px; padding: 10px 22px; text-align: center; }
+  .group-switch .control[aria-pressed="true"] { border-color: var(--blue); background: #eaf0ff; color: var(--blue); font-weight: 700; }
+  .table-heading { margin: 15px 0 8px; font-size: 17px; }
+  .report-title { font-size: 18px; margin: 0 0 4px; }
+  .report-title-toggle { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px,100%),1fr)); gap: 12px; margin-top: 8px; }
+  .metrics + .report-title { margin-top: 16px; }
+  .metric { flex: 1 0 150px; min-width: 0; text-align: left; color: var(--ink); background: #f7faff; border: 1px solid var(--line); border-top: 3px solid var(--blue); border-radius: 8px; padding: 12px; }
+  .metric.warning { border-top-color: #d46b08; color: #9d4e06; }
+  .metric.danger { border-top-color: #cf1322; color: #a8071a; }
+  .metric span { display: block; }
+  .metric .metric-value { font-size: 25px; font-weight: 700; }
+  .metric-value small { margin-left: 5px; font-size: 13px; }
+  .metric .muted { font-size: 12px; }
+  .metric[aria-pressed="true"] { outline: 2px solid var(--blue); background: #eaf0ff; }
+  .metric .muted { white-space: pre-line; }
+  .report-title-row, .analysis-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .analysis-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 12px; }
+  .analysis-controls .control[aria-pressed="true"] { color: var(--blue); background: #eaf0ff; border-color: var(--blue); }
+  .inline-analysis { margin-top: 16px; padding: 16px; border: 1px solid #bacaff; background: #f7faff; border-radius: 10px; min-width: 0; }
+  .classification-content { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 16px; }
+  .classification-content .scroll { max-height: 480px; }
+  .classification-chart { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: white; }
+  .ring-figure { position: relative; height: 260px; }
+  .ring-figure svg { display: block; height: 100%; width: 100%; }
+  .ring-figure circle[role="button"] { cursor: pointer; }
+  .ring-center { position: absolute; inset: 70px 20% auto; text-align: center; pointer-events: none; }
+  .ring-center span, .ring-center strong, .ring-center small { display: block; }
+  .ring-center strong { font-size: 26px; }
+  .ring-legend { max-height: 220px; overflow-y: auto; }
+  .ring-legend button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px; border: 0; color: var(--ink); background: white; text-align: left; }
+  .ring-legend button[aria-pressed="true"] { background: #eaf0ff; }
+  .ring-legend i { flex-shrink: 0; width: 10px; height: 10px; border-radius: 50%; }
+  .ring-legend strong { margin-left: auto; white-space: nowrap; }
+  @media (max-width: 900px) { .classification-content { grid-template-columns: minmax(0,1fr); } }
+  td.increase { color: #237804; }
+  td.decrease { color: #a8071a; }
+  tr.subtotal td { background: #eef3fa; font-weight: 700; }
+  .expand { color: var(--blue); border: 1px solid var(--line); background: white; border-radius: 4px; margin-right: 7px; width: 22px; line-height: 18px; padding: 0; }
+  .scroll { overflow: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; }
+  table { width: 100%; border-spacing: 0; font-variant-numeric: tabular-nums; }
+  .report-card table { width: max-content; }
+  .report-card td { max-width: 24rem; overflow-wrap: anywhere; }
+  .publication-table td:first-child { max-width: none; }
+  .publication-label { display: flex; align-items: center; justify-content: center; gap: 7px; }
+  .publication-label .expand { flex-shrink: 0; margin-right: 0; }
+  .publication-label .drill { min-width: 0; padding: 0; text-align: center; overflow-wrap: anywhere; }
+  th, td { padding: 8px 12px; text-align: center; border-bottom: 1px solid #e8eef7; vertical-align: middle; }
+  th { background: #eef3fa; font-size: 13px; overflow-wrap: anywhere; }
+  td.number, th.number { text-align: center; white-space: nowrap; }
+  td.center, th.center { text-align: center; }
+  tr:last-child td { border-bottom: 0; }
+  tr:hover td { background: #f5f8fe; }
+  .drill { border: 0; padding: 0 2px; background: transparent; color: var(--blue); font-weight: 650; text-decoration: none; }
+  .label-hint { position: fixed; inset: auto; margin: 0; max-width: min(420px, calc(100vw - 16px)); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); box-shadow: 0 4px 16px #182e7020; font: 13px/1.5 'Microsoft YaHei', system-ui, sans-serif; white-space: normal; overflow-wrap: anywhere; pointer-events: none; }
+  dialog { margin: 0; top: 0; left: auto; right: 0; width: 80%; max-width: none; height: 100vh; height: 100dvh; max-height: none; overflow: hidden; border: 0; padding: 0; color: var(--ink); box-shadow: -15px 0 55px #182e7035; opacity: 0; transform: translateX(32px); transition: transform 220ms ease, opacity 220ms ease, display 220ms allow-discrete, overlay 220ms allow-discrete; }
+  dialog[open] { opacity: 1; transform: translateX(0); }
+  @starting-style { dialog[open] { opacity: 0; transform: translateX(32px); } }
+  dialog::backdrop { background: #182e7069; }
+  .drawer { padding: 20px; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .drawer-top, .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .drawer-top { align-items: start; margin-bottom: 12px; flex-shrink: 0; }
+  #detail-heading { font-size: 20px; }
+  #detail { flex: 1 1 0px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  #detail > p, #detail > button, #detail > .pager, #detail .table-top-scroll { flex-shrink: 0; }
+  #detail .scroll { flex: 1 1 0px; min-height: 0; overflow: auto; }
+  .table-shell { min-width: 0; }
+  .table-top-scroll { overflow-x: auto; height: 12px; }
+  .table-shell table { table-layout: fixed; }
+  .table-shell th { position: relative; }
+  .table-shell th, .table-shell td { overflow: hidden; text-overflow: ellipsis; }
+  .report-card .table-shell th, .report-card .table-shell td { overflow: visible; text-overflow: clip; }
+  .report-card th.number { white-space: normal; }
+  .column-resize { position: absolute; right: 0; top: 0; height: 100%; width: 9px; cursor: col-resize; touch-action: none; z-index: 3; }
+  .column-resize:hover, .column-resize:focus-visible { background: #bdd8f9; }
+  #detail .table-shell { flex: 1 1 0px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  #detail th { position: sticky; top: 0; z-index: 1; }
+  #detail th, #detail .cell-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #detail .cell-value { display: block; }
+  .detail-filter { display: block; width: 100%; min-width: 0; margin-top: 6px; padding: 5px 8px; font: inherit; font-weight: normal; }
+  .detail-filter:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+  .mind-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+  .mind-save { color: white; background: var(--blue); border-color: var(--blue); }
+  .mind-status { margin-right: auto; color: var(--muted); font-size: 13px; }
+  .mind-help { position: relative; display: flex; align-items: center; padding: 4px 0; }
+  .mind-help-button { width: 24px; height: 24px; padding: 0; border: 1px solid #cbd2da; border-radius: 50%; color: #6b7785; background: white; line-height: 1; }
+  .mind-help-popover { position: absolute; z-index: 2; top: 100%; right: 0; width: min(330px, 75vw); padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: white; box-shadow: 0 6px 24px #182e7015; font-size: 13px; color: var(--muted); }
+  .mind-help-popover p + p { margin-top: 6px; }
+  .mind-map { --mind-line: #e5e9ec; display: flex; flex: 1; min-height: 0; overflow: auto; padding: 24px 18px 36px; }
+  .mind-map ul { list-style: none; padding: 0 0 0 40px; margin: 0 0 0 36px; position: relative; }
+  .mind-map ul::before { content: ''; width: 36px; border-top: 3px solid var(--mind-line); position: absolute; left: -36px; top: 50%; }
+  .mind-map .mind-tree { display: flex; padding: 0; margin: 0; width: max-content; min-width: 100%; }
+  .mind-map .mind-tree::before { display: none; }
+  .mind-map li { display: flex; align-items: center; position: relative; padding: 8px 0; }
+  .mind-map li::before, .mind-map li::after { content: ''; position: absolute; left: -40px; width: 40px; height: 50%; border-left: 3px solid var(--mind-line); }
+  .mind-map li::before { top: 0; border-bottom: 3px solid var(--mind-line); }
+  .mind-map li::after { top: 50%; }
+  .mind-map li:first-child::before, .mind-map li:last-child::after { display: none; }
+  .mind-map li:first-child::after { border-top: 3px solid var(--mind-line); border-top-left-radius: 14px; }
+  .mind-map li:last-child::before { border-bottom-left-radius: 14px; }
+  .mind-map li:only-child::before { display: block; border-left: 0; border-radius: 0; }
+  .mind-map .mind-root { padding: 0; }
+  .mind-map .mind-tree > .mind-root::before, .mind-map .mind-tree > .mind-root::after { display: none; }
+  .mind-node { position: relative; flex-shrink: 0; width: max-content; background: #e8ecee; color: #17212b; }
+  .mind-topic { display: block; width: max-content; padding: 8px 14px; border: 1px solid transparent; background: transparent; min-width: 200px; max-width: 420px; min-height: 40px; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; font: inherit; }
+  .mind-root > .mind-node { background: #3479ef; color: white; border-radius: 15px; }
+  .mind-root > .mind-node > .mind-topic { min-width: 224px; min-height: 82px; padding-block: 18px; font-size: 28px; font-weight: 700; text-align: center; }
+  .mind-primary > .mind-node { background: #c4d5ff; border-radius: 12px; }
+  .mind-primary > .mind-node > .mind-topic { min-width: 158px; min-height: 50px; font-size: 19px; text-align: center; }
+  .mind-topic:empty::before { content: attr(data-placeholder); opacity: .45; pointer-events: none; }
+  .mind-topic:focus { outline: none; }
+  .mind-node:focus-within { outline: 2px solid #2386ef; outline-offset: 3px; }
+  .mind-image { display: inline-block; position: relative; max-width: 100%; margin-block: 4px; vertical-align: middle; line-height: 0; }
+  .mind-image.selected { outline: 2px solid #2386ef; outline-offset: 2px; }
+  .mind-image img { display: block; max-width: min(380px,100%); max-height: 260px; width: auto; height: auto; border-radius: 4px; }
+  .mind-image-remove { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: white; color: var(--ink); }
+  .mind-image-remove::before { content: '×'; }
+  .mind-actions { position: absolute; z-index: 1; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); display: flex; gap: 4px; }
+  .mind-add, .mind-toggle { flex-shrink: 0; width: 20px; height: 20px; padding: 0; color: #6383a2; border: 1px solid #d5dde4; border-radius: 50%; background: white; line-height: 1; font-size: 14px; }
+  .mind-add { visibility: hidden; }
+  .mind-node:hover .mind-add, .mind-node:focus-within .mind-add, .mind-root > .mind-node .mind-add { visibility: visible; }
+  @media (hover: none) { .mind-add { visibility: visible; } }
+  .pager { margin-top: 12px; justify-content: flex-end; flex-shrink: 0; flex-wrap: wrap; }
+  .snapshot-note { margin-top: 18px; font-size: 13px; }
+  @media (min-width: 761px) { #fullscreen { position: absolute; inset: 16px clamp(12px,2vw,32px) auto auto; } }
+  @media (max-width: 760px) { .overview { grid-template-columns: 1fr; } .chapter { min-height: auto; } }
+  @media (prefers-reduced-motion: reduce) { *, *::backdrop { animation: none !important; transition: none !important; } }
+</style>
+<header>
+  <div class="heading">
+    <p class="eyebrow">CRM · 部门工作汇报</p>
+    <h1 id="department"></h1>
+    <p><time id="report-date"></time></p>
+    <p id="report-objective"></p>
+    <button class="control" id="fullscreen" type="button">全屏演示</button>
+  </div>
+</header>
+<main>
+  <nav id="navigation" aria-label="汇报章节"></nav>
+  <div id="view"></div>
+  <p class="muted snapshot-note" id="mode"></p>
+</main>
+<dialog id="drawer" aria-labelledby="detail-heading">
+  <div class="drawer">
+    <div class="drawer-top"><h2 id="detail-heading"></h2><button class="control" id="close" type="button" autofocus>关闭</button></div>
+    <div id="detail" aria-live="polite"></div>
+  </div>
+</dialog>
+<script type="application/json" id="report-data"><!-- REPORT_DATA --></script>
+<script>
+  const offlineDocument = document.documentElement.cloneNode(true);
+  const { report, details } = JSON.parse(document.getElementById('report-data').textContent);
+  if (!report.columnWidths || typeof report.columnWidths !== 'object' || Array.isArray(report.columnWidths)) report.columnWidths = {};
+  try {
+    const saved = report.readOnly ? {} : JSON.parse(localStorage.getItem('crm_department_report_col_widths') || '{}');
+    for (const key of Object.keys(saved || {})) report.columnWidths[key] = { ...report.columnWidths[key], ...saved[key] };
+  } catch { /* 隔离 iframe 通过父页面保存，离线文件同时保留内嵌宽度。 */ }
+  const get = id => document.getElementById(id);
+  const drawer = get('drawer');
+  const navigation = get('navigation');
+  const view = get('view');
+  const accents = ['var(--blue)', '#0b7264', '#895319'];
+  const numberFormats = {
+    default: new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }),
+    fixed: new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    ungrouped: new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 2 }),
+  };
+  let activeDrill;
+  let analysisSequence = 0;
+  let mindMapText = report.mindMap ?? '工作进展\n待协调事项\n下期计划';
+  const mindSectionIndex = report.sections.findIndex(section => section.mindMap);
+  let mindRoot;
+  let mindTopics;
+  const mindMapLimit = 2000000;
+  const dataImage = value => typeof value === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,[a-z\d+/]+={0,2}$/i.test(value);
+  try {
+    const parsed = JSON.parse(mindMapText);
+    const valid = topic => topic && typeof topic.text === 'string' && (topic.collapsed == null || typeof topic.collapsed === 'boolean') && (topic.images == null || (Array.isArray(topic.images) && topic.images.every(dataImage))) && (topic.content == null || (Array.isArray(topic.content) && topic.content.every(part => typeof part === 'string' || (Number.isInteger(part) && part >= 0 && part < (topic.images?.length || 0))))) && Array.isArray(topic.children) && topic.children.every(valid);
+    if (valid(parsed)) { mindRoot = parsed; mindTopics = parsed.children; }
+    else if (Array.isArray(parsed) && parsed.every(valid)) mindTopics = parsed;
+  } catch { /* 兼容原来按缩进保存的提纲。 */ }
+  if (!mindTopics) {
+    mindTopics = [];
+    const stack = [{ depth: -1, children: mindTopics }];
+    mindMapText.split('\n').filter(line => line.trim()).forEach(line => {
+      const depth = Math.floor(line.search(/\S/) / 2);
+      while (stack.length > 1 && stack.at(-1).depth >= depth) stack.pop();
+      const topic = { text: line.trim(), children: [] };
+      stack.at(-1).children.push(topic);
+      stack.push({ depth, children: topic.children });
+    });
+  }
+  mindRoot ??= { text: report.sections[mindSectionIndex]?.title || '其他', children: mindTopics };
+  mindRoot.text = mindRoot.text.trim() || '其他';
+  if (mindSectionIndex >= 0) report.sections[mindSectionIndex].title = mindRoot.text;
+  let mindSaveRequested = false;
+  let mindStatusTimer;
+
+  function showMindStatus(text, transient = false) {
+    const status = get('mind-save-status');
+    if (!status) return;
+    clearTimeout(mindStatusTimer);
+    status.textContent = text;
+    status.hidden = false;
+    if (transient) mindStatusTimer = setTimeout(() => { status.hidden = true; }, 2000);
+  }
+
+  function node(tag, text, className) {
+    const item = document.createElement(tag);
+    if (text != null) item.textContent = text;
+    if (className) item.className = className;
+    return item;
+  }
+
+  function button(label, action, className = 'control') {
+    const control = node('button', label, className);
+    control.type = 'button';
+    control.addEventListener('click', action);
+    return control;
+  }
+
+  function labelHint(target, text) {
+    const notes = [...text.matchAll(/[（(]([^（）()]*)[）)]/g)];
+    const label = text.replace(/[（(][^（）()]*[）)]/g, '').trim();
+    if (notes.length && label) {
+      target.textContent = label;
+      target.dataset.labelHint = notes.map(note => note[1]).join('；');
+      target.setAttribute('aria-label', text);
+      if (target.tabIndex < 0) target.tabIndex = 0;
+      let hint;
+      const hide = () => {
+        hint?.remove();
+        hint = undefined;
+        document.removeEventListener('scroll', hide, true);
+        window.removeEventListener('resize', hide);
+      };
+      const show = () => {
+        hide();
+        hint = node('div', target.dataset.labelHint, 'label-hint');
+        hint.popover = 'auto';
+        hint.setAttribute('role', 'tooltip');
+        target.append(hint);
+        hint.showPopover();
+        const rect = target.getBoundingClientRect();
+        hint.style.left = Math.max(8, Math.min(rect.left + (rect.width - hint.offsetWidth) / 2, innerWidth - hint.offsetWidth - 8)) + 'px';
+        hint.style.top = Math.max(8, rect.bottom + 6 + hint.offsetHeight <= innerHeight - 8 ? rect.bottom + 6 : rect.top - hint.offsetHeight - 6) + 'px';
+        document.addEventListener('scroll', hide, true);
+        window.addEventListener('resize', hide);
+      };
+      target.addEventListener('mouseenter', show);
+      target.addEventListener('mouseleave', hide);
+      target.addEventListener('focusin', show);
+      target.addEventListener('focusout', hide);
+      target.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
+    }
+    return target;
+  }
+
+  const centeredColumn = label => /金额|计入当前值|产出/.test(label);
+
+  function table(columns, renderRows, numeric = () => false, tableKey, columnKeys = columns) {
+    const shell = node('div', null, 'table-shell');
+    shell.dataset.tableKey = tableKey;
+    const top = node('div', null, 'table-top-scroll');
+    top.tabIndex = 0;
+    top.setAttribute('aria-label', '表格顶部横向滚动');
+    const track = node('div');
+    track.style.height = '1px';
+    top.append(track);
+    const wrap = node('div', null, 'scroll');
+    wrap.tabIndex = 0;
+    wrap.setAttribute('aria-label', '数据表，可横向滚动');
+    const grid = node('table');
+    const colgroup = node('colgroup');
+    const compact = !tableKey.startsWith('detail/');
+    const publicationTable = tableKey.startsWith('promotion-period/制度升级/');
+    if (publicationTable) shell.classList.add('publication-table');
+    const defaults = columns.map((label, index) => publicationTable && index === 0 ? 480 : compact ? 144 : Math.min(300, Math.max(160, label.length * 14 + 32)));
+    const locked = columns.map((_, index) => {
+      const width = report.columnWidths[tableKey]?.[columnKeys[index]];
+      return typeof width === 'number' && Number.isFinite(width) && width >= 60;
+    });
+    const widths = defaults.map((width, index) => locked[index] ? report.columnWidths[tableKey][columnKeys[index]] : width);
+    widths.forEach(() => colgroup.append(node('col')));
+    grid.append(colgroup);
+    const syncWidth = () => {
+      top.hidden = wrap.scrollWidth <= wrap.clientWidth + 1;
+      wrap.style.overflowX = top.hidden ? 'hidden' : 'auto';
+      track.style.width = `${wrap.scrollWidth}px`;
+      top.scrollLeft = wrap.scrollLeft;
+    };
+    const applyWidths = () => {
+      if (!wrap.clientWidth) return;
+      const base = widths.reduce((sum, width, index) => sum + (locked[index] ? width : defaults[index]), 0);
+      const unsized = defaults.reduce((sum, width, index) => sum + (locked[index] ? 0 : width), 0);
+      widths.forEach((_, index) => {
+        if (!locked[index]) widths[index] = Math.floor(defaults[index] * (1 + (unsized ? Math.max(0, wrap.clientWidth - base) / unsized : 0)));
+      });
+      const lastUnsized = locked.lastIndexOf(false);
+      if (lastUnsized >= 0) widths[lastUnsized] += Math.max(0, Math.max(base, wrap.clientWidth) - widths.reduce((sum, width) => sum + width, 0));
+      widths.forEach((width, index) => {
+        colgroup.children[index].style.width = `${width}px`;
+        const handle = grid.tHead?.rows[0]?.cells[index]?.querySelector('.column-resize');
+        handle?.setAttribute('aria-valuetext', `${Math.round(width)}像素`);
+      });
+      grid.style.width = `${widths.reduce((sum, width) => sum + width, 0)}px`;
+      requestAnimationFrame(syncWidth);
+    };
+    const saveWidth = (columnKey, width) => {
+      report.columnWidths[tableKey] = { ...report.columnWidths[tableKey], [columnKey]: width };
+      if (!report.readOnly && parent !== window) parent.postMessage({ type: 'crm-report-column-width', tableKey, columnKey, width }, '*');
+      try { localStorage.setItem('crm_department_report_col_widths', JSON.stringify(report.columnWidths)); } catch { /* 内嵌宽度仍可随文件下载。 */ }
+    };
+    const head = grid.createTHead().insertRow();
+    columns.forEach((label, index) => {
+      const th = labelHint(node('th', label, numeric(index) ? 'number' : ''), label);
+      th.classList.toggle('center', centeredColumn(label));
+      th.scope = 'col';
+      const handle = node('span', null, 'column-resize');
+      handle.tabIndex = 0;
+      handle.setAttribute('role', 'separator');
+      handle.setAttribute('aria-orientation', 'vertical');
+      handle.setAttribute('aria-label', `调整${label}列宽`);
+      handle.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        handle.setPointerCapture(event.pointerId);
+        const start = event.clientX;
+        const width = widths[index];
+        const move = event => { locked[index] = true; widths[index] = Math.max(60, width + event.clientX - start); applyWidths(); };
+        const finish = () => {
+          handle.removeEventListener('pointermove', move);
+          handle.removeEventListener('pointerup', finish);
+          handle.removeEventListener('pointercancel', finish);
+          saveWidth(columnKeys[index], widths[index]);
+        };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', finish);
+        handle.addEventListener('pointercancel', finish);
+      });
+      handle.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        event.preventDefault();
+        locked[index] = true;
+        widths[index] = Math.max(60, widths[index] + (event.key === 'ArrowRight' ? 10 : -10));
+        applyWidths();
+        saveWidth(columnKeys[index], widths[index]);
+      });
+      th.append(handle);
+      head.append(th);
+    });
+    renderRows(grid.createTBody());
+    wrap.append(grid);
+    top.addEventListener('scroll', () => { wrap.scrollLeft = top.scrollLeft; });
+    wrap.addEventListener('scroll', () => { top.scrollLeft = wrap.scrollLeft; });
+    shell.append(top, wrap);
+    shell.fitColumns = applyWidths;
+    requestAnimationFrame(applyWidths);
+    return shell;
+  }
+
+  function format(value, style = 'default') {
+    return typeof value === 'number' ? numberFormats[style].format(value) : value == null || value === '' ? '—' : value;
+  }
+
+  function showDetail(data, page = 0, size = 50) {
+    const target = get('detail');
+    target.replaceChildren();
+    if (data.error) { target.append(node('p', data.error, 'muted')); return; }
+    const filters = data.columns.map(() => '');
+    const sources = new Map(data.rows.map((row, index) => [row, data.balanceDetails?.[index]]));
+    const note = node('p', null, 'muted');
+    const grid = table(data.columns, () => {}, () => false, `detail/${activeDrill}`, data.columnKeys);
+    const body = grid.querySelector('tbody');
+    const pager = node('div', null, 'pager');
+    function render() {
+      const queries = filters.map(value => value.trim().toLocaleLowerCase());
+      const rows = data.rows.filter(row => queries.every((query, index) => !query
+        || String(row[index] ?? '').toLocaleLowerCase().includes(query)
+        || String(format(row[index])).toLocaleLowerCase().includes(query)));
+      const included = rows.length;
+      const pages = Math.max(1, Math.ceil(included / size));
+      page = Math.max(0, Math.min(page, pages - 1));
+      note.textContent = `共 ${included} 条${queries.some(Boolean) ? ` · 原始 ${data.total} 条` : ''}${data.rows.length < data.total ? ` · ${details ? '文件收录' : '已加载'} ${data.rows.length} 条` : ''}`;
+      body.replaceChildren();
+      rows.slice(page * size, (page + 1) * size).forEach(row => {
+        const tr = body.insertRow();
+        row.forEach((value, index) => {
+          const td = tr.insertCell();
+          const text = String(format(value));
+          const content = node('span', text, 'cell-value');
+          content.title = text;
+          td.append(content);
+          if (index === 0 && sources.get(row)) td.append(button('查看构成', () => {
+            showDetail(sources.get(row));
+            get('detail').prepend(button('返回余额明细', () => showDetail(data, page, size)));
+          }));
+          if (typeof value === 'number') td.classList.add('number');
+          td.classList.toggle('center', centeredColumn(data.columns[index]));
+        });
+      });
+      if (!included) {
+        const td = body.insertRow().insertCell();
+        td.colSpan = data.columns.length;
+        td.textContent = '暂无符合条件的记录。';
+      }
+      pager.replaceChildren();
+      pager.hidden = included <= 20;
+      if (pager.hidden) return;
+      const label = node('label', '每页 ');
+      const select = node('select', null, 'control');
+      [20, 50, 100].forEach(value => {
+        const option = node('option', `${value} 条`);
+        option.value = value;
+        select.append(option);
+      });
+      select.value = size;
+      select.addEventListener('change', () => { size = Number(select.value); page = 0; render(); });
+      label.append(select);
+      const prev = button('上一页', () => { page--; render(); });
+      const next = button('下一页', () => { page++; render(); });
+      prev.disabled = page === 0;
+      next.disabled = page + 1 === pages;
+      pager.append(label, prev, node('span', `${page + 1} / ${pages}`), next);
+    }
+    Array.from(grid.querySelector('table').tHead.rows[0].cells).forEach((th, index) => {
+      const input = node('input', null, 'control detail-filter');
+      input.type = 'search';
+      input.placeholder = '筛选';
+      input.setAttribute('aria-label', `筛选${data.columns[index]}`);
+      input.addEventListener('input', () => { filters[index] = input.value; page = 0; render(); });
+      th.append(input);
+    });
+    target.append(note, grid, pager);
+    render();
+  }
+
+  function openDrill(id, title) {
+    activeDrill = id;
+    get('detail-heading').textContent = title;
+    drawer.showModal();
+    if (details) {
+      showDetail(Object.hasOwn(details, id) ? details[id] : { error: '这项明细未收录。' });
+      return;
+    }
+    showDetail({ error: '正在加载明细…' });
+    parent.postMessage({ type: 'crm-report-drill', id }, '*');
+  }
+
+  function hasNumericColumn(rows, index) {
+    return rows.some(row => typeof row.cells[index]?.value === 'number'
+      || (row.children && hasNumericColumn(row.children, index)));
+  }
+
+  function renderRows(body, item, rows, numeric, parents = []) {
+    return rows.map(row => {
+      const tr = body.insertRow();
+      tr.classList.toggle('subtotal', Boolean(row.summary));
+      row.cells.forEach((entry, position) => {
+        const td = tr.insertCell();
+        const value = entry.value;
+        const text = format(value, item.money);
+        if (numeric[position]) td.classList.add('number');
+        td.classList.toggle('center', centeredColumn(item.columns[position]));
+        if (entry.tone) td.classList.add(entry.tone);
+        if (entry.drill) {
+          const labels = row.cells.slice(0, position).map(cell => cell.value).filter(value => typeof value === 'string' && value);
+          const title = [item.title, ...parents, ...labels, item.columns[position]].join(' · ');
+          const control = button(text, () => openDrill(entry.drill, title), 'drill');
+          control.setAttribute('aria-label', title + '：' + text + '，查看明细');
+          td.append(control);
+        } else {
+          td.textContent = (entry.tone === 'increase' ? '↑ ' : entry.tone === 'decrease' ? '↓ ' : '') + text;
+        }
+      });
+      if (parents.length || row.expanded != null) {
+        const indent = parents.length + (row.children?.length ? 0 : 1);
+        tr.cells[0].style.paddingInline = (12 + 24 * indent) + 'px';
+      }
+      const label = row.cells[0].value;
+      const children = row.children?.length ? renderRows(body, item, row.children, numeric, [...parents, label]) : [];
+      let expanded = row.expanded ?? true;
+      function setVisible(visible) {
+        tr.hidden = !visible;
+        children.forEach(child => child(visible && expanded));
+      }
+      if (children.length) {
+        const toggle = button(expanded ? '−' : '+', () => {
+          expanded = !expanded;
+          toggle.textContent = expanded ? '−' : '+';
+          toggle.setAttribute('aria-expanded', expanded);
+          labelControl?.setAttribute('aria-expanded', expanded);
+          setVisible(true);
+        }, 'expand');
+        const labelControl = item.id === 'promotion-period/制度升级' && !parents.length ? button(label, () => toggle.click(), 'drill') : undefined;
+        if (labelControl) {
+          labelControl.setAttribute('aria-expanded', expanded);
+          labelControl.setAttribute('aria-label', label + '跟进情况');
+          const labelCell = node('div', null, 'publication-label');
+          labelCell.append(toggle, labelControl);
+          tr.cells[0].replaceChildren(labelCell);
+        } else tr.cells[0].prepend(toggle);
+        toggle.setAttribute('aria-label', label + '明细分组');
+        toggle.setAttribute('aria-expanded', expanded);
+        if (!expanded) children.forEach(child => child(false));
+      }
+      return setVisible;
+    });
+  }
+
+  function openCell(entry, title, trigger) {
+    const data = details?.[entry.drill];
+    const config = report.analyses?.[entry.analysis];
+    if (!config || !data?.classifications) { openDrill(entry.drill, title); return; }
+    const card = trigger.closest('.report-card');
+    let panel = card.querySelector('.inline-analysis');
+    if (!panel) { panel = node('section', null, 'inline-analysis'); panel.id = `analysis-${++analysisSequence}`; card.append(panel); }
+    trigger.setAttribute('aria-controls', panel.id);
+    panel.setAttribute('aria-label', title + '分类统计');
+    const close = () => {
+      panel.hidden = true;
+      trigger.setAttribute('aria-pressed', 'false');
+      trigger.focus({ preventScroll: true });
+    };
+    card.querySelectorAll('[data-analysis-drill]').forEach(button => button.setAttribute('aria-pressed', 'false'));
+    if (!panel.hidden && panel.analysisDrill === entry.drill) { close(); return; }
+    panel.hidden = false;
+    panel.analysisDrill = entry.drill;
+    trigger.dataset.analysisDrill = entry.drill;
+    trigger.setAttribute('aria-pressed', 'true');
+    renderClassification(panel, entry, title, data, config, close);
+    panel.querySelectorAll('.table-shell').forEach(shell => shell.fitColumns());
+  }
+
+  function renderClassification(panel, entry, title, data, config, close) {
+    let dimension = config.dimensions[0][0];
+    const measures = config.fields.filter(field => ['amount', 'customerCount', 'recordCount'].includes(field.key));
+    let measure = measures[0], selected = null, page = 0;
+    let sortField = null, ascending = true;
+    const colors = ['#1677ff', '#5298e8', '#85b4e6', '#b2cee9', '#4672a0', '#7195b9'];
+    const header = node('div', null, 'analysis-header');
+    header.append(node('strong', title + ' · 分类统计'), button('收起', close));
+    const controls = node('div', null, 'analysis-controls');
+    const select = node('select', null, 'control');
+    select.setAttribute('aria-label', '分类维度');
+    config.dimensions.forEach(([field, label]) => { const option = node('option', label); option.value = field; select.append(option); });
+    select.value = dimension;
+    select.addEventListener('change', () => { dimension = select.value; selected = null; page = 0; draw(); });
+    const reset = button('返回全部分类', () => { selected = null; page = 0; draw(); });
+    controls.append(select, reset);
+    const content = node('div', null, 'classification-content');
+    panel.replaceChildren(header, controls, content);
+    const choose = value => { selected = selected === value ? null : value; page = 0; draw();
+      [...panel.querySelector('.ring-legend').children].find(control => control.dataset.value === value)?.focus({ preventScroll: true });
+    };
+    function showRows(row) {
+      const values = data.classificationValues[dimension];
+      const rows = row.summary ? data.rows : data.rows.filter((_, index) => values[index] === row.value);
+      activeDrill = `${entry.drill}/${dimension}/${row.summary ? 'total' : row.value}`;
+      get('detail-heading').textContent = title + ' · ' + row.label;
+      drawer.showModal();
+      showDetail({ ...data, rows, total: rows.length });
+    }
+    function draw() {
+      content.replaceChildren();
+      reset.hidden = selected === null;
+      const stats = data.classifications[dimension];
+      const fields = config.fields;
+      const rows = stats.rows.filter(row => fields.some(field => row[field.key] == null || !Number.isFinite(Number(row[field.key])) || Number(row[field.key]) !== 0));
+      const visible = selected === null ? [...rows, { ...stats.total, label: '总计', summary: true }] : rows.filter(row => row.value === selected);
+      if (sortField) visible.sort((a, b) => a.summary ? 1 : b.summary ? -1 : (sortField === 'label' ? a.label.localeCompare(b.label, 'zh-CN') : Number(a[sortField]) - Number(b[sortField])) * (ascending ? 1 : -1));
+      const left = node('div');
+      const columns = ['分类', ...fields.map(field => field.title)];
+      const grid = table(columns, body => visible.slice(page * 20, (page + 1) * 20).forEach(row => {
+        const tr = body.insertRow(); tr.classList.toggle('subtotal', Boolean(row.summary));
+        tr.insertCell().textContent = row.label;
+        fields.forEach(field => { const td = tr.insertCell(); td.classList.add('number');
+          if (row[field.key] == null) td.textContent = '—';
+          else td.append(button(format(row[field.key]), () => showRows(row), 'drill'));
+        });
+      }), index => index > 0, `classification/${entry.drill}/${dimension}`, ['label', ...fields.map(field => field.key)]);
+      [...grid.querySelector('table').tHead.rows[0].cells].forEach((th, index) => {
+        const key = index === 0 ? 'label' : fields[index - 1].key;
+        th.setAttribute('aria-sort', sortField === key ? ascending ? 'ascending' : 'descending' : 'none');
+        const control = labelHint(button(columns[index], () => { ascending = sortField === key ? !ascending : true; sortField = key; page = 0; draw(); }, 'drill'), columns[index]);
+        control.style.textDecoration = 'none';
+        control.textContent += sortField === key ? ascending ? ' ↑' : ' ↓' : ' ↕';
+        th.firstChild?.remove(); th.prepend(control);
+      });
+      left.append(grid);
+      if (visible.length > 20) { const pager = node('div', null, 'pager');
+        const prev = button('上一页', () => { page--; draw(); }); prev.disabled = page === 0;
+        const next = button('下一页', () => { page++; draw(); }); next.disabled = (page + 1) * 20 >= visible.length;
+        pager.append(prev, node('span', `${page + 1} / ${Math.ceil(visible.length / 20)}`), next); left.append(pager);
+      }
+      const unit = measure.key === 'amount' ? '元' : measure.key !== 'recordCount' ? '个' : ['问题数', '变更申请数'].includes(measure.title) ? '条' : measure.title === '笔次数' ? '笔' : '项';
+      const chart = node('aside', null, 'classification-chart');
+      chart.setAttribute('aria-label', '当前分类环形图');
+      const toolbar = node('div', null, 'analysis-controls');
+      measures.forEach(field => { const control = button(field.title, () => { measure = field; selected = null; page = 0; draw(); }); control.setAttribute('aria-pressed', field === measure); toolbar.append(control); });
+      chart.append(toolbar);
+      const figure = node('div', null, 'ring-figure');
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 260 260');
+      const negative = rows.some(row => Number(row[measure.key]) < 0);
+      const ring = (sign, radius, width) => {
+        const entries = rows.map((row, index) => ({ ...row, color: colors[index % colors.length] })).filter(row => Number(row[measure.key]) * sign > 0);
+        const sum = entries.reduce((total, row) => total + Math.abs(Number(row[measure.key])), 0);
+        let offset = 0;
+        for (const row of entries) {
+          const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          const length = Math.abs(Number(row[measure.key])) / sum * Math.PI * 2 * radius;
+          Object.entries({ cx: 130, cy: 130, r: radius, fill: 'none', stroke: row.color, 'stroke-width': width,
+            'stroke-dasharray': `${Math.max(0, length - (entries.length <= 12 ? 2 : 0))} ${Math.PI * 2 * radius}`, 'stroke-dashoffset': -offset,
+            transform: 'rotate(-90 130 130)', opacity: selected === null || row.value === selected ? 1 : .35,
+            role: 'button', tabindex: 0, 'aria-label': `${row.label}：${format(row[measure.key])}，筛选分类` }).forEach(([key, value]) => circle.setAttribute(key, value));
+          circle.addEventListener('click', () => choose(row.value));
+          circle.addEventListener('keydown', event => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); choose(row.value); } });
+          svg.append(circle); offset += length;
+        }
+      };
+      ring(1, negative ? 68 : 88, negative ? 24 : 36);
+      if (negative) ring(-1, 102, 18);
+      if (!svg.children.length) {
+        const empty = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        Object.entries({ cx: 130, cy: 130, r: 88, fill: 'none', stroke: '#edf2f8', 'stroke-width': 36 }).forEach(([key, value]) => empty.setAttribute(key, value));
+        svg.append(empty);
+      }
+      figure.append(svg);
+      const center = node('div', null, 'ring-center');
+      center.append(node('span', measure.key === 'amount' ? negative ? '净金额' : '金额合计' : measure.title, 'muted'), node('strong', format(stats.total[measure.key])), node('small', unit));
+      figure.append(center); chart.append(figure);
+      const legend = node('div', null, 'ring-legend');
+      rows.forEach((row, index) => { const control = button('', () => choose(row.value));
+        control.dataset.value = row.value;
+        const dot = node('i'); dot.style.background = colors[index % colors.length];
+        control.append(dot, node('span', row.label), node('strong', format(row[measure.key]))); control.setAttribute('aria-pressed', selected === row.value); legend.append(control);
+      });
+      chart.append(legend);
+      content.append(left, chart);
+    }
+    draw();
+  }
+
+  function renderMetrics(item) {
+    const metrics = node('div', null, 'metrics');
+    item.metrics.forEach(metric => {
+      const className = 'metric ' + (metric.tone || 'normal');
+      const title = item.title + ' · ' + metric.label;
+      const card = metric.drill ? button('', () => openCell(metric, title, card), className) : node('div', null, className);
+      if (metric.analysis) card.setAttribute('aria-pressed', 'false');
+      const value = node('span', format(metric.value), 'metric-value');
+      if (metric.unit) value.append(node('small', metric.unit));
+      card.append(labelHint(node('span', metric.label), metric.label), value);
+      if (metric.note) card.append(node('span', metric.note, 'muted'));
+      metrics.append(card);
+    });
+    return metrics;
+  }
+
+  function renderMindMap() {
+    const card = node('article', null, 'report-card mind-card');
+    const toolbar = node('div', null, 'mind-toolbar');
+    const status = node('span', null, 'mind-status');
+    status.id = 'mind-save-status';
+    status.setAttribute('role', 'status');
+    status.hidden = true;
+    const preview = node('div', null, 'mind-map');
+    preview.setAttribute('aria-label', '可编辑脑图');
+    let pendingImages = 0;
+    const editors = new Map();
+    function imageNode(src) {
+      const wrap = node('span', null, 'mind-image');
+      wrap.contentEditable = 'false';
+      const image = node('img');
+      image.src = src;
+      image.alt = '主题图片';
+      image.draggable = false;
+      const remove = node('button', null, 'mind-image-remove');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', '删除图片');
+      wrap.append(image, remove);
+      return wrap;
+    }
+    function changed() {
+      status.hidden = true;
+      mindMapText = JSON.stringify(mindRoot);
+      if (mindMapText.length > mindMapLimit) {
+        showMindStatus('脑图内容超过保存上限，请精简后再保存。');
+        return false;
+      }
+      if (!report.readOnly && parent !== window) parent.postMessage({ type: 'crm-report-mind-map', text: mindMapText }, '*');
+      return true;
+    }
+    function save() {
+      if (pendingImages) { showMindStatus('图片正在处理，请稍后保存。'); return; }
+      if (!changed()) return;
+      if (!report.readOnly && parent !== window) { mindSaveRequested = true; showMindStatus('正在保存…'); return; }
+      const output = offlineDocument.cloneNode(true);
+      const payload = output.querySelector('#report-data');
+      payload.textContent = JSON.stringify({ report: { ...report, mindMap: mindMapText }, details }).replace(/</g, '\\u003c');
+      const url = URL.createObjectURL(new Blob(['<!doctype html>\n' + output.outerHTML], { type: 'text/html;charset=utf-8' }));
+      const link = node('a');
+      link.href = url;
+      link.download = '部门汇报_脑图.html';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showMindStatus('已保存为 HTML', true);
+    }
+    function add(parentTopic, index) {
+      const topic = { text: '', children: [] };
+      parentTopic.children.splice(index, 0, topic);
+      parentTopic.collapsed = false;
+      changed();
+      draw(topic);
+    }
+    function draw(focusTopic, focusToggle = false) {
+      const inputs = new Map();
+      editors.clear();
+      function branch(topics, parentTopic, level = 0) {
+        const list = node('ul', null, level === 0 ? 'mind-tree' : '');
+        topics.forEach((topic, index) => {
+          const isRoot = topic === mindRoot;
+          const item = node('li', null, isRoot ? 'mind-root' : level === 1 ? 'mind-primary' : '');
+          const box = node('div', null, 'mind-node');
+          const editor = node('div', null, 'mind-topic');
+          editor.contentEditable = report.readOnly ? 'false' : 'true';
+          editor.inert = Boolean(report.readOnly);
+          editor.setAttribute('role', 'textbox');
+          editor.setAttribute('aria-multiline', 'true');
+          editor.dataset.placeholder = level > 1 ? '输入子主题' : '输入主题';
+          const content = topic.content || [topic.text, ...(topic.images || []).flatMap((_, index) => ['\n', index])];
+          content.forEach(part => editor.append(typeof part === 'string' ? document.createTextNode(part) : imageNode(topic.images[part])));
+          editor.setAttribute('aria-label', isRoot ? '模块名称' : (level === 1 ? '主题' : '子主题') + '：' + (topic.text || '未命名'));
+          inputs.set(topic, editor);
+          editors.set(topic, editor);
+          editor.addEventListener('input', () => {
+            const content = [], images = [];
+            function read(item) {
+              if (item.nodeType === Node.TEXT_NODE) content.push(item.textContent);
+              else if (item.matches?.('.mind-image')) {
+                const src = item.querySelector('img')?.getAttribute('src');
+                if (dataImage(src)) { content.push(images.length); images.push(src); }
+              } else if (item.nodeName === 'BR') content.push('\n');
+              else {
+                const block = /^(DIV|P|LI)$/.test(item.nodeName);
+                if (block && content.length && !String(content.at(-1)).endsWith('\n')) content.push('\n');
+                item.childNodes.forEach(read);
+                if (block && item.nextSibling && !String(content.at(-1)).endsWith('\n')) content.push('\n');
+              }
+            }
+            editor.childNodes.forEach(read);
+            topic.content = content;
+            topic.images = images;
+            topic.text = content.filter(part => typeof part === 'string').join('');
+            if (isRoot && mindSectionIndex >= 0) {
+              const title = topic.text.trim() || '其他';
+              report.sections[mindSectionIndex].title = title;
+              navigation.children[mindSectionIndex + 1].textContent = title;
+            }
+            changed();
+          });
+          if (isRoot) editor.addEventListener('blur', () => {
+            if (!topic.text.trim() && !topic.images?.length) {
+              editor.textContent = '其他';
+              editor.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          });
+          editor.addEventListener('keydown', event => {
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              if (isRoot) add(mindRoot, mindTopics.length);
+              else add(parentTopic, topics.indexOf(topic) + 1);
+            } else if (event.key === 'Tab' && !event.shiftKey) {
+              event.preventDefault();
+              add(topic, topic.children.length);
+            } else if (event.key === 'Delete' && event.ctrlKey && !isRoot) {
+              event.preventDefault();
+              const index = topics.indexOf(topic);
+              topics.splice(index, 1);
+              changed();
+              draw(topics[index] || topics[index - 1] || parentTopic);
+            }
+          });
+          editor.addEventListener('click', event => {
+            const wrap = event.target.closest('.mind-image');
+            if (!wrap) return;
+            event.preventDefault();
+            editor.focus({ preventScroll: true });
+            const range = document.createRange();
+            range.selectNode(wrap);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            if (event.target.closest('.mind-image-remove')) document.execCommand('delete');
+          });
+          editor.addEventListener('drop', event => event.preventDefault());
+          editor.addEventListener('paste', async event => {
+            const clipboard = event.clipboardData;
+            if (!clipboard) return;
+            let files = [...clipboard.files].filter(file => file.type.startsWith('image/'));
+            try {
+              if (!files.length && clipboard.getData('text/html')) {
+                const pasted = new DOMParser().parseFromString(clipboard.getData('text/html'), 'text/html');
+                files = [...pasted.querySelectorAll('img')].map(image => image.getAttribute('src')).filter(dataImage).map(src => {
+                  const [header, body] = src.split(',');
+                  return new Blob([Uint8Array.from(atob(body), char => char.charCodeAt(0))], { type: header.slice(5, header.indexOf(';')) });
+                });
+              }
+            } catch {
+              event.preventDefault();
+              showMindStatus('图片粘贴失败：剪贴板图片数据无效。');
+              return;
+            }
+            event.preventDefault();
+            const text = clipboard.getData('text/plain');
+            if (text) document.execCommand('insertText', false, text);
+            if (!files.length) return;
+            const selection = window.getSelection();
+            const insertion = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : document.createRange();
+            pendingImages++;
+            showMindStatus('正在处理图片…');
+            try {
+              const added = await Promise.all(files.map(async file => {
+                if (file.size > 10 * 1024 * 1024) throw new Error('单张图片不能超过 10 MB。');
+                const bitmap = await createImageBitmap(file);
+                try {
+                  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+                  const canvas = document.createElement('canvas');
+                  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+                  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+                  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                  return canvas.toDataURL('image/webp', .92);
+                } finally { bitmap.close(); }
+              }));
+              if (JSON.stringify(mindRoot).length + added.reduce((size, src) => size + src.length + 50, 0) > mindMapLimit) {
+                throw new Error('脑图图片已达到保存容量，请删除部分图片后重试。');
+              }
+              const current = editors.get(topic);
+              if (!current) return;
+              current.focus({ preventScroll: true });
+              if (current !== editor || !current.contains(insertion.commonAncestorContainer)) {
+                insertion.selectNodeContents(current);
+                insertion.collapse(false);
+              }
+              selection.removeAllRanges();
+              selection.addRange(insertion);
+              document.execCommand('insertHTML', false, added.map(src => imageNode(src).outerHTML).join(''));
+            } catch (error) {
+              showMindStatus(error instanceof Error ? '图片粘贴失败：' + error.message : '图片粘贴失败，请重试。');
+            } finally { pendingImages--; }
+          });
+          const actions = node('div', null, 'mind-actions');
+          if (topic.children.length) {
+            const toggle = button(topic.collapsed ? '+' : '−', () => {
+              topic.collapsed = !topic.collapsed;
+              changed();
+              draw(topic, true);
+            }, 'mind-toggle');
+            toggle.setAttribute('aria-label', (topic.collapsed ? '展开' : '折叠') + '下级主题：' + (topic.text || '未命名'));
+            toggle.setAttribute('aria-expanded', !topic.collapsed);
+            actions.append(toggle);
+          }
+          const child = button('+', () => add(topic, topic.children.length), 'mind-add');
+          child.setAttribute('aria-label', '新增子主题：' + (topic.text || '未命名'));
+          actions.append(child);
+          box.append(editor, actions);
+          item.append(box);
+          if (topic.children.length) {
+            const children = branch(topic.children, topic, level + 1);
+            children.hidden = Boolean(topic.collapsed);
+            item.append(children);
+          }
+          list.append(item);
+        });
+        return list;
+      }
+      preview.replaceChildren(branch([mindRoot]));
+      if (focusTopic) {
+        const editor = inputs.get(focusTopic);
+        (focusToggle ? editor?.parentElement.querySelector('.mind-toggle') : editor)?.focus();
+      }
+    }
+    const help = node('div', null, 'mind-help');
+    const hint = node('div', null, 'mind-help-popover');
+    hint.id = 'mind-help';
+    hint.hidden = true;
+    hint.setAttribute('role', 'tooltip');
+    ['点击中心主题可重命名模块，页签名称同步更新。', '直接输入或粘贴文字、截图/图片；节点随内容自动伸缩。', '左右方向键移动光标；点击图片可选中，Backspace / Delete 删除图片，Ctrl+Z 撤销。', 'Enter 新增同级，Shift+Enter 换行，Tab 或右侧 + 新增子级。', '圆形 − / + 折叠或展开下级；Ctrl+Delete 删除当前分支及下级；图片右上角 × 删除图片。', details ? '保存会下载包含当前脑图和图片的 HTML。' : '修改自动保存在当前浏览器，下载 HTML 时也会保留图片。'].forEach(text => hint.append(node('p', text)));
+    let pinned = false;
+    function showHint(visible) { hint.hidden = !visible; hintButton.setAttribute('aria-expanded', visible); }
+    const hintButton = button('?', () => { pinned = !pinned; showHint(pinned); }, 'mind-help-button');
+    hintButton.setAttribute('aria-label', '使用帮助');
+    hintButton.setAttribute('aria-controls', hint.id);
+    hintButton.setAttribute('aria-expanded', 'false');
+    help.append(hintButton, hint);
+    help.addEventListener('mouseenter', () => showHint(true));
+    help.addEventListener('mouseleave', () => { if (!pinned) showHint(false); });
+    help.addEventListener('focusin', () => showHint(true));
+    help.addEventListener('focusout', () => { if (!pinned) showHint(false); });
+    help.addEventListener('keydown', event => { if (event.key === 'Escape') { pinned = false; showHint(false); } });
+    card.addEventListener('pointerdown', event => { if (!help.contains(event.target)) { pinned = false; showHint(false); } });
+    toolbar.append(status, help, button('保存', save, 'control mind-save'));
+    card.append(toolbar, preview);
+    draw();
+    return card;
+  }
+
+  function showSection(index, moveFocus = false) {
+    document.body.classList.toggle('in-chapter', index >= 0);
+    [...navigation.children].forEach((control, position) => {
+      if (position === index + 1) control.setAttribute('aria-current', 'page');
+      else control.removeAttribute('aria-current');
+    });
+    const content = node('section');
+    content.id = 'content';
+    const section = report.sections[index];
+    document.body.classList.toggle('in-mind-map', Boolean(section?.mindMap));
+    get('mode').hidden = Boolean(section?.mindMap);
+    const heading = node('h2', section ? section.title : '汇报总览', 'section-title');
+    heading.tabIndex = -1;
+    if (!section?.mindMap) content.append(heading);
+    if (!section) {
+      const cards = node('div', null, 'overview');
+      report.sections.forEach((item, i) => {
+        const chapter = button('', () => showSection(i, true), 'chapter');
+        chapter.style.setProperty('--accent', accents[i % accents.length]);
+        chapter.append(node('span', `0${i + 1}`, 'index'), node('span', item.title, 'name'), node('span', item.subtitle, 'caption'));
+        cards.append(chapter);
+      });
+      content.append(cards);
+    } else {
+      if (section.mindMap) content.append(renderMindMap());
+      const switcher = node('div', null, 'group-switch');
+      switcher.setAttribute('role', 'group');
+      switcher.setAttribute('aria-label', section.title + '分类切换');
+      const panels = [];
+      if (section.groups.length > 1) content.append(switcher);
+      section.groups.forEach((group, groupIndex) => {
+        const panel = node('section');
+        panel.hidden = groupIndex !== (activeGroups[index] || 0);
+        panel.id = `section-${index}-group-${groupIndex}`;
+        panels.push(panel);
+        content.append(panel);
+        const control = button(group.title, () => {
+          activeGroups[index] = groupIndex;
+          panels.forEach((panel, position) => { panel.hidden = position !== groupIndex; });
+          [...switcher.children].forEach((button, position) => button.setAttribute('aria-pressed', position === groupIndex));
+          panel.querySelectorAll('.table-shell').forEach(shell => shell.fitColumns());
+        });
+        control.setAttribute('aria-pressed', !panel.hidden);
+        control.setAttribute('aria-controls', panel.id);
+        switcher.append(control);
+        let tableGroup = panel;
+        const tableSwitcher = node('div', null, 'group-switch');
+        tableSwitcher.setAttribute('role', 'group');
+        tableSwitcher.setAttribute('aria-label', group.title + '分类切换');
+        const tablePanels = [];
+        if (group.tableTabs) panel.append(tableSwitcher);
+        group.tables.forEach((item, tableIndex) => {
+          if (group.tableTabs) {
+            tableGroup = node('section');
+            tableGroup.hidden = tableIndex !== (activeTables[panel.id] || 0);
+            tableGroup.id = `${panel.id}-table-${tableIndex}`;
+            tablePanels.push(tableGroup);
+            panel.append(tableGroup);
+            const control = button(group.tableTabs[tableIndex], () => {
+              activeTables[panel.id] = tableIndex;
+              tablePanels.forEach((item, position) => { item.hidden = position !== tableIndex; });
+              [...tableSwitcher.children].forEach((button, position) => button.setAttribute('aria-pressed', position === tableIndex));
+              tablePanels[tableIndex].querySelectorAll('.table-shell').forEach(shell => shell.fitColumns());
+            });
+            control.setAttribute('aria-pressed', !tableGroup.hidden);
+            control.setAttribute('aria-controls', tableGroup.id);
+            tableSwitcher.append(control);
+          } else if (item.heading) {
+            tableGroup = node('section');
+            tableGroup.append(node('h4', item.heading, 'table-heading'));
+            panel.append(tableGroup);
+          }
+          const separateMetrics = item.metrics && (item.rows || item.views);
+          if (separateMetrics) {
+            const metricsCard = node('article', null, 'report-card');
+            metricsCard.append(renderMetrics(item));
+            tableGroup.append(metricsCard);
+          }
+          const card = node('article', null, 'report-card');
+          if (item.metrics && !separateMetrics) card.append(renderMetrics(item));
+          const level = tableGroup !== panel ? 'h5' : 'h3';
+          card.append(labelHint(node(level, item.title, 'report-title'), item.title));
+          const statistics = node('div');
+          if (item.collapsible) {
+            const heading = card.lastChild;
+            const header = node('div', null, 'report-title-row');
+            statistics.id = `statistics-${encodeURIComponent(item.id)}`;
+            const toggle = button(statistics.hidden ? '展开' : '收起', () => {
+              statistics.hidden = !statistics.hidden;
+              toggle.textContent = statistics.hidden ? '展开' : '收起';
+              toggle.setAttribute('aria-expanded', !statistics.hidden);
+              titleToggle.setAttribute('aria-expanded', !statistics.hidden);
+              if (!statistics.hidden) statistics.querySelectorAll('.table-shell').forEach(shell => shell.fitColumns());
+            });
+            const titleToggle = labelHint(button(item.title, () => toggle.click(), 'report-title-toggle'), item.title);
+            titleToggle.setAttribute('aria-expanded', !statistics.hidden);
+            titleToggle.setAttribute('aria-controls', statistics.id);
+            heading.replaceChildren(titleToggle);
+            toggle.setAttribute('aria-expanded', !statistics.hidden);
+            toggle.setAttribute('aria-controls', statistics.id);
+            toggle.setAttribute('aria-label', item.title + '展开或收起');
+            header.append(heading, toggle); card.append(header);
+          }
+          if (item.note) statistics.append(node('p', item.note, 'muted'));
+
+          const views = item.views || [item];
+          const viewSwitcher = node('div', null, 'group-switch');
+          viewSwitcher.setAttribute('role', 'group');
+          viewSwitcher.setAttribute('aria-label', item.title + '周期切换');
+          const viewPanels = [];
+          if (item.views) statistics.append(viewSwitcher);
+          views.forEach((variant, viewIndex) => {
+            const body = item.views ? node('section') : statistics;
+            if (item.views) {
+              body.hidden = viewIndex !== (activeTables[item.id] || 0);
+              body.id = `${tableGroup.id}-${encodeURIComponent(item.id)}-view-${viewIndex}`;
+              viewPanels.push(body);
+              statistics.append(body);
+              const control = button(variant.label, () => {
+                activeTables[item.id] = viewIndex;
+                viewPanels.forEach((panel, position) => { panel.hidden = position !== viewIndex; });
+                [...viewSwitcher.children].forEach((button, position) => button.setAttribute('aria-pressed', position === viewIndex));
+                body.querySelectorAll('.table-shell').forEach(shell => shell.fitColumns());
+              });
+              control.setAttribute('aria-pressed', !body.hidden);
+              control.setAttribute('aria-controls', body.id);
+              viewSwitcher.append(control);
+            }
+            if (item.views && variant.note) body.append(node('p', variant.note, 'muted'));
+            if (variant.rows?.length) {
+              const current = { ...item, columns: variant.columns || item.columns, columnKeys: variant.columnKeys || item.columnKeys };
+              const numeric = current.columns.map((_, index) => hasNumericColumn(variant.rows, index));
+              body.append(table(current.columns, body => renderRows(body, current, variant.rows, numeric), index => numeric[index],
+                item.views ? `${item.id}/${viewIndex}` : item.id, current.columnKeys));
+            } else if (variant.rows) body.append(node('p', '当前范围暂无记录。', 'muted'));
+            variant.actions?.forEach(entry => body.append(button(entry.value, () => openDrill(entry.drill, item.title + ' · ' + entry.value), 'drill')));
+          });
+          card.append(statistics);
+          tableGroup.append(card);
+        });
+      });
+    }
+    view.replaceChildren(content);
+    if (moveFocus) {
+      (section?.mindMap ? content.querySelector('.mind-root .mind-topic') : heading)?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }
+
+  const activeGroups = {};
+  const activeTables = {};
+  document.title = `${report.department}工作汇报`;
+  get('department').textContent = `${report.department}工作汇报`;
+  get('report-objective').textContent = report.objective || '';
+  if (report.readOnly) {
+    const style = document.createElement('style');
+    style.textContent = '.mind-add,.mind-image-remove,.mind-save{display:none!important}';
+    document.head.append(style);
+  }
+  const reportDate = get('report-date');
+  reportDate.dateTime = report.date;
+  reportDate.textContent = `统计生成日期：${report.date}` + (report.generatedAt ? ' · 生成时间：' + new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium', hour12: false }).format(new Date(report.generatedAt)) : '');
+  const fitTables = () => document.querySelectorAll('.table-shell').forEach(shell => shell.fitColumns());
+  new ResizeObserver(fitTables).observe(document.body);
+  window.addEventListener('resize', fitTables);
+  document.addEventListener('fullscreenchange', () => requestAnimationFrame(fitTables));
+  document.fonts?.ready.then(fitTables);
+  get('mode').textContent = details ? '离线快照 · 仅供内部汇报，文件包含获准收录的业务明细。' : '点章节看汇总，点带下划线的数字看明细。';
+  navigation.append(button('总览', () => showSection(-1, true)));
+  report.sections.forEach((section, index) => navigation.append(button(section.title, () => showSection(index, true))));
+  showSection(-1);
+  get('close').addEventListener('click', () => drawer.close());
+  drawer.addEventListener('click', event => { if (event.target === drawer) drawer.close(); });
+  get('fullscreen').hidden = !document.fullscreenEnabled;
+  get('fullscreen').addEventListener('click', () => {
+    const action = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    action.catch(() => { get('fullscreen').textContent = '全屏不可用'; });
+  });
+  document.addEventListener('fullscreenchange', () => { get('fullscreen').textContent = document.fullscreenElement ? '退出全屏' : '全屏演示'; });
+  document.addEventListener('selectionchange', () => {
+    const selection = window.getSelection();
+    document.querySelectorAll('.mind-image').forEach(image => image.classList.toggle('selected', !selection.isCollapsed && selection.containsNode(image, false)));
+  });
+  window.addEventListener('message', event => {
+    if (!report.readOnly && event.source === parent && event.data?.type === 'crm-report-mind-map-saved') {
+      if (!event.data.saved) showMindStatus('浏览器保存失败，请下载 HTML 保存当前脑图。');
+      else if (mindSaveRequested) showMindStatus('已保存', true);
+      mindSaveRequested = false;
+    }
+    if (!details && event.source === parent && event.data?.type === 'crm-report-detail' && drawer.open && event.data.id === activeDrill) {
+      showDetail(event.data.detail);
+    }
+  });
+</script>
+</html>

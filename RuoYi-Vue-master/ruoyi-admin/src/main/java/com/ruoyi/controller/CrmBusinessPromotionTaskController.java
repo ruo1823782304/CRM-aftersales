@@ -1,5 +1,6 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,33 +32,33 @@ public class CrmBusinessPromotionTaskController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(CrmBusinessPromotionTask query)
     {
-        ensureAdmin();
-        startPage();
+        ensureLeader();
+        CrmRecordSort.startPage("promotionTask");
         return getDataTable(service.selectList(query));
     }
 
     @PreAuthorize("@ss.hasPermi('system:businessPromotionTask:list')")
     @GetMapping("/{id}")
-    public AjaxResult getInfo(@PathVariable Long id) { ensureAdmin(); return success(service.selectById(id)); }
+    public AjaxResult getInfo(@PathVariable Long id) { ensureLeader(); return success(service.selectById(id)); }
 
     @PreAuthorize("@ss.hasPermi('system:businessPromotionTask:add')")
     @PostMapping
     public AjaxResult add(@RequestBody CrmBusinessPromotionTask task)
     {
-        ensureAdmin();
+        ensureLeader();
         int count = service.createTask(task);
         return success("已创建，共生成 " + count + " 条未下发待办");
     }
 
     @PreAuthorize("@ss.hasPermi('system:businessPromotionTask:list')")
     @GetMapping("/options")
-    public AjaxResult options() { ensureAdmin(); return success(service.getOptions()); }
+    public AjaxResult options() { ensureLeader(); return success(service.getOptions()); }
 
     @PreAuthorize("@ss.hasPermi('system:businessPromotionTask:list')")
     @GetMapping("/details/{taskId}")
     public TableDataInfo details(@PathVariable Long taskId)
     {
-        ensureAdmin();
+        ensureLeader();
         startPage();
         return getDataTable(service.selectDetails(taskId));
     }
@@ -66,8 +67,9 @@ public class CrmBusinessPromotionTaskController extends BaseController
     @GetMapping("/myTasks")
     public TableDataInfo myTasks(CrmBusinessPromotionTaskDetail query)
     {
-        ensureAdmin();
-        startPage();
+        ensureLeader();
+        com.ruoyi.system.utils.CrmDataScopeUtils.setResponsibleScope(query);
+        CrmRecordSort.startPage("promotionTaskDetail");
         return getDataTable(service.selectMyTasks(query));
     }
 
@@ -75,7 +77,7 @@ public class CrmBusinessPromotionTaskController extends BaseController
     @PutMapping("/dispatch")
     public AjaxResult dispatch(@RequestBody Map<String, Object> params)
     {
-        ensureAdmin();
+        ensureLeader();
         Long[] ids = ids(params);
         int count = service.dispatch(ids);
         return success("已下发 " + count + " 条记录，数据已同步到商务推广");
@@ -85,7 +87,7 @@ public class CrmBusinessPromotionTaskController extends BaseController
     @DeleteMapping("/details/{ids}")
     public AjaxResult deleteDetails(@PathVariable Long[] ids)
     {
-        ensureAdmin();
+        ensureLeader();
         return success("已删除 " + service.deleteDetails(ids) + " 条待办");
     }
 
@@ -93,7 +95,7 @@ public class CrmBusinessPromotionTaskController extends BaseController
     @PutMapping("/discard")
     public AjaxResult discard(@RequestBody Map<String, Object> params)
     {
-        ensureAdmin();
+        ensureLeader();
         String reason = params.get("reason") == null ? null : params.get("reason").toString();
         int count = service.discard(ids(params), reason);
         return success("已废弃 " + count + " 条待办");
@@ -107,8 +109,8 @@ public class CrmBusinessPromotionTaskController extends BaseController
         return values.stream().map(Number::longValue).toArray(Long[]::new);
     }
 
-    private void ensureAdmin()
+    private void ensureLeader()
     {
-        if (!CrmRoleLevelUtils.isAdmin()) throw new ServiceException("仅admin可以操作商务推广任务下发");
+        if (!CrmRoleLevelUtils.isLeader()) throw new ServiceException("仅组长及以上或部门管理员可以操作商务推广任务下发");
     }
 }

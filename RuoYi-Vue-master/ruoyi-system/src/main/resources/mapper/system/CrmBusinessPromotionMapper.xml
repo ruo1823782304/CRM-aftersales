@@ -15,7 +15,12 @@
         <result property="dealPrice" column="deal_price"/>
         <result property="isPresaleSigned" column="is_presale_signed"/>
         <result property="isContractSigned" column="is_contract_signed"/>
+        <result property="expectedSignDate" column="expected_sign_date"/>
+        <result property="contractNo" column="contract_no"/>
         <result property="progress" column="progress"/>
+        <result property="lastActionDate" column="last_action_date"/>
+        <result property="nextContactDate" column="next_contact_date"/>
+        <result property="nextContactPlan" column="next_contact_plan"/>
         <result property="createBy" column="create_by"/>
         <result property="createTime" column="create_time"/>
         <result property="updateBy" column="update_by"/>
@@ -25,13 +30,15 @@
     <sql id="selectColumns">
         select id, publication_name, service_manager, responsible_user_id, customer_name, product_name,
                notification_date, follow_status, is_business_customer, quotation, deal_price,
-               is_presale_signed, is_contract_signed, progress, create_by, create_time, update_by, update_time
+               is_presale_signed, is_contract_signed, expected_sign_date, contract_no, progress, last_action_date, next_contact_date, next_contact_plan,
+               create_by, create_time, update_by, update_time
         from crm_business_promotion
     </sql>
 
     <select id="selectList" parameterType="com.ruoyi.system.domain.CrmBusinessPromotion" resultMap="BusinessPromotionResult">
         <include refid="selectColumns"/>
         <where>
+            and promotion_type='制度升级'
             <if test="publicationName != null and publicationName != ''">and publication_name like concat('%', #{publicationName}, '%')</if>
             <if test="serviceManager != null and serviceManager != ''">and service_manager like concat('%', #{serviceManager}, '%')</if>
             <if test="customerName != null and customerName != ''">and customer_name like concat('%', #{customerName}, '%')</if>
@@ -52,52 +59,58 @@
             </if>
         </where>
         order by notification_date desc, id desc
+        <if test="params.submissionLock == true">for update</if>
     </select>
 
     <select id="selectById" parameterType="Long" resultMap="BusinessPromotionResult">
-        <include refid="selectColumns"/> where id = #{id}
+        <include refid="selectColumns"/> where promotion_type='制度升级' and id = #{id}
     </select>
 
     <select id="selectByIds" resultMap="BusinessPromotionResult">
-        <include refid="selectColumns"/> where id in
+        <include refid="selectColumns"/> where promotion_type='制度升级' and id in
         <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
     </select>
 
     <select id="selectByBusinessKey" resultMap="BusinessPromotionResult">
         <include refid="selectColumns"/>
-        where publication_name = #{publicationName} and customer_name = #{customerName} and product_name = #{productName}
+        where promotion_type='制度升级' and publication_name = #{publicationName} and customer_name = #{customerName} and product_name = #{productName}
         limit 1
     </select>
 
     <insert id="insert" parameterType="com.ruoyi.system.domain.CrmBusinessPromotion" useGeneratedKeys="true" keyProperty="id">
         insert into crm_business_promotion
-        (publication_name, service_manager, responsible_user_id, customer_name, product_name, notification_date,
-         follow_status, is_business_customer, quotation, deal_price, is_presale_signed, is_contract_signed,
-         progress, create_by, create_time, update_by, update_time)
+        (publication_name, promotion_type, service_manager, responsible_user_id, customer_name, product_name, notification_date,
+         follow_status, is_business_customer, quotation, deal_price, is_presale_signed, is_contract_signed, expected_sign_date, contract_no,
+         progress, last_action_date, next_contact_date, next_contact_plan, create_by, create_time, update_by, update_time)
         values
-        (#{publicationName}, #{serviceManager}, #{responsibleUserId}, #{customerName}, #{productName}, #{notificationDate},
-         #{followStatus}, #{isBusinessCustomer}, #{quotation}, #{dealPrice}, #{isPresaleSigned}, #{isContractSigned},
-         #{progress}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+        (#{publicationName}, '制度升级', #{serviceManager}, #{responsibleUserId}, #{customerName}, #{productName}, #{notificationDate},
+         #{followStatus}, #{isBusinessCustomer}, #{quotation}, #{dealPrice}, #{isPresaleSigned}, #{isContractSigned}, #{expectedSignDate}, #{contractNo},
+         #{progress}, #{lastActionDate}, #{nextContactDate}, #{nextContactPlan}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
     </insert>
 
     <update id="update" parameterType="com.ruoyi.system.domain.CrmBusinessPromotion">
         update crm_business_promotion set
-          publication_name=#{publicationName}, service_manager=#{serviceManager}, responsible_user_id=#{responsibleUserId},
-          customer_name=#{customerName}, product_name=#{productName}, notification_date=#{notificationDate},
+          publication_name=#{publicationName},
+          <if test="params.preserveAdminFields != true">service_manager=#{serviceManager}, responsible_user_id=#{responsibleUserId}, notification_date=#{notificationDate},</if>
+          customer_name=#{customerName}, product_name=#{productName},
           follow_status=#{followStatus}, is_business_customer=#{isBusinessCustomer}, quotation=#{quotation},
-          deal_price=#{dealPrice}, is_presale_signed=#{isPresaleSigned}, is_contract_signed=#{isContractSigned},
+          deal_price=#{dealPrice}, is_presale_signed=#{isPresaleSigned}, is_contract_signed=#{isContractSigned}, expected_sign_date=#{expectedSignDate}, contract_no=#{contractNo},
+          <if test="lastActionDateSpecified">last_action_date=#{lastActionDate},</if>
+          <if test="nextContactDateSpecified">next_contact_date=#{nextContactDate},</if>
+          <if test="nextContactPlanSpecified">next_contact_plan=#{nextContactPlan},</if>
           progress=#{progress}, update_by=#{updateBy}, update_time=#{updateTime}
-        where id=#{id}
+        where promotion_type='制度升级' and id=#{id}
     </update>
 
     <update id="updateBasicInfo" parameterType="com.ruoyi.system.domain.CrmBusinessPromotion">
-        update crm_business_promotion set service_manager=#{serviceManager}, responsible_user_id=#{responsibleUserId},
-          notification_date=#{notificationDate}, update_by=#{updateBy}, update_time=#{updateTime}
-        where id=#{id}
+        update crm_business_promotion set
+          <if test="params.preserveAdminFields != true">service_manager=#{serviceManager}, responsible_user_id=#{responsibleUserId}, notification_date=#{notificationDate},</if>
+          update_by=#{updateBy}, update_time=#{updateTime}
+        where promotion_type='制度升级' and id=#{id}
     </update>
 
     <delete id="deleteByIds">
-        delete from crm_business_promotion where id in
+        delete from crm_business_promotion where promotion_type='制度升级' and id in
         <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
     </delete>
 

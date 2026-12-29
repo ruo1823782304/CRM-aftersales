@@ -124,18 +124,18 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateHandover" parameterType="com.ruoyi.system.domain.CrmProjectHandover">
         update crm_project_handover
         <trim prefix="SET" suffixOverrides=",">
-            <if test="serviceManager != null">service_manager = #{serviceManager},</if>
+            <if test="serviceManager != null or _parameter.isFieldCleared('serviceManager')">service_manager = #{serviceManager},</if>
             <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
-            <if test="customerName != null">customer_name = #{customerName},</if>
-            <if test="projectNo != null">project_no = #{projectNo},</if>
-            <if test="projectName != null">project_name = #{projectName},</if>
-            <if test="projectManager != null">project_manager = #{projectManager},</if>
-            <if test="flowArriveTime != null">flow_arrive_time = #{flowArriveTime},</if>
-            <if test="flowHandleTime != null">flow_handle_time = #{flowHandleTime},</if>
-            <if test="flowStatus != null">flow_status = #{flowStatus},</if>
-            <if test="hasLegacyIssue != null">has_legacy_issue = #{hasLegacyIssue},</if>
-            <if test="legacyIssueSolution != null">legacy_issue_solution = #{legacyIssueSolution},</if>
-            <if test="adjustType != null">adjust_type = #{adjustType},</if>
+            <if test="customerName != null or _parameter.isFieldCleared('customerName')">customer_name = #{customerName},</if>
+            <if test="projectNo != null or _parameter.isFieldCleared('projectNo')">project_no = #{projectNo},</if>
+            <if test="projectName != null or _parameter.isFieldCleared('projectName')">project_name = #{projectName},</if>
+            <if test="projectManager != null or _parameter.isFieldCleared('projectManager')">project_manager = #{projectManager},</if>
+            <if test="flowArriveTime != null or _parameter.isFieldCleared('flowArriveTime')">flow_arrive_time = #{flowArriveTime},</if>
+            <if test="flowHandleTime != null or _parameter.isFieldCleared('flowHandleTime')">flow_handle_time = #{flowHandleTime},</if>
+            <if test="flowStatus != null or _parameter.isFieldCleared('flowStatus')">flow_status = #{flowStatus},</if>
+            <if test="hasLegacyIssue != null or _parameter.isFieldCleared('hasLegacyIssue')">has_legacy_issue = #{hasLegacyIssue},</if>
+            <if test="legacyIssueSolution != null or _parameter.isFieldCleared('legacyIssueSolution')">legacy_issue_solution = #{legacyIssueSolution},</if>
+            <if test="adjustType != null or _parameter.isFieldCleared('adjustType')">adjust_type = #{adjustType},</if>
             update_time = NOW(),
         </trim>
         where id = #{id}
@@ -157,7 +157,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             then '本周新增'
             else '历史完成'
         end
-        where coalesce(adjust_type, '') &lt;&gt; case
+        where coalesce(adjust_type, '') &lt;&gt; '历史完成'
+          and coalesce(adjust_type, '') &lt;&gt; case
             when (flow_arrive_time &gt;= #{weekStart} and flow_arrive_time &lt; #{weekEnd})
               or (flow_handle_time &gt;= #{weekStart} and flow_handle_time &lt; #{weekEnd})
               or flow_handle_time is null

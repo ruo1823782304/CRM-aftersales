@@ -1,3 +1,5 @@
+import ManagerFilter from '../../components/ManagerFilter';
+import useRecordSort from '../../hooks/useRecordSort';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   App, Card, Form, Input, Select, Button, Tag, Space, Modal, Upload, DatePicker, InputNumber,
@@ -14,8 +16,9 @@ import {
   exportCustomer, importCustomer, importCustomerTemplate,
 } from '../../api/customer';
 import { usePermission } from '../../contexts/PermissionContext';
+import { getVisibleManagers, type ManagerOption } from '../../api/scope';
 import ImportResultModal, { ImportResult } from '../../components/ImportResultModal';
-import { getImportErrorMessage } from '../../utils/importError';
+import { showImportError } from '../../utils/importError';
 import ColumnFreezeControl, { useColumnFreeze } from '../../components/ColumnFreezeControl';
 import FreezableTable from '../../components/FreezableTable';
 import {
@@ -52,7 +55,13 @@ const initialFilters: CustomerFilterState = {
 
 export default function CustomerManagement() {
   const { modal, message } = App.useApp();
-  const { canDelete } = usePermission();
+  const { canDelete, namedPersonnelScope, writableUserIds } = usePermission();
+  const [visibleManagers, setVisibleManagers] = useState<ManagerOption[]>([]);
+  useEffect(() => {
+    if (namedPersonnelScope) getVisibleManagers('customer').then((res: any) => setVisibleManagers(res.data || [])).catch(() => {});
+  }, [namedPersonnelScope]);
+  const canMaintainRow = (record: any) => !namedPersonnelScope || visibleManagers.some(
+    manager => manager.nickName === record.customerManager && writableUserIds.includes(manager.userId));
   const [editForm] = Form.useForm();
 
   const [dataSource, setDataSource] = useState<any[]>([]);
@@ -60,6 +69,7 @@ export default function CustomerManagement() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [searchParams, setSearchParams] = useState<Record<string, any>>({});
   const [filters, setFilters] = useState<CustomerFilterState>(initialFilters);
@@ -73,16 +83,18 @@ export default function CustomerManagement() {
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
 
   const fetchData = useCallback(async () => {
+    const isCurrent = sorting.beginRequest();
     setLoading(true);
     try {
-      const params = { ...searchParams, pageNum, pageSize };
+      const params = { ...sorting.query, ...searchParams, pageNum, pageSize };
       const res = await listCustomers(params);
+      if (!isCurrent()) return;
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
-    } finally {
-      setLoading(false);
+    } catch { /* Request errors are reported by the shared client. */ } finally {
+      if (isCurrent()) setLoading(false);
     }
-  }, [pageNum, pageSize, searchParams]);
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, searchParams]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -98,7 +110,7 @@ export default function CustomerManagement() {
   const buildSearchParams = (nextFilters: CustomerFilterState) => {
     const params: Record<string, any> = {};
     if (nextFilters.customerName.trim()) params.customerName = nextFilters.customerName.trim();
-    if (nextFilters.customerManager.trim()) params.customerManager = nextFilters.customerManager.trim();
+    params['params[dataScope]'] = nextFilters.customerManager ? `user:${nextFilters.customerManager}` : undefined;
     if (nextFilters.customerType.trim()) params.customerType = nextFilters.customerType.trim();
     if (nextFilters.customerLevel) params.customerLevel = nextFilters.customerLevel;
     if (nextFilters.customerArea.trim()) params.customerArea = nextFilters.customerArea.trim();
@@ -108,7 +120,7 @@ export default function CustomerManagement() {
   };
 
   const handleSearch = () => { setPageNum(1); setSearchParams(buildSearchParams(filters)); };
-  const handleReset = () => { setFilters(initialFilters); setPageNum(1); setSearchParams({}); };
+  const handleReset = () => { sorting.reset(); setFilters(initialFilters); setPageNum(1); setSearchParams({}); };
 
   const handleAdd = () => {
     setEditingRecord(null);
@@ -185,7 +197,7 @@ export default function CustomerManagement() {
       setImportResult((res as any).data);
       fetchData();
     } catch (err: any) {
-      message.error(getImportErrorMessage(err));
+      showImportError(err, message.error);
     }
     setImporting(false);
     return false;
@@ -194,6 +206,7 @@ export default function CustomerManagement() {
   const columns: ColumnsType<any> = [
     { title: '客户经理', dataIndex: 'customerManager', key: 'customerManager', width: 100 },
     { title: '客户名称', dataIndex: 'customerName', key: 'customerName', width: 180 },
+    { title: '客户简称', dataIndex: 'customerShortName', key: 'customerShortName', width: 140 },
     { title: '客户机构类型', dataIndex: 'customerType', key: 'customerType', width: 120 },
     { title: '客户级别', dataIndex: 'customerLevel', key: 'customerLevel', width: 100 },
     { title: '客户地区', dataIndex: 'customerArea', key: 'customerArea', width: 120 },
@@ -221,7 +234,7 @@ export default function CustomerManagement() {
       title: '操作', key: 'action', width: 140, fixed: 'right',
       render: (_: any, record: any) => (
         <div className="semi-contract-row-actions">
-          <SemiButton theme="borderless" size="small" type="primary" onClick={() => handleEdit(record)}>修改</SemiButton>
+          {canMaintainRow(record) && (<SemiButton theme="borderless" size="small" type="primary" onClick={() => handleEdit(record)}>修改</SemiButton>)}
           {canDelete && <SemiButton theme="borderless" size="small" type="danger" onClick={() => handleDelete([record.id])}>删除</SemiButton>}
         </div>
       ),
@@ -239,16 +252,16 @@ export default function CustomerManagement() {
     <SemiDataPage>
       <SemiStickyFilter ref={searchCardRef}>
         <SemiFilterGrid>
-          <SemiFilterItem label="客户名称">
+          <SemiFilterItem label="客户名称" name="customerName">
             <SemiInput placeholder="请输入" showClear value={filters.customerName} onChange={(value) => setFilters((prev) => ({ ...prev, customerName: value }))} />
           </SemiFilterItem>
           <SemiFilterItem label="客户经理">
-            <SemiInput placeholder="请输入" showClear value={filters.customerManager} onChange={(value) => setFilters((prev) => ({ ...prev, customerManager: value }))} />
+            <ManagerFilter module="customer" value={filters.customerManager} onChange={(value) => setFilters((prev) => ({ ...prev, customerManager: value }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="机构类型">
+          <SemiFilterItem label="机构类型" name="customerType">
             <SemiInput placeholder="请输入" showClear value={filters.customerType} onChange={(value) => setFilters((prev) => ({ ...prev, customerType: value }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="客户级别">
+          <SemiFilterItem label="客户级别" name="customerLevel">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -257,13 +270,13 @@ export default function CustomerManagement() {
               optionList={['VIP', '重要', '普通'].map((value) => ({ label: value, value }))}
             />
           </SemiFilterItem>
-          <SemiFilterItem label="客户地区">
+          <SemiFilterItem label="客户地区" name="customerArea">
             <SemiInput placeholder="请输入" showClear value={filters.customerArea} onChange={(value) => setFilters((prev) => ({ ...prev, customerArea: value }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="产品模块">
+          <SemiFilterItem label="产品模块" name="productModule">
             <SemiInput placeholder="请输入" showClear value={filters.productModule} onChange={(value) => setFilters((prev) => ({ ...prev, productModule: value }))} />
           </SemiFilterItem>
-          <SemiFilterItem label="是否收费">
+          <SemiFilterItem label="是否收费" name="isPaidModule">
             <SemiSelect
               placeholder="全部"
               showClear
@@ -297,7 +310,7 @@ export default function CustomerManagement() {
       </SemiStickyFilter>
 
       <SemiTableCard>
-      <FreezableTable<any>
+      <FreezableTable<any> recordSort={sorting}
         columns={columns}
         freezeOptions={freezeOptions}
         frozenColumnKeys={frozenColumnKeys}
@@ -336,6 +349,9 @@ export default function CustomerManagement() {
           </Form.Item>
           <Form.Item label="客户名称" name="customerName" rules={[{ required: true, message: '请输入客户名称' }]}>
             <Input placeholder="请输入客户名称" />
+          </Form.Item>
+          <Form.Item label="客户简称" name="customerShortName">
+            <Input placeholder="请输入客户简称" maxLength={200} />
           </Form.Item>
           <Form.Item label="客户机构类型" name="customerType">
             <Input placeholder="请输入客户机构类型" />

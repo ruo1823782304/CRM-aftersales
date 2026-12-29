@@ -25,7 +25,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.lang3.ArrayUtils;
-import org.apache.commons.lang3.RegExUtils;
 import org.apache.commons.lang3.reflect.FieldUtils;
 import org.apache.poi.hssf.usermodel.HSSFClientAnchor;
 import org.apache.poi.hssf.usermodel.HSSFPicture;
@@ -39,7 +38,6 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.ClientAnchor;
-import org.apache.poi.ss.usermodel.DataFormat;
 import org.apache.poi.ss.usermodel.DataValidation;
 import org.apache.poi.ss.usermodel.DataValidationConstraint;
 import org.apache.poi.ss.usermodel.DataValidationHelper;
@@ -93,17 +91,136 @@ import com.ruoyi.common.utils.reflect.ReflectUtils;
  */
 public class ExcelUtil<T>
 {
+    /** 文本列读取显示值，保留前导零及公式缓存。 */
+    public static String cellText(Cell cell)
+    {
+        if (cell == null) return "";
+        var formatter = new org.apache.poi.ss.usermodel.DataFormatter();
+        CellType type = cell.getCellType() == CellType.FORMULA ? cell.getCachedFormulaResultType() : cell.getCellType();
+        if (type == CellType.BOOLEAN) return String.valueOf(cell.getBooleanCellValue());
+        if (type == CellType.NUMERIC && Set.of("General", "@").contains(cell.getCellStyle().getDataFormatString()))
+            return BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
+        if (cell.getCellType() == CellType.FORMULA)
+            return switch (cell.getCachedFormulaResultType()) {
+                case STRING -> cell.getStringCellValue().trim();
+                case NUMERIC -> formatter.formatRawCellContents(cell.getNumericCellValue(), cell.getCellStyle().getDataFormat(), cell.getCellStyle().getDataFormatString()).trim();
+                case BOOLEAN -> String.valueOf(cell.getBooleanCellValue());
+                default -> "";
+            };
+        return formatter.formatCellValue(cell).trim();
+    }
+
+    /** 编号和联系方式保留前导零；普通文字使用常规，允许用户随后输入公式。 */
+    public static String textFormat(String header)
+    {
+        String label = header == null ? "" : header.replaceAll("\\s+", "");
+        // ponytail: 按固定表头语义及已知别名识别；新增无编号词的标识列需补别名，自定义分类再使用显式字段类型。
+        return label.matches("(?i).*(编号|编码|代码|笔次|账号|帐号|手机(?:号码)?|电话(?:号码)?|邮编|合同号|订单号|流水号|序列号|证件号|税号|ID)([（(].*)?")
+            || Set.of("是否产生线索", "登录名称").contains(label) ? "@" : "General";
+    }
+
+    public static String numberFormat(String header)
+    {
+        return header != null && header.matches(".*(金额|收入|产出|差值|差额|毛利|价|工时).*") ? "0.00" : "0.###############";
+    }
+
+    public static void styleTextColumn(Sheet sheet, int column, int headerRow)
+    {
+        String header = "";
+        for (int r = headerRow; r >= 0 && header.isBlank(); r--)
+            if (sheet.getRow(r) != null) header = cellText(sheet.getRow(r).getCell(column));
+        styleColumn(sheet, column, headerRow, textFormat(header));
+    }
+
+    /** 仅修改格式，保留值、底色、框线；列默认样式覆盖尚未创建的空白格。 */
+    public static void styleColumn(Sheet sheet, int column, int headerRow, String format)
+    {
+        Workbook workbook = sheet.getWorkbook();
+        Map<Short, CellStyle> cache = new HashMap<>();
+        java.util.function.Function<CellStyle, CellStyle> textStyle = original -> cache.computeIfAbsent(original.getIndex(), key -> {
+            CellStyle style = workbook.createCellStyle(); style.cloneStyleFrom(original);
+            style.setDataFormat(workbook.createDataFormat().getFormat(format)); return style;
+        });
+        CellStyle base = sheet.getColumnStyle(column);
+        sheet.setDefaultColumnStyle(column, textStyle.apply(base == null ? workbook.getCellStyleAt(0) : base));
+        for (Row row : sheet)
+            if (row.getRowNum() > headerRow && row.getCell(column) != null)
+                row.getCell(column).setCellStyle(textStyle.apply(row.getCell(column).getCellStyle()));
+    }
+
+    /** 已查询/聚合的数据按明确列类型导出；字符串不按数字外观猜测。 */
+    public static void exportTable(HttpServletResponse response, List<String> headers, List<String> types,
+                                   List<List<Object>> rows) throws IOException
+    {
+        if (headers == null || headers.isEmpty() || headers.size() > 16384 || types == null
+            || types.size() != headers.size() || rows == null || rows.size() > 1048575
+            || types.stream().anyMatch(type -> type == null || !Set.of("auto", "text", "number", "percent", "date", "datetime").contains(type))
+            || rows.stream().anyMatch(row -> row == null || row.size() != headers.size()))
+            throw new IllegalArgumentException("导出表格的列、类型或行数据不完整");
+        var workbook = new SXSSFWorkbook(100);
+        try (workbook)
+        {
+            Sheet sheet = workbook.createSheet("数据");
+            CellStyle date = workbook.createCellStyle(); date.setDataFormat(workbook.createDataFormat().getFormat(CrmExcelDates.EXCEL_FORMAT));
+            CellStyle datetime = workbook.createCellStyle(); datetime.setDataFormat(workbook.createDataFormat().getFormat("yyyy-mm-dd hh:mm:ss"));
+            CellStyle percent = workbook.createCellStyle(); percent.setDataFormat(workbook.createDataFormat().getFormat("0.00%"));
+            CellStyle[] columnStyles = new CellStyle[headers.size()], numberStyles = new CellStyle[headers.size()];
+            Row header = sheet.createRow(0);
+            for (int c = 0; c < headers.size(); c++)
+            {
+                header.createCell(c).setCellValue(headers.get(c));
+                sheet.setColumnWidth(c, 22 * 256);
+                CellStyle text = workbook.createCellStyle(); text.setDataFormat(workbook.createDataFormat().getFormat(textFormat(headers.get(c))));
+                CellStyle number = workbook.createCellStyle(); number.setDataFormat(workbook.createDataFormat().getFormat(numberFormat(headers.get(c))));
+                numberStyles[c] = "percent".equals(types.get(c)) ? percent : number;
+                columnStyles[c] = switch (types.get(c)) {
+                    case "date" -> date;
+                    case "datetime" -> datetime;
+                    case "percent" -> percent;
+                    case "number" -> number;
+                    default -> text;
+                };
+                sheet.setDefaultColumnStyle(c, columnStyles[c]);
+            }
+            for (int r = 0; r < rows.size(); r++)
+            {
+                Row row = sheet.createRow(r + 1);
+                for (int c = 0; c < headers.size(); c++)
+                {
+                    Cell cell = row.createCell(c);
+                    cell.setCellStyle(columnStyles[c]);
+                    Object value = rows.get(r).get(c);
+                    String type = types.get(c);
+                    if ("auto".equals(type) && "@".equals(textFormat(headers.get(c)))) type = "text";
+                    if (value == null || value.toString().isEmpty()) continue;
+                    if (value instanceof String && Set.of("—", "-", "多项，展开查看").contains(value)) cell.setCellValue(value.toString());
+                    else if ("date".equals(type) || "datetime".equals(type)) CrmExcelDates.write(cell, value instanceof Date d ? d : CrmExcelDates.parse(value.toString(), headers.get(c)));
+                    else if ("number".equals(type) || "percent".equals(type) || !"text".equals(type) && value instanceof Number)
+                    {
+                        String raw = value.toString().replace(",", "").trim();
+                        BigDecimal decimal = new BigDecimal(raw.endsWith("%") && "percent".equals(type) ? raw.substring(0, raw.length() - 1) : raw);
+                        double number = (raw.endsWith("%") && "percent".equals(type) ? decimal.movePointLeft(2) : decimal).doubleValue();
+                        if (!Double.isFinite(number)) throw new IllegalArgumentException("导出第" + (r + 2) + "行「" + headers.get(c) + "」数值超出 Excel 范围");
+                        cell.setCellValue(number);
+                        cell.setCellStyle(numberStyles[c]);
+                    }
+                    else cell.setCellValue(value.toString());
+                }
+            }
+            response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            response.setHeader("Content-Disposition", "attachment; filename=data.xlsx");
+            workbook.write(response.getOutputStream());
+        }
+        finally { workbook.dispose(); }
+    }
+
     private static final Logger log = LoggerFactory.getLogger(ExcelUtil.class);
 
     public static final String SEPARATOR = ",";
 
-    public static final String FORMULA_REGEX_STR = "=|-|\\+|@";
+    private static final String EXPORT_DATE_FORMAT = CrmExcelDates.FORMAT;
 
-    public static final String[] FORMULA_STR = { "=", "-", "+", "@" };
-
-    private static final String EXPORT_DATE_FORMAT = "yyyy/m/d";
-
-    /** 当前导出实例使用的日期格式，默认保持系统原有格式。 */
+    /** 当前导出实例使用的日期格式，默认使用统一年月日格式。 */
     private String exportDateFormat = EXPORT_DATE_FORMAT;
 
     /**
@@ -218,10 +335,7 @@ public class ExcelUtil<T>
 
     public void setExportDateFormat(String exportDateFormat)
     {
-        if (StringUtils.isNotEmpty(exportDateFormat))
-        {
-            this.exportDateFormat = exportDateFormat;
-        }
+        if (StringUtils.isNotEmpty(exportDateFormat)) this.exportDateFormat = exportDateFormat;
     }
 
     /**
@@ -371,6 +485,7 @@ public class ExcelUtil<T>
     {
         this.type = Type.IMPORT;
         this.wb = WorkbookFactory.create(is);
+        CrmFieldWorkbookHook.normalizeImport(this.wb);
         List<T> list = new ArrayList<T>();
         // 如果指定sheet名,则取指定sheet中的内容 否则默认指向第1个sheet
         Sheet sheet = StringUtils.isNotEmpty(sheetName) ? wb.getSheet(sheetName) : wb.getSheetAt(0);
@@ -446,25 +561,13 @@ public class ExcelUtil<T>
                     Excel attr = (Excel) entry.getValue()[1];
                     // 取得类型,并根据对象类型设置值.
                     Class<?> fieldType = field.getType();
-                    if (String.class == fieldType)
+                    if (String.class == fieldType && StringUtils.isNotEmpty(attr.dateFormat()))
                     {
-                        String s = Convert.toStr(val);
-                        if (s.matches("^\\d+\\.0$"))
-                        {
-                            val = StringUtils.substringBefore(s, ".0");
-                        }
-                        else
-                        {
-                            String dateFormat = field.getAnnotation(Excel.class).dateFormat();
-                            if (StringUtils.isNotEmpty(dateFormat))
-                            {
-                                val = parseDateToStr(dateFormat, val);
-                            }
-                            else
-                            {
-                                val = Convert.toStr(val);
-                            }
-                        }
+                        val = CrmExcelDates.format(CrmExcelDates.read(row.getCell(entry.getKey()), attr.name()));
+                    }
+                    else if (String.class == fieldType)
+                    {
+                        val = cellText(row.getCell(entry.getKey()));
                     }
                     else if ((Integer.TYPE == fieldType || Integer.class == fieldType) && StringUtils.isNumeric(Convert.toStr(val)))
                     {
@@ -488,14 +591,7 @@ public class ExcelUtil<T>
                     }
                     else if (Date.class == fieldType)
                     {
-                        if (val instanceof String)
-                        {
-                            val = DateUtils.parseDate(val);
-                        }
-                        else if (val instanceof Double)
-                        {
-                            val = DateUtil.getJavaDate((Double) val);
-                        }
+                        val = CrmExcelDates.read(row.getCell(entry.getKey()), attr.name());
                     }
                     else if (Boolean.TYPE == fieldType || Boolean.class == fieldType)
                     {
@@ -666,7 +762,9 @@ public class ExcelUtil<T>
         }
         catch (Exception e)
         {
-            log.error("导出Excel异常{}", e.getMessage());
+            log.error("导出Excel异常", e);
+            if (e instanceof IllegalArgumentException invalid) throw invalid;
+            throw new UtilException("导出Excel失败，请联系网站管理员！", e);
         }
         finally
         {
@@ -693,6 +791,7 @@ public class ExcelUtil<T>
         catch (Exception e)
         {
             log.error("导出Excel异常{}", e.getMessage());
+            if (e instanceof IllegalArgumentException invalid) throw invalid;
             throw new UtilException("导出Excel失败，请联系网站管理员！");
         }
         finally
@@ -735,6 +834,7 @@ public class ExcelUtil<T>
                     this.createHeadCell(excel, row, column++);
                 }
             }
+            CrmFieldWorkbookHook.apply(wb, sheet);
             if (Type.EXPORT.equals(type))
             {
                 fillExcelData(index);
@@ -859,8 +959,6 @@ public class ExcelUtil<T>
         titleFont.setFontHeightInPoints((short) 16);
         titleFont.setBold(true);
         style.setFont(titleFont);
-        DataFormat dataFormat = wb.createDataFormat();
-        style.setDataFormat(dataFormat.getFormat("@"));
         styles.put("title", style);
 
         style = wb.createCellStyle();
@@ -883,7 +981,7 @@ public class ExcelUtil<T>
         style = wb.createCellStyle();
         style.setAlignment(HorizontalAlignment.CENTER);
         style.setVerticalAlignment(VerticalAlignment.CENTER);
-        style.setDataFormat(dataFormat.getFormat("######0.00"));
+        style.setDataFormat(wb.createDataFormat().getFormat("######0.00"));
         Font totalFont = wb.createFont();
         totalFont.setFontName("Arial");
         totalFont.setFontHeightInPoints((short) 10);
@@ -924,9 +1022,6 @@ public class ExcelUtil<T>
                 headerFont.setBold(true);
                 headerFont.setColor(excel.headerColor().index);
                 style.setFont(headerFont);
-                // 设置表格头单元格文本形式
-                DataFormat dataFormat = wb.createDataFormat();
-                style.setDataFormat(dataFormat.getFormat("@"));
                 headerStyles.put(key, style);
             }
         }
@@ -996,11 +1091,6 @@ public class ExcelUtil<T>
             dataFont.setFontHeightInPoints((short) 10);
             dataFont.setColor(excel.color().index);
             style.setFont(dataFont);
-            if (ColumnType.TEXT == excel.cellType())
-            {
-                DataFormat dataFormat = wb.createDataFormat();
-                style.setDataFormat(dataFormat.getFormat("@"));
-            }
             styles.put(key, style);
         }
     }
@@ -1025,7 +1115,21 @@ public class ExcelUtil<T>
                 sheet.addMergedRegion(new CellRangeAddress(rownum - 1, rownum, column, column));
             }
         }
+        Field field = fields.stream().filter(item -> item[1].equals(attr)).map(item -> (Field) item[0]).findFirst().orElse(null);
+        // 默认列样式只保留格式，避免将数据格的框线和底色扩展到整列空白区域。
+        sheet.setDefaultColumnStyle(column, createCellStyle(wb.getCellStyleAt(0), columnFormat(field, attr)));
         return cell;
+    }
+
+    private String columnFormat(Field field, Excel attr)
+    {
+        if (StringUtils.isNotEmpty(attr.dateFormat())) return exportDateFormat;
+        if ("@".equals(textFormat(attr.name()))) return "@";
+        if (StringUtils.isEmpty(attr.readConverterExp()) && StringUtils.isEmpty(attr.dictType())
+            && attr.handler().equals(ExcelHandlerAdapter.class)
+            && (attr.cellType() == ColumnType.NUMERIC || field != null && Number.class.isAssignableFrom(field.getType())))
+            return numberFormat(attr.name());
+        return "General";
     }
 
     /**
@@ -1040,11 +1144,7 @@ public class ExcelUtil<T>
         if (ColumnType.STRING == attr.cellType() || ColumnType.TEXT == attr.cellType())
         {
             String cellValue = Convert.toStr(value);
-            // 对于任何以表达式触发字符 =-+@开头的单元格，直接使用tab字符作为前缀，防止CSV注入。
-            if (StringUtils.startsWithAny(cellValue, FORMULA_STR))
-            {
-                cellValue = RegExUtils.replaceFirst(cellValue, FORMULA_REGEX_STR, "\t$0");
-            }
+            // POI 的字符串单元格不会执行公式，保留文本原值。
             if (value instanceof Collection && StringUtils.equals("[]", cellValue))
             {
                 cellValue = StringUtils.EMPTY;
@@ -1055,7 +1155,7 @@ public class ExcelUtil<T>
         {
             if (StringUtils.isNotNull(value))
             {
-                cell.setCellValue(StringUtils.contains(Convert.toStr(value), ".") ? Convert.toDouble(value) : Convert.toInt(value));
+                cell.setCellValue(new BigDecimal(value.toString()).doubleValue());
             }
         }
         else if (ColumnType.IMAGE == attr.cellType())
@@ -1133,14 +1233,21 @@ public class ExcelUtil<T>
             if (comboArray.length > 15 || StringUtils.join(comboArray).length() > 255)
             {
                 // 如果下拉数大于15或字符串长度大于255，则使用一个新sheet存储，避免生成的模板下拉值获取不到
-                setXSSFValidationWithHidden(sheet, comboArray, attr.prompt(), 1, 100, column, column);
+                setXSSFValidationWithHidden(sheet, comboArray, attr.prompt(), 1, validationEndRow(), column, column);
             }
             else
             {
                 // 提示信息或只能选择不能输入的列内容.
-                setPromptOrValidation(sheet, comboArray, attr.prompt(), 1, 100, column, column);
+                setPromptOrValidation(sheet, comboArray, attr.prompt(), 1, validationEndRow(), column, column);
             }
         }
+    }
+
+    /** 覆盖全部导出数据行，并额外保留100行可直接继续填写。 */
+    private int validationEndRow()
+    {
+        int dataRows = list == null ? 0 : list.size();
+        return Math.max(100, Math.min(sheetSize - 1, dataRows + 100));
     }
 
     /**
@@ -1166,7 +1273,7 @@ public class ExcelUtil<T>
                         sheet.addMergedRegion(new CellRangeAddress(subMergedFirstRowNum, subMergedLastRowNum, column, column));
                     }
                 }
-                cell.setCellStyle(styles.get(StringUtils.format("data_{}_{}_{}_{}_{}", attr.align(), attr.color(), attr.backgroundColor(), attr.cellType(), attr.wrapText())));
+                cell.setCellStyle(createCellStyle(styles.get(StringUtils.format("data_{}_{}_{}_{}_{}", attr.align(), attr.color(), attr.backgroundColor(), attr.cellType(), attr.wrapText())), columnFormat(field, attr)));
 
                 // 用于读取对象中的属性
                 Object value = getTargetValue(vo, field, attr);
@@ -1174,9 +1281,10 @@ public class ExcelUtil<T>
                 String readConverterExp = attr.readConverterExp();
                 String separator = attr.separator();
                 String dictType = attr.dictType();
-                if (StringUtils.isNotEmpty(dateFormat) && StringUtils.isNotNull(value))
+                if (StringUtils.isNotEmpty(dateFormat))
                 {
                     cell.setCellStyle(createCellStyle(cell.getCellStyle(), exportDateFormat));
+                    if (value == null) return cell;
                     if (!setDateCellValue(cell, value))
                     {
                         cell.setCellValue(parseDateToStr(exportDateFormat, value));
@@ -1195,6 +1303,10 @@ public class ExcelUtil<T>
                     }
                     cell.setCellValue(sysDictMap.get(dictType + value));
                 }
+                else if (value != null && "@".equals(columnFormat(field, attr)))
+                {
+                    cell.setCellValue(value.toString());
+                }
                 else if (value instanceof Number && attr.name() != null && attr.name().contains("金额"))
                 {
                     // 金额列：统一两位小数显示，仅影响展示不改变底层数值
@@ -1209,6 +1321,10 @@ public class ExcelUtil<T>
                 {
                     cell.setCellValue(dataFormatHandlerAdapter(value, attr, cell));
                 }
+                else if (value instanceof Number number)
+                {
+                    cell.setCellValue(number.doubleValue());
+                }
                 else
                 {
                     // 设置列类型
@@ -1220,6 +1336,8 @@ public class ExcelUtil<T>
         catch (Exception e)
         {
             log.error("导出Excel失败{}", e);
+            if (StringUtils.isNotEmpty(attr.dateFormat()))
+                throw new IllegalArgumentException("导出第" + (row.getRowNum() + 1) + "行「" + attr.name() + "」失败：" + e.getMessage(), e);
         }
         return cell;
     }
@@ -1917,19 +2035,26 @@ public class ExcelUtil<T>
 
     private boolean setDateCellValue(Cell cell, Object value)
     {
+        if (value instanceof String text)
+        {
+            Date date = CrmExcelDates.parse(text, "日期");
+            if (date == null) return false;
+            CrmExcelDates.write(cell, date);
+            return true;
+        }
         if (value instanceof Date)
         {
-            cell.setCellValue((Date) value);
+            CrmExcelDates.write(cell, (Date) value);
             return true;
         }
         if (value instanceof LocalDateTime)
         {
-            cell.setCellValue(DateUtils.toDate((LocalDateTime) value));
+            cell.setCellValue((LocalDateTime) value);
             return true;
         }
         if (value instanceof LocalDate)
         {
-            cell.setCellValue(DateUtils.toDate((LocalDate) value));
+            cell.setCellValue((LocalDate) value);
             return true;
         }
         return false;

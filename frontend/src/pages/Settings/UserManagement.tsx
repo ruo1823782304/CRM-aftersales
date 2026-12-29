@@ -1,3 +1,5 @@
+import useRecordSort from '../../hooks/useRecordSort';
+import TableGuide from '../../components/TableGuide';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   App, Card, Form, Input, Select, Button, Table, Tag, Space, Modal, Upload, TreeSelect,
@@ -13,14 +15,14 @@ import {
   getDeptTree, getCurrentUserProfile, updateCurrentUserProfile, updateCurrentUserPassword,
 } from '../../api/user';
 import { listRoles } from '../../api/role';
-import { getImportErrorMessage } from '../../utils/importError';
+import { showImportError } from '../../utils/importError';
 import { usePermission } from '../../contexts/PermissionContext';
 
 const { Option } = Select;
 
 export default function UserManagement() {
   const { modal, message } = App.useApp();
-  const { roleLevel, canSystemSettings } = usePermission();
+  const { roleLevel, canSystemSettings, currentUserId } = usePermission();
   const selfMode = roleLevel === 'staff';
   const [form] = Form.useForm();
   const [editForm] = Form.useForm();
@@ -30,11 +32,13 @@ export default function UserManagement() {
   const [loading, setLoading] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const sorting = useRecordSort(() => setPageNum(1));
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
   // 弹窗状态
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<any>(null);
+  const editingSelf = selfMode || editingRecord?.userId === currentUserId;
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [selfProfile, setSelfProfile] = useState<any>(null);
 
@@ -43,19 +47,21 @@ export default function UserManagement() {
   const [roles, setRoles] = useState<any[]>([]);
 
   const fetchData = useCallback(async () => {
+    const isCurrent = sorting.beginRequest();
     if (selfMode) {
       return;
     }
     setLoading(true);
     try {
-      const params = { ...form.getFieldsValue(), pageNum, pageSize };
+      const params = { ...sorting.query, ...form.getFieldsValue(), pageNum, pageSize };
       const res = await listUsers(params);
+      if (!isCurrent()) return;
       setDataSource(res.rows || []);
       setTotal(res.total || 0);
-    } finally {
-      setLoading(false);
+    } catch { /* Request errors are reported by the shared client. */ } finally {
+      if (isCurrent()) setLoading(false);
     }
-  }, [pageNum, pageSize, form, selfMode]);
+  }, [sorting.query, sorting.beginRequest, pageNum, pageSize, form, selfMode]);
 
   const fetchSelfProfile = useCallback(async () => {
     if (!selfMode) {
@@ -99,11 +105,10 @@ export default function UserManagement() {
     setPageNum(1);
     fetchData();
   };
-  const handleReset = () => {
+  const handleReset = () => { sorting.reset();
     if (selfMode) return;
     form.resetFields();
     setPageNum(1);
-    setTimeout(fetchData, 0);
   };
 
   const guardOp = () => {
@@ -120,7 +125,7 @@ export default function UserManagement() {
   };
 
   const handleEdit = async (record: any) => {
-    if (selfMode) {
+    if (selfMode || record.userId === currentUserId) {
       const source = selfProfile || record;
       setEditingRecord(source);
       editForm.setFieldsValue({
@@ -150,8 +155,9 @@ export default function UserManagement() {
 
   const handleModalOk = async () => {
     const values = await editForm.validateFields();
-    if (selfMode) {
-      const profileChanged = values.phonenumber !== (selfProfile?.phonenumber ?? '') || values.email !== (selfProfile?.email ?? '');
+    if (editingSelf) {
+      const original = selfProfile || editingRecord;
+      const profileChanged = values.phonenumber !== (original?.phonenumber ?? '') || values.email !== (original?.email ?? '');
       const passwordFilled = !!(values.oldPassword || values.newPassword || values.confirmPassword);
       if (passwordFilled) {
         if (!values.oldPassword || !values.newPassword || !values.confirmPassword) {
@@ -179,7 +185,8 @@ export default function UserManagement() {
       }
       message.success('修改成功');
       setModalOpen(false);
-      await fetchSelfProfile();
+      if (selfMode) await fetchSelfProfile();
+      else fetchData();
       return;
     }
     if (editingRecord) {
@@ -239,7 +246,7 @@ export default function UserManagement() {
       setImportModalOpen(false);
       fetchData();
     } catch (err: any) {
-      message.error(getImportErrorMessage(err));
+      showImportError(err, message.error);
     }
     return false;
   };
@@ -328,7 +335,7 @@ export default function UserManagement() {
     {
       title: '角色', key: 'roles', width: 100,
       render: (_: any, r: any) => {
-        const roleList = r.roles || [];
+        const roleList = [...(r.roles || [])].sort((a, b) => (a.roleSort ?? 0) - (b.roleSort ?? 0) || a.roleId - b.roleId);
         return roleList.map((role: any) => (
           <Tag key={role.roleId} color={roleColorMap[role.roleName] || 'default'}>
             {role.roleName}
@@ -365,11 +372,16 @@ export default function UserManagement() {
     }));
 
   return (
-    <Card title="用户管理">
+    <Card title="用户管理" className={selfMode ? undefined : 'crm-fixed-card'} extra={<TableGuide guideKey="user" />}>
       {!selfMode && (
         <>
           {/* 搜索栏 */}
-          <Form form={form} layout="inline" style={{ marginBottom: 16, flexWrap: 'wrap', gap: '8px 0' }}>
+          <Form
+            form={form}
+            layout="inline"
+            initialValues={{ status: '0' }}
+            style={{ marginBottom: 16, flexWrap: 'wrap', gap: '8px 0' }}
+          >
             <Form.Item name="deptId" label="归属部门">
               <TreeSelect
                 treeData={convertDeptTree(deptTree)}
@@ -419,11 +431,12 @@ export default function UserManagement() {
 
       {/* 用户表格 */}
       <Table
-        columns={columns}
+        className={selfMode ? undefined : 'crm-fixed-table'}
+        columns={sorting.columns(columns)}
         dataSource={dataSource}
         rowKey="userId"
         loading={loading}
-        scroll={{ x: selfMode ? 760 : 1300 }}
+        scroll={{ x: selfMode ? 760 : 1300, ...(selfMode ? {} : { y: '100%' }) }}
         rowSelection={!selfMode && canSystemSettings ? { selectedRowKeys, onChange: setSelectedRowKeys } : undefined}
         pagination={selfMode ? false : {
           current: pageNum,
@@ -438,7 +451,7 @@ export default function UserManagement() {
 
       {/* 新增/修改弹窗 */}
       <Modal
-        title={selfMode ? '修改本人账号' : (editingRecord ? '修改用户' : '新增用户')}
+        title={editingSelf ? '修改本人账号' : (editingRecord ? '修改用户' : '新增用户')}
         open={modalOpen}
         onOk={handleModalOk}
         onCancel={() => setModalOpen(false)}
@@ -446,7 +459,7 @@ export default function UserManagement() {
         width={550}
       >
         <Form form={editForm} labelCol={{ span: 6 }} wrapperCol={{ span: 16 }} style={{ marginTop: 16 }}>
-          {selfMode ? (
+          {editingSelf ? (
             <>
               <Form.Item label="登录名" name="userName">
                 <Input disabled />

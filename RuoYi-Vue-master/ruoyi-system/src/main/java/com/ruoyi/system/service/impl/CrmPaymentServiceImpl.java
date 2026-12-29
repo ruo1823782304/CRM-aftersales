@@ -1,6 +1,9 @@
 package com.ruoyi.system.service.impl;
 
+import com.ruoyi.system.utils.CrmCustomerNames;
+
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -9,28 +12,35 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import com.ruoyi.common.utils.DateUtils;
+import com.ruoyi.common.exception.ServiceException;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.system.mapper.CrmPaymentMapper;
 import com.ruoyi.system.mapper.CrmPaymentChangeMapper;
 import com.ruoyi.system.domain.CrmPayment;
 import com.ruoyi.system.service.ICrmPaymentService;
 import com.ruoyi.system.service.ICrmPaymentChangeService;
 import com.ruoyi.system.service.ICrmWeeklyReportService;
+import com.ruoyi.system.service.CrmFridayRefreshTask;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.utils.CrmResponsibleUserUtils;
 import com.ruoyi.system.utils.CrmChangeTimeUtils;
 import com.ruoyi.system.utils.CrmChangeCountValidator;
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+import com.ruoyi.system.utils.CrmFridayRefreshPolicy;
+import com.ruoyi.system.utils.CrmBatchUtils;
+import com.ruoyi.common.core.domain.entity.SysUser;
 
 /**
  * 回款管理Service业务层处理
  */
 @Service
-public class CrmPaymentServiceImpl implements ICrmPaymentService
+public class CrmPaymentServiceImpl implements ICrmPaymentService, CrmFridayRefreshTask
 {
     private static final String FOCUS_INACTIVE = "未激活";
+    private static final ZoneId CRM_ZONE = ZoneId.of("Asia/Shanghai");
 
     @Autowired
     private CrmPaymentMapper crmPaymentMapper;
@@ -44,21 +54,16 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     @Autowired
     private ICrmPaymentChangeService paymentChangeService;
 
-    /**
-     * 保存后联动变更：need_change 与 generate_change 都为"是"→触发生成一条变更并把 generate_change 复位为"否"；
-     * need_change 为"否"→清理该笔未触动的空变更。复位走轻量 updateGenerateChange，绕开本方法避免二次触发。
-     */
-    private void syncChangeOnSave(CrmPayment pay)
+    /** “生成变更”按钮是唯一生成入口；源数据不再满足“是+是”时清理待提交草稿。 */
+    private void cleanupChangeDraftOnSave(CrmPayment pay)
     {
         if (pay == null || pay.getId() == null) return;
-        boolean need = "是".equals(pay.getNeedChange());
-        boolean gen  = "是".equals(pay.getGenerateChange());
-        if (need && gen) {
-            paymentChangeService.triggerChange(pay.getId());
-            crmPaymentMapper.updateGenerateChange(pay.getId(), "否");
-            pay.setGenerateChange("否");
-        } else if (!need) {
-            paymentChangeService.cleanupAbandoned(pay.getId());
+        // 导入更新可能只携带部分字段；以落库后的完整记录为准，避免把库中已选“生成变更”误判为空。
+        CrmPayment saved = crmPaymentMapper.selectCrmPaymentById(pay.getId());
+        if (saved == null) return;
+        if (!("是".equals(saved.getNeedChange()) && "是".equals(saved.getGenerateChange())))
+        {
+            paymentChangeService.cleanupAbandoned(saved.getId());
         }
     }
 
@@ -68,9 +73,14 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
      */
     public static String calcFocus(Date paymentDueDate)
     {
+        return calcFocus(paymentDueDate, CrmFridayRefreshPolicy.today());
+    }
+
+    static String calcFocus(Date paymentDueDate, LocalDate today)
+    {
         if (paymentDueDate == null) return null;
-        LocalDate due = paymentDueDate.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
-        long days = ChronoUnit.DAYS.between(LocalDate.now(), due);
+        LocalDate due = paymentDueDate.toInstant().atZone(CRM_ZONE).toLocalDate();
+        long days = ChronoUnit.DAYS.between(today, due);
         if (days < 0)  return "已超期";
         if (days < 14) return "2周";
         if (days < 28) return "4周";
@@ -97,30 +107,39 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int insertCrmPayment(CrmPayment crmPayment)
     {
+        crmPayment.setCustomerName(CrmCustomerNames.require(crmPayment.getCustomerName()));
+        validateBusinessKey(crmPayment);
+        validateRequiredChangeFields(crmPayment);
         fillResponsibleUserId(crmPayment);
-        fillCumulativeChangeTime(crmPayment);
         validateChangeCount(crmPayment);
-        // 写入时原样保留来源 focus（导入/新增），不在此刻计算；由每周五定时任务统一修正
+        fillFirstPaymentTime(crmPayment);
+        fillCumulativeChangeTime(crmPayment);
+        // 普通新增原样保存；Excel 导入由 upsert 在周五窗口内预先重算。
         crmPayment.setCreateTime(DateUtils.getNowDate());
         int rows = crmPaymentMapper.insertCrmPayment(crmPayment);
-        syncChangeOnSave(crmPayment);
-        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "payment", rows); } catch (Exception ignored) {}
+        cleanupChangeDraftOnSave(crmPayment);
+        recordWeeklyUpdate(crmPayment, rows);
         return rows;
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int updateCrmPayment(CrmPayment crmPayment)
     {
+        validateBusinessKey(crmPayment);
+        validateRequiredChangeFields(crmPayment);
         fillResponsibleUserId(crmPayment);
-        fillCumulativeChangeTime(crmPayment);
         validateChangeCount(crmPayment);
-        // 写入时原样保留 focus（关注标识仅 admin 可改，校验在 Controller.edit）；由每周五定时任务统一修正
+        fillFirstPaymentTime(crmPayment);
+        fillCumulativeChangeTime(crmPayment);
+        // 普通编辑原样保存；Excel 导入由 upsert 在周五窗口内预先重算。
         crmPayment.setUpdateTime(DateUtils.getNowDate());
         int rows = crmPaymentMapper.updateCrmPayment(crmPayment);
-        syncChangeOnSave(crmPayment);
-        try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "payment", rows); } catch (Exception ignored) {}
+        cleanupChangeDraftOnSave(crmPayment);
+        recordWeeklyUpdate(crmPayment, rows);
         return rows;
     }
 
@@ -131,30 +150,54 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
                 payment.getExpectedChangeTime(), payment.getFirstPaymentTime()));
     }
 
+    private void fillFirstPaymentTime(CrmPayment payment)
+    {
+        Date firstChangeTime = null;
+        if (payment.getChangeCount() != null && payment.getChangeCount() > 1)
+        {
+            firstChangeTime = paymentChangeMapper.selectFirstPaymentTimeByBusinessKey(
+                    payment.getCustomerName(), payment.getPaymentRound());
+        }
+        payment.setFirstPaymentTime(resolveFirstPaymentTime(
+                payment.getChangeCount(), payment.getPaymentDueDate(), firstChangeTime));
+    }
+
+    static Date resolveFirstPaymentTime(Integer changeCount, Date paymentDueDate, Date firstChangeTime)
+    {
+        return changeCount == null || changeCount <= 1 ? paymentDueDate : firstChangeTime;
+    }
+
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int deleteCrmPaymentByIds(Long[] ids)
     {
         int rows = crmPaymentMapper.deleteCrmPaymentByIds(ids);
+        if (ids != null) for (Long id : ids) paymentChangeService.cleanupAbandoned(id);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "payment", rows); } catch (Exception ignored) {}
         return rows;
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int deleteCrmPaymentById(Long id)
     {
         int rows = crmPaymentMapper.deleteCrmPaymentById(id);
+        paymentChangeService.cleanupAbandoned(id);
         try { weeklyReportService.recordUpdate(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getUser().getNickName(), "payment", rows); } catch (Exception ignored) {}
         return rows;
     }
 
-    /** 导入时 upsert：回款笔次相同则覆盖，否则新增 */
+    /** 导入时 upsert：客户名称 + 回款笔次相同则覆盖，否则新增。 */
     @Override
     public void upsertCrmPayment(CrmPayment crmPayment)
     {
+        crmPayment.setCustomerName(CrmCustomerNames.require(crmPayment.getCustomerName()));
+        String customerName = crmPayment.getCustomerName();
         String round = crmPayment.getPaymentRound();
-        CrmPayment existing = (round != null && !round.isEmpty())
-                ? crmPaymentMapper.selectByPaymentRound(round) : null;
+        CrmPayment existing = !isBlank(customerName) && !isBlank(round)
+                ? crmPaymentMapper.selectByBusinessKey(customerName, round) : null;
         if (existing != null) {
+            CrmNamedDataExemption.checkWrite(CrmNamedDataExemption.ownerId(existing.getResponsibleUserId(), existing.getResponsible()));
             crmPayment.setId(existing.getId());
             // 导入不修改这些字段（仅更新分支用库中原值覆盖导入值，保留 focus 计算所需的应回款时间为真实值）
             crmPayment.setCustomerName(existing.getCustomerName());
@@ -164,33 +207,55 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
             crmPayment.setAmount(existing.getAmount());
             crmPayment.setPaymentRound(existing.getPaymentRound());
             crmPayment.setPaymentCondition(existing.getPaymentCondition());
-            crmPayment.setResponsible(existing.getResponsible());
-            crmPayment.setResponsibleUserId(existing.getResponsibleUserId());
             crmPayment.setPaymentDueDate(existing.getPaymentDueDate());
+            applyFridayImportFocus(crmPayment);
             updateCrmPayment(crmPayment);
         } else {
+            applyFridayImportFocus(crmPayment);
             insertCrmPayment(crmPayment);
         }
     }
 
-    /** 每周五凌晨 1:20 对全表关注标识统一修正一次（含导入数据）；写入时不计算，仅此处周期性重算 */
-    @Scheduled(cron = "0 20 1 * * FRI")
-    public void refreshFocusWeekly()
+    @Override
+    public int order()
     {
-        List<CrmPayment> all = crmPaymentMapper.selectCrmPaymentList(new CrmPayment());
+        return 30;
+    }
+
+    @Override
+    public String moduleName()
+    {
+        return "回款信息";
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void refreshFriday(LocalDate friday)
+    {
+        List<CrmPayment> all = crmPaymentMapper.selectAllForFocusRefresh();
         // 按新的关注标识分组，每组只发一条批量 UPDATE，避免逐行 N 次往返
         Map<String, List<Long>> focusToIds = new HashMap<>();
         for (CrmPayment p : all) {
             if ("已完成".equals(p.getFocus())) {
                 continue;
             }
-            String newFocus = calcFocus(p.getPaymentDueDate());
+            String newFocus = calcFocus(p.getPaymentDueDate(), friday);
             if (newFocus != null && !newFocus.equals(p.getFocus())) {
                 focusToIds.computeIfAbsent(newFocus, k -> new ArrayList<>()).add(p.getId());
             }
         }
         for (Map.Entry<String, List<Long>> e : focusToIds.entrySet()) {
-            crmPaymentMapper.updateFocusBatch(e.getValue(), e.getKey());
+            CrmBatchUtils.forEachBatch(e.getValue(), ids -> crmPaymentMapper.updateFocusBatch(ids, e.getKey()));
+        }
+    }
+
+    private void applyFridayImportFocus(CrmPayment payment)
+    {
+        LocalDateTime now = CrmFridayRefreshPolicy.now();
+        LocalDate today = now.toLocalDate();
+        if (CrmFridayRefreshPolicy.shouldRecalculateImport(now, payment.getFocus(), "已完成"))
+        {
+            payment.setFocus(calcFocus(payment.getPaymentDueDate(), today));
         }
     }
 
@@ -219,7 +284,55 @@ public class CrmPaymentServiceImpl implements ICrmPaymentService
         {
             return;
         }
-        Integer maxCompleted = paymentChangeMapper.selectMaxCompletedChangeCountByRound(crmPayment.getPaymentRound());
+        Integer maxCompleted = paymentChangeMapper.selectMaxCompletedChangeCountByBusinessKey(
+                crmPayment.getCustomerName(), crmPayment.getPaymentRound());
         CrmChangeCountValidator.validate(crmPayment.getChangeCount(), maxCompleted);
+    }
+
+    private void validateBusinessKey(CrmPayment payment)
+    {
+        if (payment == null || isBlank(payment.getCustomerName()) || isBlank(payment.getPaymentRound()))
+        {
+            throw new ServiceException("客户名称和回款笔次不能为空");
+        }
+        CrmPayment existing = crmPaymentMapper.selectByBusinessKey(
+                payment.getCustomerName(), payment.getPaymentRound());
+        if (existing != null && !existing.getId().equals(payment.getId()))
+        {
+            throw new ServiceException("相同客户名称和回款笔次的回款信息已存在");
+        }
+    }
+
+    private void validateRequiredChangeFields(CrmPayment payment)
+    {
+        if (payment == null || !"是".equals(payment.getNeedChange())) return;
+        if (payment.getExpectedChangeTime() == null) throw new ServiceException("预计变更时间不能为空");
+        if (isBlank(payment.getChangeReason())) throw new ServiceException("变更原因不能为空");
+        if (payment.getChangeCount() == null) throw new ServiceException("本次变更次数不能为空");
+    }
+
+    private boolean isBlank(String value)
+    {
+        return value == null || value.trim().isEmpty();
+    }
+
+    private void recordWeeklyUpdate(CrmPayment payment, int rows)
+    {
+        try
+        {
+            weeklyReportService.recordUpdate(SecurityUtils.getUserId(),
+                    SecurityUtils.getLoginUser().getUser().getNickName(), "payment", rows);
+            for (SysUser target : CrmNamedDataExemption.currentDelegatedSubmitUsers(
+                    CrmNamedDataExemption.MODULE_PAYMENT))
+            {
+                if (payment != null && target.getUserId().equals(payment.getResponsibleUserId()))
+                {
+                    weeklyReportService.recordUpdate(target.getUserId(), target.getNickName(), "payment", rows);
+                }
+            }
+        }
+        catch (Exception ignored)
+        {
+        }
     }
 }

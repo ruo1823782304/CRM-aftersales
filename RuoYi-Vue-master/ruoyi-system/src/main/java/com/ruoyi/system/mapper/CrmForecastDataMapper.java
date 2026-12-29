@@ -28,7 +28,6 @@ public interface CrmForecastDataMapper
 
     public CrmForecastData selectByBusinessKey(@Param("forecastMonth") String forecastMonth,
                                                @Param("sheetType") String sheetType,
-                                               @Param("responsibleUserId") Long responsibleUserId,
                                                @Param("businessKey") String businessKey);
 
     public int batchInsert(@Param("list") List<CrmForecastData> list);
@@ -46,9 +45,9 @@ public interface CrmForecastDataMapper
 
     public int deleteDuplicatesByBusinessKey(@Param("forecastMonth") String forecastMonth,
                                              @Param("sheetType") String sheetType,
-                                             @Param("responsibleUserId") Long responsibleUserId,
                                              @Param("businessKey") String businessKey,
-                                             @Param("keepId") Long keepId);
+                                             @Param("keepId") Long keepId,
+                                             @Param("writableUserIds") List<Long> writableUserIds);
 
     public int deleteByIds(@Param("ids") Long[] ids);
 }

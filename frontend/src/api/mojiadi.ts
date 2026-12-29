@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface MojiadiQuery {
+export interface MojiadiQuery extends SortQuery {
   focusType?: string;
   maintainType?: string;
   serviceManager?: string;
@@ -24,6 +25,9 @@ export const updateMojiadi = (data: any) =>
 
 export const updateMojiadiFocus = (id: number, focusType: string) =>
   request.put('/crm/mojiadi/focus', { id, focusType });
+
+export const completeOwnMojiadis = () =>
+  request.put<any, { msg: string; data: number }>('/crm/mojiadi/completeOwn');
 
 export const deleteMojiadis = (ids: number[]) =>
   request.delete(`/crm/mojiadi/${ids.join(',')}`);

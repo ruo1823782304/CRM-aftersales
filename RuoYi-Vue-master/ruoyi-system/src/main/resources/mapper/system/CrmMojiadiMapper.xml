@@ -146,34 +146,70 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateMojiadi" parameterType="com.ruoyi.system.domain.CrmMojiadi">
         update crm_mojiadi
         <trim prefix="SET" suffixOverrides=",">
-            <if test="focusType != null">focus_type = #{focusType},</if>
-            <if test="maintainType != null">maintain_type = #{maintainType},</if>
-            <if test="adjustContent != null">adjust_content = #{adjustContent},</if>
-            <if test="serviceManager != null">service_manager = #{serviceManager},</if>
+            <if test="focusType != null or _parameter.isFieldCleared('focusType')">focus_type = #{focusType},</if>
+            <if test="maintainType != null or _parameter.isFieldCleared('maintainType')">maintain_type = #{maintainType},</if>
+            <if test="adjustContent != null or _parameter.isFieldCleared('adjustContent')">adjust_content = #{adjustContent},</if>
+            <if test="serviceManager != null or _parameter.isFieldCleared('serviceManager')">service_manager = #{serviceManager},</if>
             <if test="responsibleUserId != null">responsible_user_id = #{responsibleUserId},</if>
-            <if test="beforeCustomerName != null">before_customer_name = #{beforeCustomerName},</if>
-            <if test="beforeProductName != null">before_product_name = #{beforeProductName},</if>
-            <if test="beforeMajorVersion != null">before_major_version = #{beforeMajorVersion},</if>
-            <if test="beforeMinorVersion != null">before_minor_version = #{beforeMinorVersion},</if>
-            <if test="beforeUsageStatus != null">before_usage_status = #{beforeUsageStatus},</if>
-            <if test="beforeConfirmDate != null">before_confirm_date = #{beforeConfirmDate},</if>
-            <if test="beforeOurConfirmer != null">before_our_confirmer = #{beforeOurConfirmer},</if>
-            <if test="beforeCustomerConfirmer != null">before_customer_confirmer = #{beforeCustomerConfirmer},</if>
-            <if test="beforeRemark != null">before_remark = #{beforeRemark},</if>
-            <if test="afterCustomerName != null">after_customer_name = #{afterCustomerName},</if>
-            <if test="afterProductName != null">after_product_name = #{afterProductName},</if>
-            <if test="afterMajorVersion != null">after_major_version = #{afterMajorVersion},</if>
-            <if test="afterMinorVersion != null">after_minor_version = #{afterMinorVersion},</if>
-            <if test="afterUsageStatus != null">after_usage_status = #{afterUsageStatus},</if>
-            <if test="afterConfirmDate != null">after_confirm_date = #{afterConfirmDate},</if>
-            <if test="afterOurConfirmer != null">after_our_confirmer = #{afterOurConfirmer},</if>
-            <if test="afterCustomerConfirmer != null">after_customer_confirmer = #{afterCustomerConfirmer},</if>
-            <if test="afterRemark != null">after_remark = #{afterRemark},</if>
-            <if test="maintainStartTime != null">maintain_start_time = #{maintainStartTime},</if>
-            <if test="maintainEndTime != null">maintain_end_time = #{maintainEndTime},</if>
+            <if test="beforeCustomerName != null or _parameter.isFieldCleared('beforeCustomerName')">before_customer_name = #{beforeCustomerName},</if>
+            <if test="beforeProductName != null or _parameter.isFieldCleared('beforeProductName')">before_product_name = #{beforeProductName},</if>
+            <if test="beforeMajorVersion != null or _parameter.isFieldCleared('beforeMajorVersion')">before_major_version = #{beforeMajorVersion},</if>
+            <if test="beforeMinorVersion != null or _parameter.isFieldCleared('beforeMinorVersion')">before_minor_version = #{beforeMinorVersion},</if>
+            <if test="beforeUsageStatus != null or _parameter.isFieldCleared('beforeUsageStatus')">before_usage_status = #{beforeUsageStatus},</if>
+            <if test="beforeConfirmDate != null or _parameter.isFieldCleared('beforeConfirmDate')">before_confirm_date = #{beforeConfirmDate},</if>
+            <if test="beforeOurConfirmer != null or _parameter.isFieldCleared('beforeOurConfirmer')">before_our_confirmer = #{beforeOurConfirmer},</if>
+            <if test="beforeCustomerConfirmer != null or _parameter.isFieldCleared('beforeCustomerConfirmer')">before_customer_confirmer = #{beforeCustomerConfirmer},</if>
+            <if test="beforeRemark != null or _parameter.isFieldCleared('beforeRemark')">before_remark = #{beforeRemark},</if>
+            <if test="afterCustomerName != null or _parameter.isFieldCleared('afterCustomerName')">after_customer_name = #{afterCustomerName},</if>
+            <if test="afterProductName != null or _parameter.isFieldCleared('afterProductName')">after_product_name = #{afterProductName},</if>
+            <if test="afterMajorVersion != null or _parameter.isFieldCleared('afterMajorVersion')">after_major_version = #{afterMajorVersion},</if>
+            <if test="afterMinorVersion != null or _parameter.isFieldCleared('afterMinorVersion')">after_minor_version = #{afterMinorVersion},</if>
+            <if test="afterUsageStatus != null or _parameter.isFieldCleared('afterUsageStatus')">after_usage_status = #{afterUsageStatus},</if>
+            <if test="afterConfirmDate != null or _parameter.isFieldCleared('afterConfirmDate')">after_confirm_date = #{afterConfirmDate},</if>
+            <if test="afterOurConfirmer != null or _parameter.isFieldCleared('afterOurConfirmer')">after_our_confirmer = #{afterOurConfirmer},</if>
+            <if test="afterCustomerConfirmer != null or _parameter.isFieldCleared('afterCustomerConfirmer')">after_customer_confirmer = #{afterCustomerConfirmer},</if>
+            <if test="afterRemark != null or _parameter.isFieldCleared('afterRemark')">after_remark = #{afterRemark},</if>
+            <if test="maintainStartTime != null or _parameter.isFieldCleared('maintainStartTime')">maintain_start_time = #{maintainStartTime},</if>
+            <if test="maintainEndTime != null or _parameter.isFieldCleared('maintainEndTime')">maintain_end_time = #{maintainEndTime},</if>
             update_time = NOW(),
         </trim>
         where id = #{id}
+    </update>
+
+    <update id="completeOwnNewRecords">
+        update crm_mojiadi m
+        set focus_type = '历史完成', update_time = NOW()
+        where focus_type = '本周新增'
+          and CAST(TRIM(service_manager) AS BINARY) = CAST(#{nickName} AS BINARY)
+          and (
+              responsible_user_id = #{userId}
+              or (
+                  responsible_user_id is null
+                  and #{userId} = (
+                      select min(user_id) from sys_user
+                      where del_flag = '0' and CAST(TRIM(nick_name) AS BINARY) = CAST(TRIM(m.service_manager) AS BINARY)
+                      having count(*) = 1
+                  )
+              )
+          )
+    </update>
+
+    <update id="completeScopedNewRecords">
+        update crm_mojiadi m
+        set focus_type = '历史完成', update_time = NOW()
+        where focus_type = '本周新增'
+        <if test="params.responsibleUserIdScope != null">
+          and (
+            responsible_user_id in
+            <foreach collection="params.responsibleUserIdScope" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+            or (responsible_user_id is null and
+              (select min(u.user_id) from sys_user u
+               where u.del_flag = '0' and CAST(TRIM(u.nick_name) AS BINARY) = CAST(TRIM(m.service_manager) AS BINARY)
+               having count(*) = 1) in
+              <foreach collection="params.responsibleUserIdScope" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+            )
+          )
+        </if>
     </update>
 
     <delete id="deleteByIds" parameterType="Long">

@@ -1,7 +1,9 @@
 package com.ruoyi.system.controller;
 
+import com.ruoyi.system.utils.CrmNamedDataExemption;
+
+import com.ruoyi.system.utils.CrmRecordSort;
 import java.net.URLEncoder;
-import java.text.SimpleDateFormat;
 import java.util.*;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.ss.usermodel.*;
@@ -37,7 +39,7 @@ public class CrmProjectHandoverController extends BaseController
     public TableDataInfo list(CrmProjectHandover query)
     {
         CrmDataScopeUtils.setResponsibleScope(query, true);
-        startPage();
+        CrmRecordSort.startPage("handover");
         List<CrmProjectHandover> list = handoverService.selectList(query);
         return getDataTable(list);
     }
@@ -46,7 +48,9 @@ public class CrmProjectHandoverController extends BaseController
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id)
     {
-        return success(handoverService.selectById(id));
+        CrmProjectHandover row = handoverService.selectById(id);
+        if (row != null) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(row.getResponsibleUserId(), row.getServiceManager()));
+        return success(row);
     }
 
     @PreAuthorize("@ss.hasPermi('system:projectHandover:add')")
@@ -54,6 +58,7 @@ public class CrmProjectHandoverController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody CrmProjectHandover handover)
     {
+        CrmNamedDataExemption.checkWrite((handover.getServiceManager() != null && !handover.getServiceManager().trim().isEmpty() ? CrmNamedDataExemption.ownerId(null, handover.getServiceManager()) : handover.getResponsibleUserId()));
         String err = validateLegacy(handover);
         if (err != null) { return AjaxResult.error(err); }
         // 写入范围校验：员工仅本人，管理层同部互写、不含员工
@@ -73,6 +78,8 @@ public class CrmProjectHandoverController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody CrmProjectHandover handover)
     {
+        if (handover.getResponsibleUserId() != null || handover.getServiceManager() != null)
+            CrmNamedDataExemption.checkWrite((handover.getServiceManager() != null && !handover.getServiceManager().trim().isEmpty() ? CrmNamedDataExemption.ownerId(null, handover.getServiceManager()) : handover.getResponsibleUserId()));
         String err = validateLegacy(handover);
         if (err != null) { return AjaxResult.error(err); }
         // 历史完成数据除 admin 外不可修改 + 写入范围校验（员工仅本人，管理层互相可写、不含员工）
@@ -117,7 +124,7 @@ public class CrmProjectHandoverController extends BaseController
     private boolean isAdmin()
     {
         String level = CrmRoleLevelUtils.getCurrentRoleLevel();
-        return CrmRoleLevelUtils.LEVEL_ADMIN.equals(level) || CrmRoleLevelUtils.LEVEL_SYSADMIN.equals(level);
+        return CrmRoleLevelUtils.canSystemSettings();
     }
 
     /**
@@ -181,6 +188,7 @@ public class CrmProjectHandoverController extends BaseController
                     .map(s -> Long.parseLong(s.trim()))
                     .toArray(Long[]::new);
             list = handoverService.selectByIds(idArr);
+            for (CrmProjectHandover selected : list) CrmNamedDataExemption.checkRead(CrmNamedDataExemption.ownerId(selected.getResponsibleUserId(), selected.getServiceManager()));
             // 选中行导出同样受数据权限约束：剔除超出当前用户可操作范围的记录
             Set<Long> operableUserIds = CrmDataScopeUtils.getOperableUserIds();
             if (operableUserIds != null) {
@@ -189,6 +197,7 @@ public class CrmProjectHandoverController extends BaseController
                         .collect(java.util.stream.Collectors.toList());
             }
         } else {
+            CrmRecordSort.startExport("handover");
             list = handoverService.selectList(query);
         }
         ExcelUtil<CrmProjectHandover> util = new ExcelUtil<>(CrmProjectHandover.class);
@@ -234,6 +243,7 @@ public class CrmProjectHandoverController extends BaseController
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
             "attachment;filename=" + URLEncoder.encode("结项转售后导入模板.xlsx", "UTF-8"));
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.apply(wb);
         wb.write(response.getOutputStream());
         wb.close();
     }
@@ -244,6 +254,7 @@ public class CrmProjectHandoverController extends BaseController
     public AjaxResult importData(MultipartFile file) throws Exception
     {
         Workbook wbk = WorkbookFactory.create(file.getInputStream());
+        com.ruoyi.common.utils.poi.CrmFieldWorkbookHook.normalizeImport(wbk);
         Sheet sheet = wbk.getSheetAt(0);
 
         Row headerRow = sheet.getRow(0);
@@ -360,47 +371,17 @@ public class CrmProjectHandoverController extends BaseController
 
     private Date getDateByHeaders(Row row, Map<String, Integer> hMap, String... headers)
     {
-        String[] patterns = {
-            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm:ss",
-            "yyyy/MM/dd HH:mm", "yyyy-MM-dd", "yyyy/MM/dd"
-        };
-        for (String h : headers) {
-            Integer col = hMap.get(h);
-            if (col == null) continue;
-            Cell cell = row.getCell(col);
-            if (cell == null) continue;
-            if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-                return cell.getDateCellValue();
-            }
-            String s = getCellStr(row, col);
-            if (s == null || s.isEmpty()) continue;
-            for (String p : patterns) {
-                try {
-                    SimpleDateFormat sdf = new SimpleDateFormat(p);
-                    sdf.setLenient(false);
-                    return sdf.parse(s);
-                } catch (Exception ignored) {}
-            }
-            // 该列已填写但无法识别为日期，给出明确提示
-            throw new IllegalArgumentException("「" + h + "」日期格式不正确：当前填写“" + s
-                    + "”，请使用 yyyy-MM-dd（例：2025-08-15），不要混入文字或其他符号");
+        for (String header : headers) {
+            Integer column = hMap.get(header);
+            if (column == null) continue;
+            Date value = CrmImportUtils.cellDate(row.getCell(column), header);
+            if (value != null) return value;
         }
         return null;
     }
 
     private String getCellStr(Row row, int col)
     {
-        Cell cell = row.getCell(col);
-        if (cell == null) return null;
-        switch (cell.getCellType()) {
-            case STRING:  return cell.getStringCellValue().trim();
-            case NUMERIC:
-                if (DateUtil.isCellDateFormatted(cell)) {
-                    return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(cell.getDateCellValue());
-                }
-                return String.valueOf((long) cell.getNumericCellValue());
-            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
-            default:      return null;
-        }
+        return row == null ? null : CrmImportUtils.cellText(row.getCell(col), null);
     }
 }

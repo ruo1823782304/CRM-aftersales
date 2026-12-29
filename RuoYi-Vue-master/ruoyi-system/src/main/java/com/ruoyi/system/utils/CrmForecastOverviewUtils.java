@@ -106,17 +106,17 @@ public final class CrmForecastOverviewUtils
         String type = invoiceType == null ? "" : invoiceType.trim();
         if (type.contains("维护")) return "标准维护";
         if (type.contains("制度")) return "制度升级";
-        if (type.contains("商务") || type.contains("工单")) return "商务款项";
+        if (type.contains("商务") || type.contains("工单") || type.contains("产品推广")) return "商务款项";
         return "其他";
     }
 
     public static String normalizeStockInvoiceCompletedCategory(String invoiceType)
     {
         String type = invoiceType == null ? "" : invoiceType.trim();
-        if ("存量维护".equals(type)) return "标准维护";
-        if ("存量制度包".equals(type)) return "制度升级";
-        if ("项目尾款".equals(type)) return "项目尾款";
-        if ("存量产品推广".equals(type) || "存量商务开票".equals(type)) return "商务款项";
+        if (type.contains("维护")) return "标准维护";
+        if (type.contains("制度")) return "制度升级";
+        if (type.contains("项目尾款") || "尾款".equals(type)) return "项目尾款";
+        if (type.contains("产品推广") || type.contains("商务") || type.contains("工单")) return "商务款项";
         return "其他";
     }
 

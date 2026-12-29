@@ -26,6 +26,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="paymentCondition" column="payment_condition" />
         <result property="amount"          column="amount"           />
         <result property="responsible"     column="responsible"      />
+        <result property="responsibleUserId" column="responsible_user_id" />
         <result property="changeCount"     column="change_count"     />
     </resultMap>
 
@@ -35,7 +36,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                p.focus, p.payment_due_date, p.customer_name,
                p.contract_no, p.contract_name, p.contract_amount,
                p.invoice_time, p.payment_round, p.payment_condition,
-               p.amount, p.responsible, p.change_count
+               p.amount, p.responsible, p.responsible_user_id, p.change_count
         from crm_payment_anomaly a
         left join crm_payment p on a.payment_id = p.id
     </sql>
@@ -114,10 +115,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="updateAnomaly" parameterType="com.ruoyi.system.domain.CrmPaymentAnomaly">
         update crm_payment_anomaly
         <trim prefix="SET" suffixOverrides=",">
-            <if test="anomalyCategory != null">anomaly_category = #{anomalyCategory},</if>
-            <if test="anomalyDetail != null">anomaly_detail = #{anomalyDetail},</if>
-            <if test="progress != null">progress = #{progress},</if>
-            <if test="leaderNote != null">leader_note = #{leaderNote},</if>
+            <if test="anomalyCategory != null or _parameter.isFieldCleared('anomalyCategory')">anomaly_category = #{anomalyCategory},</if>
+            <if test="anomalyDetail != null or _parameter.isFieldCleared('anomalyDetail')">anomaly_detail = #{anomalyDetail},</if>
+            <if test="progress != null or _parameter.isFieldCleared('progress')">progress = #{progress},</if>
+            <if test="leaderNote != null or _parameter.isFieldCleared('leaderNote')">leader_note = #{leaderNote},</if>
             <if test="status != null">status = #{status},</if>
             update_time = NOW(),
         </trim>

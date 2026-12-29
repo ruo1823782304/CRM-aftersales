@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface OperationLogQuery {
+export interface OperationLogQuery extends SortQuery {
   user?: string;
   beginTime?: string;
   endTime?: string;

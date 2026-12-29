@@ -37,6 +37,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             on u.user_name = l.oper_name
             and u.del_flag = '0'
         <where>
+            <if test="params.responsibleUserIdScope != null">
+                and u.user_id in
+                <foreach collection="params.responsibleUserIdScope" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </if>
             <if test="user != null and user != ''">
                 and (
                     l.oper_name like concat('%', #{user}, '%')

@@ -17,8 +17,9 @@ public class CrmPaymentChange extends BaseEntity
     private Long paymentId;
 
     // ========== JOIN fields from crm_payment ==========
-    @Excel(name = "客户经理", sort = 1)
+    @Excel(name = "回款责任人", sort = 1)
     private String responsible;
+    private Long responsibleUserId;
 
     @Excel(name = "客户名称", sort = 2)
     private String customerName;
@@ -63,6 +64,26 @@ public class CrmPaymentChange extends BaseEntity
     @Excel(name = "状态", sort = 14)
     private String status;
 
+    @Excel(name = "审批人", sort = 15)
+    private String approverName;
+    private Long approverUserId;
+
+    @Excel(name = "审批方式", sort = 16)
+    private String approvalMethod;
+
+    @Excel(name = "审批操作人", sort = 17)
+    private String approvalOperatorName;
+    private Long approvalOperatorUserId;
+
+    @Excel(name = "审批结论", sort = 18)
+    private String approvalConclusion;
+
+    /** 当前登录用户的记录级操作权限（非数据库字段）。 */
+    private Boolean canEdit;
+    private Boolean canSubmit;
+    private Boolean canApprove;
+    private Boolean canSelfApprove;
+
     // ===================== getters / setters =====================
 
     public Long getId() { return id; }
@@ -106,10 +127,33 @@ public class CrmPaymentChange extends BaseEntity
 
     public String getResponsible() { return responsible; }
     public void setResponsible(String responsible) { this.responsible = responsible; }
+    public Long getResponsibleUserId() { return responsibleUserId; }
+    public void setResponsibleUserId(Long responsibleUserId) { this.responsibleUserId = responsibleUserId; }
 
     public String getCustomerName() { return customerName; }
     public void setCustomerName(String customerName) { this.customerName = customerName; }
 
     public String getContractName() { return contractName; }
     public void setContractName(String contractName) { this.contractName = contractName; }
+
+    public Long getApproverUserId() { return approverUserId; }
+    public void setApproverUserId(Long approverUserId) { this.approverUserId = approverUserId; }
+    public String getApproverName() { return approverName; }
+    public void setApproverName(String approverName) { this.approverName = approverName; }
+    public String getApprovalMethod() { return approvalMethod; }
+    public void setApprovalMethod(String approvalMethod) { this.approvalMethod = approvalMethod; }
+    public Long getApprovalOperatorUserId() { return approvalOperatorUserId; }
+    public void setApprovalOperatorUserId(Long approvalOperatorUserId) { this.approvalOperatorUserId = approvalOperatorUserId; }
+    public String getApprovalOperatorName() { return approvalOperatorName; }
+    public void setApprovalOperatorName(String approvalOperatorName) { this.approvalOperatorName = approvalOperatorName; }
+    public String getApprovalConclusion() { return approvalConclusion; }
+    public void setApprovalConclusion(String approvalConclusion) { this.approvalConclusion = approvalConclusion; }
+    public Boolean getCanEdit() { return canEdit; }
+    public void setCanEdit(Boolean canEdit) { this.canEdit = canEdit; }
+    public Boolean getCanSubmit() { return canSubmit; }
+    public void setCanSubmit(Boolean canSubmit) { this.canSubmit = canSubmit; }
+    public Boolean getCanApprove() { return canApprove; }
+    public void setCanApprove(Boolean canApprove) { this.canApprove = canApprove; }
+    public Boolean getCanSelfApprove() { return canSelfApprove; }
+    public void setCanSelfApprove(Boolean canSelfApprove) { this.canSelfApprove = canSelfApprove; }
 }

@@ -182,6 +182,13 @@ public class SysRoleServiceImpl implements ISysRoleService
     @Override
     public void checkRoleAllowed(SysRole role)
     {
+        if (!com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(com.ruoyi.system.utils.CrmRoleLevelUtils.getCurrentResolvedUser()))
+        {
+            SysRole old = role.getRoleId() == null ? null : roleMapper.selectRoleById(role.getRoleId());
+            if ("admin".equals(role.getRoleKey()) || "sysadmin".equals(role.getRoleKey())
+                || old != null && (old.isAdmin() || "sysadmin".equals(old.getRoleKey()) || "data_entry".equals(old.getRoleKey())))
+                throw new ServiceException("部门账号不能修改全局管理员或部门管理员角色定义", 403);
+        }
         if (StringUtils.isNotNull(role.getRoleId()) && role.isAdmin())
         {
             throw new ServiceException("不允许操作超级管理员角色");
@@ -233,6 +240,7 @@ public class SysRoleServiceImpl implements ISysRoleService
     @Transactional
     public int insertRole(SysRole role)
     {
+        checkRoleAllowed(role);
         // 新增角色信息
         roleMapper.insertRole(role);
         return insertRoleMenu(role);
@@ -386,6 +394,7 @@ public class SysRoleServiceImpl implements ISysRoleService
     @Override
     public int deleteAuthUser(SysUserRole userRole)
     {
+        checkAuthUsers(userRole.getRoleId(), new Long[]{userRole.getUserId()});
         return userRoleMapper.deleteUserRoleInfo(userRole);
     }
 
@@ -399,6 +408,7 @@ public class SysRoleServiceImpl implements ISysRoleService
     @Override
     public int deleteAuthUsers(Long roleId, Long[] userIds)
     {
+        checkAuthUsers(roleId, userIds);
         return userRoleMapper.deleteUserRoleInfos(roleId, userIds);
     }
 
@@ -412,6 +422,7 @@ public class SysRoleServiceImpl implements ISysRoleService
     @Override
     public int insertAuthUsers(Long roleId, Long[] userIds)
     {
+        checkAuthUsers(roleId, userIds);
         // 新增用户与角色管理
         List<SysUserRole> list = new ArrayList<SysUserRole>();
         for (Long userId : userIds)
@@ -422,5 +433,20 @@ public class SysRoleServiceImpl implements ISysRoleService
             list.add(ur);
         }
         return userRoleMapper.batchUserRole(list);
+    }
+
+    private void checkAuthUsers(Long roleId, Long[] userIds)
+    {
+        if (com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(com.ruoyi.system.utils.CrmRoleLevelUtils.getCurrentResolvedUser())) return;
+        SysRole role = roleMapper.selectRoleById(roleId);
+        if (role == null || role.isAdmin() || "sysadmin".equals(role.getRoleKey()))
+            throw new ServiceException("部门账号不能变更全局管理员角色绑定", 403);
+        Set<Long> allowed = com.ruoyi.system.utils.CrmDataScopeUtils.getBusinessUnitUserIds(com.ruoyi.system.utils.CrmRoleLevelUtils.getCurrentResolvedUser());
+        for (Long userId : userIds)
+        {
+            if (!allowed.contains(userId) || com.ruoyi.system.utils.CrmDataScopeUtils.hasGlobalDataAccess(
+                    SpringUtils.getBean(com.ruoyi.system.mapper.SysUserMapper.class).selectUserById(userId)))
+                throw new ServiceException("不能变更其他部门或全局管理员的用户角色", 403);
+        }
     }
 }

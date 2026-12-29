@@ -1,6 +1,7 @@
+import type { SortQuery } from '../hooks/useRecordSort';
 import request from '../utils/request';
 
-export interface TodoQuery {
+export interface TodoQuery extends SortQuery {
   customerName?: string;
   category?: string;
   responsible?: string;

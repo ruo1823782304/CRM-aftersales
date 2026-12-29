@@ -1,0 +1,77 @@
+// Execute the actual tab switch and paired-follow-up helpers/components without opening a browser.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+const root = path.resolve(__dirname, '..');
+const req = createRequire(path.join(root, 'frontend/package.json'));
+const ts = req('typescript');
+const React = req('react');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const market = read('frontend/src/pages/BusinessPromotion/MarketPromotion.tsx');
+const ast = ts.createSourceFile('market.tsx', market, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const names = ['followUpEntries', 'followUpPayload', 'FollowUpEditor'];
+const declarations = ast.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name.text)).map(node => node.getText(ast)).join('\n');
+const moduleSource = declarations + '\nexport { FollowUpEditor };';
+const compiled = req('esbuild').transformSync(moduleSource, { loader: 'tsx', format: 'cjs', jsx: 'automatic' }).code;
+const loaded = { exports: {} };
+new Function('require', 'module', 'exports', 'useContext', 'FieldRuleContext', 'Button', 'Input', 'DatePicker', 'IconPlus', 'dayjs', compiled)(
+  req, loaded, loaded.exports, () => ({ fields: {} }), {}, 'Button', 'Input', 'DatePicker', 'Plus', req('dayjs'));
+const { followUpEntries, followUpPayload, FollowUpEditor } = loaded.exports;
+const row = { followDates: '2026-11-01 00:00:00.000\n2026-11-25 09:10:11.123\n2026-12-02 00:00:00.000', followProgress: '联系\n演示\n确认' };
+const entries = followUpEntries(row);
+assert.equal(entries.length, 3);
+assert.deepEqual(entries[1], { date: '2026-11-25 09:10:11.123', progress: '演示' });
+assert.deepEqual(followUpPayload(entries), row, 'Preserve unedited imported timestamps');
+assert.deepEqual(followUpPayload([...entries, { date: '', progress: '' }]), row);
+assert.deepEqual(followUpPayload([]), { followDates: null, followProgress: null });
+assert.throws(() => followUpPayload([{ date: '', progress: '缺日期' }]), /对应的跟进时间/);
+assert.deepEqual(followUpEntries({}), []);
+assert.deepEqual(followUpEntries({ followDates: '2026-12-01\r\n2026-12-02', followProgress: '进度\r\n' }).map(entry => entry.progress), ['进度', '']);
+let changed;
+const tree = FollowUpEditor({ value: entries, onChange: value => { changed = value; } });
+function elements(node) {
+  return React.Children.toArray(node).flatMap(item => React.isValidElement(item) ? [item, ...elements(item.props.children)] : []);
+}
+const all = elements(tree);
+assert.equal(all.filter(item => item.type === 'DatePicker').length, 3);
+assert.equal(all.filter(item => item.type === 'Input').length, 3);
+all.find(item => item.props['aria-label'] === '删除第2次跟进').props.onClick();
+assert.deepEqual(changed, [entries[0], entries[2]], 'Remove the date and progress together');
+all.find(item => item.props['aria-label'] === '第2次跟进进度').props.onChange({ target: { value: '更新演示' } });
+assert.deepEqual(changed[1], { ...entries[1], progress: '更新演示' });
+all.find(item => item.type === 'Button' && item.props.children === '添加跟进').props.onClick();
+assert.deepEqual(changed.at(-1), { date: '', progress: '' });
+
+let tabValue = '制度升级';
+const tabs = { exports: {} };
+const tabsCompiled = req('esbuild').transformSync(read('frontend/src/pages/BusinessPromotion/List.tsx'), { loader: 'tsx', format: 'cjs', jsx: 'automatic' }).code;
+new Function('require', 'module', 'exports', tabsCompiled)(name => {
+  if (name === 'react') return { ...React, useState: () => [tabValue, value => { tabValue = value; }] };
+  if (name === 'react/jsx-runtime') return req(name);
+  if (name === 'antd') return { Segmented: 'Segmented' };
+  if (name.endsWith('/FieldRuleContext')) return { FieldRulesBoundary: 'FieldRulesBoundary' };
+  if (name.endsWith('/dataValidationNotice')) return { clearValidationNotice() {} };
+  if (name === './MarketPromotion') return { __esModule: true, default: 'MarketPromotion' };
+  return {};
+}, tabs, tabs.exports);
+const institution = tabs.exports.default();
+assert.equal(institution.type.name, 'InstitutionPromotionList');
+assert.deepEqual(institution.props.switcher.props.options, ['制度升级', '市场推广']);
+institution.props.switcher.props.onChange('市场推广');
+const selected = tabs.exports.default();
+assert.equal(selected.type, 'FieldRulesBoundary');
+assert.deepEqual(selected.props.table, ['marketPromotion', '/crm/marketPromotion']);
+assert.equal(selected.props.children.type, 'MarketPromotion');
+const catalog = JSON.parse(read('RuoYi-Vue-master/ruoyi-system/src/main/resources/crm/field-maintenance-catalog.json')).find(table => table.key === 'marketPromotion');
+const marketFields = new Function(`return (${ast.statements.flatMap(node => node.declarationList?.declarations || []).find(node => node.name.getText(ast) === 'MARKET_FIELDS').initializer.getText(ast)});`)();
+assert.deepEqual(marketFields.map(field => [field.key, field.label]), catalog.fields.map(field => [field.key, field.label]), 'Page and Excel field catalog stay in the same order');
+assert.equal(marketFields.at(-2).key, 'communicationCount');
+assert.deepEqual(marketFields.at(-1), { key: 'leadNumber', label: '是否产生线索', length: 100 });
+assert.equal(catalog.fields.at(-1).required, false, 'Lead number is optional');
+assert.equal(catalog.fields.at(-1).targets[0].required, false);
+assert.equal(catalog.permission, 'system:businessPromotion:list');
+assert.equal(catalog.fields[10].key, 'followDates');
+assert.equal(catalog.fields[11].key, 'followProgress');
+assert(market.includes('height: 28'), 'Date and progress entries must share a fixed row height');
+console.log('PASS: two card tabs, isolated market field rules, paired add/edit/remove, preserved timestamps, blank entries and aligned cells.');
